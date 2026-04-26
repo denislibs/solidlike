@@ -4,7 +4,9 @@ date: 2026-04-26
 status: approved (high-level vision); per-stage specs to follow
 ---
 
-# Roadmap: лёгкий фронтенд-фреймворк
+# Roadmap: фреймворк Flint
+
+**Имя проекта:** Flint. Кремень, высекающий искру — метафора для фреймворка, в ядре которого сигналы как реактивный примитив. npm scope: `@flint/*`.
 
 Высокоуровневое видение проекта. Каждый этап получает собственный детальный спек перед стартом реализации.
 
@@ -55,7 +57,7 @@ status: approved (high-level vision); per-stage specs to follow
 - `define(Class)` + `static tagName` для регистрации Custom Element.
 
 **Бюджет:** ≤ 7 КБ min+gzip (увеличено относительно первоначальных 5 КБ из-за базы Web Components: Shadow DOM init, `adoptedStyleSheets`, attribute observation, наследование от `HTMLElement`).
-**Distribution:** монорепо, npm-пакет `@<scope>/core`, ESM CDN (`<script type="module">` работает напрямую).
+**Distribution:** монорепо, npm-пакет `@flint/core`, ESM CDN (`<script type="module">` работает напрямую).
 **Не входит:** refs, context, явный батчинг, store, async/resource, роутинг, SSR, `<For>`/`<Show>` хелперы.
 **Пример приложения:** TodoMVC в одном HTML-файле, без сборки, использующий минимум ≥ 5 компонентов и keyed-список.
 **Критерий готовности:** пример проходит набор тестов реактивности и реконсилиации; бандл укладывается в бюджет; работает в свежих Chrome/Firefox/Safari без полифилов.
@@ -151,7 +153,6 @@ status: approved (high-level vision); per-stage specs to follow
 
 ## Открытые вопросы на уровне всего проекта
 
-- **Имя.** Пока не выбрано.
 - **Лицензия.** MIT по умолчанию, если явно не возражаем.
 - **Структура репозитория** — монорепо (зафиксировано в спеке Этапа 1).
 - **Целевая среда тестов и CI** — зафиксировано в спеке Этапа 1.

@@ -7,7 +7,7 @@ parent: 2026-04-26-framework-roadmap-design.md
 
 # Stage 1: Core — детальный спек
 
-Минимально жизнеспособный реактивный рантайм. Класс-компонент над Web Components, мелкозернистая реактивность на сигналах, теговые литералы, без сборки.
+Минимально жизнеспособный реактивный рантайм фреймворка **Flint**. Класс-компонент над Web Components, мелкозернистая реактивность на сигналах, теговые литералы, без сборки.
 
 ## Цель и не-цель
 
@@ -196,7 +196,7 @@ abstract class Component extends HTMLElement {
 ### Минимальный пример
 
 ```ts
-import { Component, signal, html, css, define } from '@<scope>/core';
+import { Component, signal, html, css, define } from '@flint/core';
 
 export class Counter extends Component {
   static tagName = 'my-counter';
@@ -323,7 +323,7 @@ class Card extends Component {
 ## Регистрация
 
 ```ts
-import { define } from '@<scope>/core';
+import { define } from '@flint/core';
 
 class Counter extends Component {
   static tagName = 'my-counter';
@@ -373,7 +373,7 @@ define(Counter);
   docs/
   scripts/
   ```
-- Имя пакета: `@<scope>/core` (точный scope зафиксируется при выборе имени проекта).
+- Имя пакета: `@flint/core`. Перед публикацией нужна практическая проверка доступности scope `@flint` на npm.
 - `package.json`:
   - `"type": "module"`
   - `"exports"` маппинг для условного типизированного экспорта
@@ -407,7 +407,6 @@ define(Counter);
 
 ## Открытые вопросы (решаем в плане реализации)
 
-- **Имя проекта и scope npm.** Без имени публиковать пакеты не получится. До старта реализации нужно выбрать.
 - **Шедулер эффектов.** Микротаска (`queueMicrotask`) или `requestAnimationFrame`-based для UI-обновлений? Скорее микротаска для consistency, rAF — потенциально для batching на этапе stdlib. Решаем в плане.
 - **Поведение при ошибке в `render()`.** В dev — выбрасываем; в prod — рендерим fallback или ломаем дерево? Скорее всего «ломаем явно» с понятным сообщением.
 - **Точный алгоритм keyed-реконсилиации** — выбор между `lit-html`'ным, Snabbdom, и Solid `mapArray`. Решаем в плане.
