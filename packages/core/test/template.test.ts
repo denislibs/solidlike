@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { html, parseTemplate, resolvePath } from '../src/template.js';
+import { html, parseTemplate, resolvePath, mount } from '../src/template.js';
 
 describe('html`` tag', () => {
   it('returns a TemplateResult with strings and values', () => {
@@ -74,5 +74,19 @@ describe('parseTemplate', () => {
     const a = parseTemplate(make(1));
     const b = parseTemplate(make(2));
     expect(a).toBe(b);
+  });
+});
+
+describe('mount', () => {
+  it('inserts cloned template into host', () => {
+    const host = document.createElement('div');
+    mount(host, html`<p>hi</p>`);
+    expect(host.innerHTML).toBe('<p>hi</p>');
+  });
+
+  it('renders a string interpolated as a child', () => {
+    const host = document.createElement('div');
+    mount(host, html`<p>${'world'}</p>`);
+    expect(host.textContent).toBe('world');
   });
 });

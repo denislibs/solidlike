@@ -1,0 +1,60 @@
+export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
+
+export interface ChildPart {
+  kind: 'child';
+  node: Comment | Text;
+  current: unknown;
+  mounted: Node[];
+  cleanup?: () => void;
+  // items?: import('./reconciler.js').MountedItem[]; // added in Task 14
+}
+export interface AttributePart { kind: 'attribute'; node: Element; name: string; current: unknown; cleanup?: () => void; }
+export interface BooleanPart   { kind: 'boolean';   node: Element; name: string; current: unknown; cleanup?: () => void; }
+export interface PropertyPart  { kind: 'property';  node: Element; name: string; current: unknown; cleanup?: () => void; }
+export interface EventPart     { kind: 'event';     node: Element; name: string; current: unknown; }
+
+export function commitPart(part: Part, value: unknown): void {
+  switch (part.kind) {
+    case 'child':     return commitChild(part, value);
+    case 'attribute': return commitAttribute(part, value);
+    case 'boolean':   return commitBoolean(part, value);
+    case 'property':  return commitProperty(part, value);
+    case 'event':     return commitEvent(part, value);
+  }
+}
+
+function commitChild(part: ChildPart, value: unknown): void {
+  const text = value == null || value === false ? '' : String(value);
+  if (part.current === text) return;
+  part.current = text;
+  if (part.node instanceof Text) {
+    part.node.data = text;
+  } else {
+    const t = document.createTextNode(text);
+    part.node.replaceWith(t);
+    part.node = t;
+  }
+}
+
+function commitAttribute(part: AttributePart, value: unknown): void {
+  const str = value == null || value === false ? null : String(value);
+  if (str === null) part.node.removeAttribute(part.name);
+  else part.node.setAttribute(part.name, str);
+  part.current = value;
+}
+
+function commitBoolean(part: BooleanPart, value: unknown): void {
+  part.node.toggleAttribute(part.name, !!value);
+  part.current = value;
+}
+
+function commitProperty(part: PropertyPart, value: unknown): void {
+  (part.node as unknown as Record<string, unknown>)[part.name] = value;
+  part.current = value;
+}
+
+function commitEvent(part: EventPart, value: unknown): void {
+  if (part.current) part.node.removeEventListener(part.name, part.current as EventListener);
+  if (typeof value === 'function') part.node.addEventListener(part.name, value as EventListener);
+  part.current = value;
+}

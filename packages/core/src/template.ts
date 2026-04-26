@@ -1,4 +1,5 @@
 import { TEMPLATE, type TemplateResult } from './types.js';
+import { commitPart, type Part } from './parts.js';
 
 export function html(strings: TemplateStringsArray, ...values: unknown[]): TemplateResult {
   return { strings, values, [TEMPLATE]: true } as unknown as TemplateResult;
@@ -106,4 +107,29 @@ export function resolvePath(root: Node, path: number[]): Node {
   let n: Node = root;
   for (const i of path) n = n.childNodes[i]!;
   return n;
+}
+
+export interface MountedTemplate {
+  parts: Part[];
+  values: unknown[];
+}
+
+export function mount(host: Node, result: TemplateResult): MountedTemplate {
+  const parsed = parseTemplate(result);
+  const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
+  const parts: Part[] = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
+  host.appendChild(fragment);
+  for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
+  return { parts, values: [...result.values] };
+}
+
+export function createPartFromMeta(fragment: Node, meta: PartMeta): Part {
+  const node = resolvePath(fragment, meta.path);
+  switch (meta.kind) {
+    case 'child':     return { kind: 'child', node: node as Comment, current: undefined, mounted: [] };
+    case 'attribute': return { kind: 'attribute', node: node as Element, name: meta.name!, current: undefined };
+    case 'boolean':   return { kind: 'boolean',   node: node as Element, name: meta.name!, current: undefined };
+    case 'property':  return { kind: 'property',  node: node as Element, name: meta.name!, current: undefined };
+    case 'event':     return { kind: 'event',     node: node as Element, name: meta.name!, current: undefined };
+  }
 }
