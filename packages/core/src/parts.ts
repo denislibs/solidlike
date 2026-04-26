@@ -1,3 +1,6 @@
+import { isSignal } from './utils.js';
+import { effect } from './signal.js';
+
 export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
 
 export interface ChildPart {
@@ -24,7 +27,20 @@ export function commitPart(part: Part, value: unknown): void {
 }
 
 function commitChild(part: ChildPart, value: unknown): void {
-  const text = value == null || value === false ? '' : String(value);
+  if (part.cleanup) { part.cleanup(); delete part.cleanup; }
+  if (isSignal(value)) {
+    part.cleanup = effect(() => writeChild(part, (value as { value: unknown }).value));
+    return;
+  }
+  if (typeof value === 'function') {
+    part.cleanup = effect(() => writeChild(part, (value as () => unknown)()));
+    return;
+  }
+  writeChild(part, value);
+}
+
+function writeChild(part: ChildPart, raw: unknown): void {
+  const text = raw == null || raw === false ? '' : String(raw);
   if (part.current === text) return;
   part.current = text;
   if (part.node instanceof Text) {
