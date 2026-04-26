@@ -65,3 +65,43 @@ describe('child binding — reactive', () => {
     expect(host.textContent).toBe('updated');
   });
 });
+
+describe('reactive attribute bindings', () => {
+  it('updates plain attribute from signal', async () => {
+    const cls = signal('a');
+    const host = document.createElement('div');
+    mount(host, html`<p class=${cls}>x</p>`);
+    expect(host.querySelector('p')!.getAttribute('class')).toBe('a');
+    cls.value = 'b';
+    await Promise.resolve();
+    expect(host.querySelector('p')!.getAttribute('class')).toBe('b');
+  });
+
+  it('toggles boolean attribute from signal', async () => {
+    const flag = signal(false);
+    const host = document.createElement('div');
+    mount(host, html`<button ?disabled=${flag}>x</button>`);
+    expect(host.querySelector('button')!.hasAttribute('disabled')).toBe(false);
+    flag.value = true;
+    await Promise.resolve();
+    expect(host.querySelector('button')!.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('writes a property from signal', async () => {
+    const v = signal('hello');
+    const host = document.createElement('div');
+    mount(host, html`<input .value=${v}>`);
+    expect((host.querySelector('input')! as HTMLInputElement).value).toBe('hello');
+    v.value = 'bye';
+    await Promise.resolve();
+    expect((host.querySelector('input')! as HTMLInputElement).value).toBe('bye');
+  });
+
+  it('attaches event listener', () => {
+    const host = document.createElement('div');
+    let count = 0;
+    mount(host, html`<button @click=${() => count++}>x</button>`);
+    host.querySelector('button')!.click();
+    expect(count).toBe(1);
+  });
+});

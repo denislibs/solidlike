@@ -53,21 +53,40 @@ function writeChild(part: ChildPart, raw: unknown): void {
   }
 }
 
+function reactive(part: { current: unknown; cleanup?: () => void }, value: unknown, write: (raw: unknown) => void): void {
+  if (part.cleanup) { part.cleanup(); delete part.cleanup; }
+  if (isSignal(value)) {
+    part.cleanup = effect(() => write((value as { value: unknown }).value));
+    return;
+  }
+  if (typeof value === 'function') {
+    part.cleanup = effect(() => write((value as () => unknown)()));
+    return;
+  }
+  write(value);
+}
+
 function commitAttribute(part: AttributePart, value: unknown): void {
-  const str = value == null || value === false ? null : String(value);
-  if (str === null) part.node.removeAttribute(part.name);
-  else part.node.setAttribute(part.name, str);
-  part.current = value;
+  reactive(part, value, (raw) => {
+    const str = raw == null || raw === false ? null : String(raw);
+    if (str === null) part.node.removeAttribute(part.name);
+    else part.node.setAttribute(part.name, str);
+    part.current = raw;
+  });
 }
 
 function commitBoolean(part: BooleanPart, value: unknown): void {
-  part.node.toggleAttribute(part.name, !!value);
-  part.current = value;
+  reactive(part, value, (raw) => {
+    part.node.toggleAttribute(part.name, !!raw);
+    part.current = raw;
+  });
 }
 
 function commitProperty(part: PropertyPart, value: unknown): void {
-  (part.node as unknown as Record<string, unknown>)[part.name] = value;
-  part.current = value;
+  reactive(part, value, (raw) => {
+    (part.node as unknown as Record<string, unknown>)[part.name] = raw;
+    part.current = raw;
+  });
 }
 
 function commitEvent(part: EventPart, value: unknown): void {
