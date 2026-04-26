@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { html, parseTemplate } from '../src/template.js';
+import { html, parseTemplate, resolvePath } from '../src/template.js';
 
 describe('html`` tag', () => {
   it('returns a TemplateResult with strings and values', () => {
@@ -31,10 +31,42 @@ describe('parseTemplate', () => {
   });
 
   it('records attribute / boolean / property / event prefixes', () => {
-    expect(parseTemplate(html`<p class=${'x'}></p>`).parts[0]?.kind).toBe('attribute');
-    expect(parseTemplate(html`<p ?hidden=${true}></p>`).parts[0]?.kind).toBe('boolean');
-    expect(parseTemplate(html`<p .foo=${1}></p>`).parts[0]?.kind).toBe('property');
-    expect(parseTemplate(html`<p @click=${() => {}}></p>`).parts[0]?.kind).toBe('event');
+    const a = parseTemplate(html`<p class=${'x'}></p>`);
+    expect(a.parts.length).toBe(1);
+    expect(a.parts[0]?.kind).toBe('attribute');
+    expect(a.parts[0]?.name).toBe('class');
+
+    const b = parseTemplate(html`<p ?hidden=${true}></p>`);
+    expect(b.parts.length).toBe(1);
+    expect(b.parts[0]?.kind).toBe('boolean');
+    expect(b.parts[0]?.name).toBe('hidden');
+
+    const c = parseTemplate(html`<p .foo=${1}></p>`);
+    expect(c.parts.length).toBe(1);
+    expect(c.parts[0]?.kind).toBe('property');
+    expect(c.parts[0]?.name).toBe('foo');
+
+    const d = parseTemplate(html`<p @click=${() => {}}></p>`);
+    expect(d.parts.length).toBe(1);
+    expect(d.parts[0]?.kind).toBe('event');
+    expect(d.parts[0]?.name).toBe('click');
+  });
+
+  it('records exactly one part per attribute hole on multi-attr elements', () => {
+    const parsed = parseTemplate(html`<p class=${'x'} ?disabled=${true} @click=${() => {}}></p>`);
+    expect(parsed.parts.length).toBe(3);
+    expect(parsed.parts.map(p => ({ kind: p.kind, name: p.name }))).toEqual([
+      { kind: 'attribute', name: 'class' },
+      { kind: 'boolean',   name: 'disabled' },
+      { kind: 'event',     name: 'click' }
+    ]);
+  });
+
+  it('resolvePath navigates to nested nodes', () => {
+    const parsed = parseTemplate(html`<div><span><em>${'x'}</em></span></div>`);
+    // Marker comment is the (only) child of <em>
+    const node = resolvePath(parsed.fragment, parsed.parts[0]!.path);
+    expect(node.nodeType).toBe(Node.COMMENT_NODE);
   });
 
   it('caches parsed templates by strings identity', () => {

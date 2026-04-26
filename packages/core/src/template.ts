@@ -44,7 +44,7 @@ function compile(strings: TemplateStringsArray): ParsedTemplate {
     raw += strings[i];
     if (i < strings.length - 1) {
       raw += isInsideOpenTag(raw)
-        ? `${MARKER_PREFIX}${i}="${MARKER_PREFIX}${i}"`
+        ? `${MARKER_PREFIX}${i}`
         : CHILD_MARKER;
     }
   }
