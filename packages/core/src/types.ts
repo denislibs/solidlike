@@ -1,0 +1,15 @@
+export const SIGNAL = Symbol.for('flint.signal');
+
+export interface Signal<T> {
+  readonly [SIGNAL]: true;
+  value: T;
+  peek(): T;
+  subscribe(cb: (v: T) => void): () => void;
+}
+
+export interface SignalOptions<T> {
+  equals?: (a: T, b: T) => boolean;
+  type?: TypeHint;
+}
+
+export type TypeHint = NumberConstructor | StringConstructor | BooleanConstructor | ObjectConstructor;
