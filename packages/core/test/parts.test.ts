@@ -155,3 +155,30 @@ describe('child part — TemplateResult and Node', () => {
     expect(runs).toBe(1); // would be 2 if the leak persists
   });
 });
+
+describe('child part — arrays (index)', () => {
+  it('renders an array of TemplateResults in order', () => {
+    const items = signal([1, 2, 3]);
+    const host = document.createElement('div');
+    mount(host, html`<ul>${() => items.value.map(i => html`<li>${i}</li>`)}</ul>`);
+    expect([...host.querySelectorAll('li')].map(li => li.textContent)).toEqual(['1', '2', '3']);
+  });
+
+  it('updates by index when length grows', async () => {
+    const items = signal([1, 2]);
+    const host = document.createElement('div');
+    mount(host, html`<ul>${() => items.value.map(i => html`<li>${i}</li>`)}</ul>`);
+    items.value = [1, 2, 3];
+    await Promise.resolve();
+    expect([...host.querySelectorAll('li')].map(li => li.textContent)).toEqual(['1', '2', '3']);
+  });
+
+  it('updates by index when length shrinks', async () => {
+    const items = signal([1, 2, 3]);
+    const host = document.createElement('div');
+    mount(host, html`<ul>${() => items.value.map(i => html`<li>${i}</li>`)}</ul>`);
+    items.value = [1];
+    await Promise.resolve();
+    expect([...host.querySelectorAll('li')].map(li => li.textContent)).toEqual(['1']);
+  });
+});

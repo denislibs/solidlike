@@ -2,6 +2,8 @@ import { isSignal } from './utils.js';
 import { effect } from './signal.js';
 import { isTemplateResult, parseTemplate, createPartFromMeta } from './template.js';
 import type { TemplateResult } from './types.js';
+import { reconcileIndexed } from './reconciler.js';
+import type { MountedItem } from './reconciler.js';
 
 export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
 
@@ -12,7 +14,7 @@ export interface ChildPart {
   mounted: Node[];
   cleanup?: () => void;
   subParts?: Part[];   // child parts created when mounting a nested TemplateResult; disposed before next write
-  // items?: import('./reconciler.js').MountedItem[]; // added in Task 14
+  items?: MountedItem[];
 }
 export interface AttributePart { kind: 'attribute'; node: Element; name: string; current: unknown; cleanup?: () => void; }
 export interface BooleanPart   { kind: 'boolean';   node: Element; name: string; current: unknown; cleanup?: () => void; }
@@ -44,7 +46,35 @@ function commitChild(part: ChildPart, value: unknown): void {
 }
 
 function writeChild(part: ChildPart, raw: unknown): void {
-  // Tear down prior nested parts before discarding their DOM
+  // Array branch: reconcile against existing items.
+  if (Array.isArray(raw)) {
+    // detach any prior single-mounted (non-array) state
+    if (part.subParts) {
+      for (const sub of part.subParts) disposePart(sub);
+      delete part.subParts;
+    }
+    if (!part.items) {
+      for (const n of part.mounted) (n as ChildNode).remove?.();
+      part.mounted = [];
+      part.items = [];
+    }
+    const results = raw.filter(isTemplateResult) as TemplateResult[];
+    part.items = reconcileIndexed(part.node.parentNode!, part.node, part.items, results);
+    return;
+  }
+
+  // Leaving array mode: dispose all items if we had them
+  if (part.items && part.items.length) {
+    for (const item of part.items) {
+      for (const sub of item.parts) disposePart(sub);
+      for (const n of item.nodes) (n as ChildNode).remove?.();
+    }
+    delete part.items;
+  } else if (part.items) {
+    delete part.items;
+  }
+
+  // Existing tear-down
   if (part.subParts) {
     for (const sub of part.subParts) disposePart(sub);
     delete part.subParts;
