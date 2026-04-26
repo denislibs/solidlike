@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { signal } from '../src/signal.js';
 import { html, mount } from '../src/template.js';
+import { commitPart } from '../src/parts.js';
 
 describe('child binding — reactive', () => {
   it('updates DOM when signal changes', async () => {
@@ -21,5 +22,46 @@ describe('child binding — reactive', () => {
     a.value = 4;
     await Promise.resolve();
     expect(host.textContent).toBe('12');
+  });
+
+  it('re-binding from one signal to another disposes the prior effect', async () => {
+    const a = signal('A');
+    const b = signal('B');
+    const host = document.createElement('div');
+    const m = mount(host, html`<span>${a}</span>`);
+    expect(host.textContent).toBe('A');
+    // simulate re-render with b in place of a
+    commitPart(m.parts[0]!, b);
+    expect(host.textContent).toBe('B');
+    a.value = 'A2';
+    await Promise.resolve();
+    expect(host.textContent).toBe('B'); // a no longer drives the part
+    b.value = 'B2';
+    await Promise.resolve();
+    expect(host.textContent).toBe('B2');
+  });
+
+  it('switching from signal to primitive disposes effect', async () => {
+    const a = signal(1);
+    const host = document.createElement('div');
+    const m = mount(host, html`<span>${a}</span>`);
+    expect(host.textContent).toBe('1');
+    commitPart(m.parts[0]!, 'static');
+    expect(host.textContent).toBe('static');
+    a.value = 999;
+    await Promise.resolve();
+    expect(host.textContent).toBe('static'); // signal disposal worked
+  });
+
+  it('switching from primitive to signal installs effect', async () => {
+    const a = signal('reactive');
+    const host = document.createElement('div');
+    const m = mount(host, html`<span>${'static'}</span>`);
+    expect(host.textContent).toBe('static');
+    commitPart(m.parts[0]!, a);
+    expect(host.textContent).toBe('reactive');
+    a.value = 'updated';
+    await Promise.resolve();
+    expect(host.textContent).toBe('updated');
   });
 });

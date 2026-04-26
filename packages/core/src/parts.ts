@@ -27,6 +27,7 @@ export function commitPart(part: Part, value: unknown): void {
 }
 
 function commitChild(part: ChildPart, value: unknown): void {
+  // TODO(Task 16+): Component must dispose part.cleanup at unmount; otherwise effects retain part + signals.
   if (part.cleanup) { part.cleanup(); delete part.cleanup; }
   if (isSignal(value)) {
     part.cleanup = effect(() => writeChild(part, (value as { value: unknown }).value));
