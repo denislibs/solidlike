@@ -31,4 +31,16 @@ describe('tracking', () => {
     a.value = 1;
     expect(runs).toBe(1);
   });
+
+  it('notifies multiple trackers on the same signal', () => {
+    const a = signal(0);
+    let r1 = 0, r2 = 0;
+    const t1: Tracker = { deps: new Set(), rerun() { r1++; } };
+    const t2: Tracker = { deps: new Set(), rerun() { r2++; } };
+    runInTracker(t1, () => { void a.value; });
+    runInTracker(t2, () => { void a.value; });
+    a.value = 1;
+    expect(r1).toBe(1);
+    expect(r2).toBe(1);
+  });
 });
