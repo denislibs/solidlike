@@ -53,3 +53,54 @@ export class SignalImpl<T> implements Signal<T> {
 export function signal<T>(initial: T, options?: SignalOptions<T>): Signal<T> {
   return new SignalImpl(initial, options);
 }
+
+export class DerivedImpl<T> implements Signal<T>, Tracker {
+  readonly [SIGNAL] = true as const;
+  deps = new Set<SignalImpl<unknown>>();
+  protected subs = new Set<(v: T) => void>();
+  protected trackers = new Set<Tracker>();
+  protected cached!: T;
+  protected dirty = true;
+
+  constructor(protected fn: () => T) {}
+
+  get value(): T {
+    if (activeTracker) {
+      this.trackers.add(activeTracker);
+      activeTracker.deps.add(this as unknown as SignalImpl<unknown>);
+    }
+    if (this.dirty) {
+      runInTracker(this, () => { this.cached = this.fn(); });
+      this.dirty = false;
+    }
+    return this.cached;
+  }
+
+  set value(_: T) {
+    throw new TypeError('Cannot write to a derived signal');
+  }
+
+  peek(): T {
+    if (this.dirty) {
+      runInTracker(this, () => { this.cached = this.fn(); });
+      this.dirty = false;
+    }
+    return this.cached;
+  }
+
+  subscribe(cb: (v: T) => void): () => void {
+    this.subs.add(cb);
+    return () => { this.subs.delete(cb); };
+  }
+
+  rerun(): void {
+    if (this.dirty) return;
+    this.dirty = true;
+    for (const cb of [...this.subs]) cb(this.peek());
+    for (const tracker of [...this.trackers]) tracker.rerun();
+  }
+}
+
+export function derived<T>(fn: () => T): Signal<T> {
+  return new DerivedImpl(fn);
+}

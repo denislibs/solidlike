@@ -1,0 +1,57 @@
+import { describe, it, expect, vi } from 'vitest';
+import { signal, derived } from '../src/signal.js';
+
+describe('derived', () => {
+  it('computes from signal dependencies', () => {
+    const a = signal(2);
+    const b = signal(3);
+    const sum = derived(() => a.value + b.value);
+    expect(sum.value).toBe(5);
+  });
+
+  it('updates when a dependency changes', () => {
+    const a = signal(1);
+    const doubled = derived(() => a.value * 2);
+    expect(doubled.value).toBe(2);
+    a.value = 5;
+    expect(doubled.value).toBe(10);
+  });
+
+  it('is lazy — fn does not run until first read', () => {
+    const fn = vi.fn(() => 1);
+    derived(fn);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('caches result while deps unchanged', () => {
+    const fn = vi.fn(() => 1);
+    const a = signal(0);
+    const d = derived(() => { void a.value; return fn(); });
+    void d.value; void d.value; void d.value;
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('recomputes after dep change', () => {
+    const fn = vi.fn(() => 1);
+    const a = signal(0);
+    const d = derived(() => { void a.value; return fn(); });
+    void d.value;
+    a.value = 1;
+    void d.value;
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws on attempt to write .value', () => {
+    const d = derived(() => 1);
+    expect(() => { (d as unknown as { value: number }).value = 2; }).toThrow();
+  });
+
+  it('chains: derived can depend on derived', () => {
+    const a = signal(2);
+    const b = derived(() => a.value * 2);
+    const c = derived(() => b.value + 1);
+    expect(c.value).toBe(5);
+    a.value = 3;
+    expect(c.value).toBe(7);
+  });
+});
