@@ -133,4 +133,25 @@ describe('child part — TemplateResult and Node', () => {
     await Promise.resolve();
     expect(host.querySelector('div')!.textContent).toBe('third');
   });
+
+  it('disposes child effects when parent template is removed', async () => {
+    const inner = signal('a');
+    let runs = 0;
+    // wrap the inner value in a thunk so we count effect re-runs
+    const counted = () => { runs++; return inner.value; };
+    const parent = signal<unknown>(html`<span>${counted}</span>`);
+    const host = document.createElement('div');
+    mount(host, html`<div>${parent}</div>`);
+    expect(runs).toBe(1);
+
+    // detach the nested template by switching parent to a primitive
+    parent.value = 'gone';
+    await Promise.resolve();
+    expect(host.querySelector('div')!.textContent).toBe('gone');
+
+    // the inner thunk should NO LONGER fire on signal changes
+    inner.value = 'b';
+    await Promise.resolve();
+    expect(runs).toBe(1); // would be 2 if the leak persists
+  });
 });

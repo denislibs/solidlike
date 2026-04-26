@@ -11,6 +11,7 @@ export interface ChildPart {
   current: unknown;
   mounted: Node[];
   cleanup?: () => void;
+  subParts?: Part[];   // child parts created when mounting a nested TemplateResult; disposed before next write
   // items?: import('./reconciler.js').MountedItem[]; // added in Task 14
 }
 export interface AttributePart { kind: 'attribute'; node: Element; name: string; current: unknown; cleanup?: () => void; }
@@ -43,11 +44,15 @@ function commitChild(part: ChildPart, value: unknown): void {
 }
 
 function writeChild(part: ChildPart, raw: unknown): void {
+  // Tear down prior nested parts before discarding their DOM
+  if (part.subParts) {
+    for (const sub of part.subParts) disposePart(sub);
+    delete part.subParts;
+  }
   for (const n of part.mounted) (n as ChildNode).remove?.();
   part.mounted = [];
 
   if (raw == null || raw === false || raw === true) {
-    if (part.node instanceof Text) part.node.data = '';
     return;
   }
   if (raw instanceof Node) {
@@ -59,29 +64,44 @@ function writeChild(part: ChildPart, raw: unknown): void {
     const sub = renderToFragment(raw);
     insertBefore(part, sub.fragment);
     part.mounted = sub.nodes;
+    part.subParts = sub.parts;
     return;
   }
   const text = String(raw);
-  if (part.node instanceof Text) {
-    part.node.data = text;
-  } else {
-    const t = document.createTextNode(text);
-    insertBefore(part, t);
-    part.mounted = [t];
-  }
+  const t = document.createTextNode(text);
+  insertBefore(part, t);
+  part.mounted = [t];
 }
 
 function insertBefore(part: ChildPart, what: Node): void {
   part.node.parentNode!.insertBefore(what, part.node);
 }
 
-function renderToFragment(result: TemplateResult): { fragment: DocumentFragment; nodes: Node[] } {
+function renderToFragment(result: TemplateResult): { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } {
   const parsed = parseTemplate(result);
   const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
   const nodes = [...fragment.childNodes];
   const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
-  return { fragment, nodes };
+  return { fragment, nodes, parts };
+}
+
+export function disposePart(part: Part): void {
+  if ('cleanup' in part && part.cleanup) {
+    part.cleanup();
+    delete part.cleanup;
+  }
+  if (part.kind === 'child') {
+    if (part.subParts) {
+      for (const sub of part.subParts) disposePart(sub);
+      delete part.subParts;
+    }
+    // events on child sub-tree handled when those sub-parts dispose
+  }
+  if (part.kind === 'event' && part.current) {
+    part.node.removeEventListener(part.name, part.current as EventListener);
+    part.current = undefined;
+  }
 }
 
 function reactive(part: { current: unknown; cleanup?: () => void }, value: unknown, write: (raw: unknown) => void): void {
