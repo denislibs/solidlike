@@ -104,3 +104,54 @@ export class DerivedImpl<T> implements Signal<T>, Tracker {
 export function derived<T>(fn: () => T): Signal<T> {
   return new DerivedImpl(fn);
 }
+
+const pending = new Set<EffectImpl>();
+let scheduled = false;
+
+function schedule(eff: EffectImpl): void {
+  if (eff.disposed) return;
+  pending.add(eff);
+  if (!scheduled) {
+    scheduled = true;
+    queueMicrotask(flushEffects);
+  }
+}
+
+function flushEffects(): void {
+  scheduled = false;
+  const batch = [...pending];
+  pending.clear();
+  for (const eff of batch) {
+    if (!eff.disposed) eff.runNow();
+  }
+}
+
+export class EffectImpl implements Tracker {
+  deps = new Set<SignalImpl<unknown>>();
+  disposed = false;
+  private running = false;
+  constructor(protected fn: () => void) {
+    this.runNow();
+  }
+  rerun(): void { schedule(this); }
+  runNow(): void {
+    if (this.disposed) return;
+    if (this.running) {
+      throw new Error('Flint: effect cycle detected (synchronous re-entry)');
+    }
+    this.running = true;
+    try { runInTracker(this, this.fn); }
+    finally { this.running = false; }
+  }
+  dispose(): void {
+    this.disposed = true;
+    for (const dep of this.deps) dep['trackers'].delete(this);
+    this.deps.clear();
+    pending.delete(this);
+  }
+}
+
+export function effect(fn: () => void): () => void {
+  const eff = new EffectImpl(fn);
+  return () => eff.dispose();
+}
