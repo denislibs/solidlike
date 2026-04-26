@@ -105,3 +105,32 @@ describe('reactive attribute bindings', () => {
     expect(count).toBe(1);
   });
 });
+
+describe('child part — TemplateResult and Node', () => {
+  it('renders a nested TemplateResult', () => {
+    const host = document.createElement('div');
+    mount(host, html`<div>${html`<p>nested</p>`}</div>`);
+    expect(host.querySelector('div p')!.textContent).toBe('nested');
+  });
+
+  it('renders a raw Node', () => {
+    const host = document.createElement('div');
+    const span = document.createElement('span');
+    span.textContent = 'raw';
+    mount(host, html`<div>${span}</div>`);
+    expect(host.querySelector('div span')!.textContent).toBe('raw');
+  });
+
+  it('replaces previous content on update', async () => {
+    const which = signal<unknown>('first');
+    const host = document.createElement('div');
+    mount(host, html`<div>${which}</div>`);
+    expect(host.querySelector('div')!.textContent).toBe('first');
+    which.value = html`<em>second</em>`;
+    await Promise.resolve();
+    expect(host.querySelector('div em')!.textContent).toBe('second');
+    which.value = 'third';
+    await Promise.resolve();
+    expect(host.querySelector('div')!.textContent).toBe('third');
+  });
+});

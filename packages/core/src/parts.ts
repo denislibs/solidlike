@@ -1,5 +1,7 @@
 import { isSignal } from './utils.js';
 import { effect } from './signal.js';
+import { isTemplateResult, parseTemplate, createPartFromMeta } from './template.js';
+import type { TemplateResult } from './types.js';
 
 export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
 
@@ -41,16 +43,45 @@ function commitChild(part: ChildPart, value: unknown): void {
 }
 
 function writeChild(part: ChildPart, raw: unknown): void {
-  const text = raw == null || raw === false ? '' : String(raw);
-  if (part.current === text) return;
-  part.current = text;
+  for (const n of part.mounted) (n as ChildNode).remove?.();
+  part.mounted = [];
+
+  if (raw == null || raw === false || raw === true) {
+    if (part.node instanceof Text) part.node.data = '';
+    return;
+  }
+  if (raw instanceof Node) {
+    insertBefore(part, raw);
+    part.mounted = [raw];
+    return;
+  }
+  if (isTemplateResult(raw)) {
+    const sub = renderToFragment(raw);
+    insertBefore(part, sub.fragment);
+    part.mounted = sub.nodes;
+    return;
+  }
+  const text = String(raw);
   if (part.node instanceof Text) {
     part.node.data = text;
   } else {
     const t = document.createTextNode(text);
-    part.node.replaceWith(t);
-    part.node = t;
+    insertBefore(part, t);
+    part.mounted = [t];
   }
+}
+
+function insertBefore(part: ChildPart, what: Node): void {
+  part.node.parentNode!.insertBefore(what, part.node);
+}
+
+function renderToFragment(result: TemplateResult): { fragment: DocumentFragment; nodes: Node[] } {
+  const parsed = parseTemplate(result);
+  const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
+  const nodes = [...fragment.childNodes];
+  const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
+  for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
+  return { fragment, nodes };
 }
 
 function reactive(part: { current: unknown; cleanup?: () => void }, value: unknown, write: (raw: unknown) => void): void {
