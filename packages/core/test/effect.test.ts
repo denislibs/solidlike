@@ -54,3 +54,10 @@ describe('effect', () => {
     expect(last).toBe(100);
   });
 });
+
+describe('cycle detection', () => {
+  it('throws on direct self-write inside effect', () => {
+    const a = signal(0);
+    expect(() => effect(() => { a.value = a.value + 1; })).toThrow(/cycle/i);
+  });
+});
