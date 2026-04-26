@@ -54,4 +54,14 @@ describe('derived', () => {
     a.value = 3;
     expect(c.value).toBe(7);
   });
+
+  it('notifies subscribers when dependency changes', () => {
+    const a = signal(1);
+    const d = derived(() => a.value * 2);
+    void d.value; // access value to establish dependency
+    const cb = vi.fn();
+    d.subscribe(cb);
+    a.value = 5;
+    expect(cb).toHaveBeenCalledWith(10);
+  });
 });
