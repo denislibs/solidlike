@@ -9,3 +9,101 @@ export function isTemplateResult(value: unknown): value is TemplateResult {
     && value !== null
     && (value as Record<symbol, unknown>)[TEMPLATE] === true;
 }
+
+export type PartKind = 'child' | 'attribute' | 'boolean' | 'property' | 'event';
+
+export interface PartMeta {
+  kind: PartKind;
+  path: number[];
+  name?: string;
+}
+
+export interface ParsedTemplate {
+  fragment: DocumentFragment;
+  parts: PartMeta[];
+}
+
+const MARKER_PREFIX = 'flint$';
+const CHILD_MARKER = `<!--${MARKER_PREFIX}-->`;
+// `$` in MARKER_PREFIX is a regex metacharacter — escape it explicitly
+const ATTR_MARKER_RE = /flint\$(\d+)/;
+
+const cache = new WeakMap<TemplateStringsArray, ParsedTemplate>();
+
+export function parseTemplate(result: TemplateResult): ParsedTemplate {
+  const cached = cache.get(result.strings);
+  if (cached) return cached;
+  const parsed = compile(result.strings);
+  cache.set(result.strings, parsed);
+  return parsed;
+}
+
+function compile(strings: TemplateStringsArray): ParsedTemplate {
+  let raw = '';
+  for (let i = 0; i < strings.length; i++) {
+    raw += strings[i];
+    if (i < strings.length - 1) {
+      raw += isInsideOpenTag(raw)
+        ? `${MARKER_PREFIX}${i}="${MARKER_PREFIX}${i}"`
+        : CHILD_MARKER;
+    }
+  }
+  const tpl = document.createElement('template');
+  tpl.innerHTML = raw;
+  const fragment = tpl.content;
+  const parts: PartMeta[] = [];
+  walk(fragment, [], parts, strings);
+  return { fragment, parts };
+}
+
+function isInsideOpenTag(s: string): boolean {
+  return s.lastIndexOf('<') > s.lastIndexOf('>');
+}
+
+function walk(node: Node, path: number[], parts: PartMeta[], strings: TemplateStringsArray): void {
+  if (node.nodeType === 8 && (node as Comment).data === MARKER_PREFIX) {
+    parts.push({ kind: 'child', path: [...path] });
+    return;
+  }
+  if (node.nodeType === 1) {
+    const el = node as Element;
+    const toRemove: string[] = [];
+    for (const attr of [...el.attributes]) {
+      const markerOnName = ATTR_MARKER_RE.exec(attr.name);
+      const markerOnVal = ATTR_MARKER_RE.exec(attr.value);
+      const m = markerOnName ?? markerOnVal;
+      if (m) {
+        const holeIndex = +m[1]!;
+        const rawName = guessAttrName(strings, holeIndex);
+        const kind: PartKind =
+          rawName.startsWith('@') ? 'event'
+          : rawName.startsWith('.') ? 'property'
+          : rawName.startsWith('?') ? 'boolean'
+          : 'attribute';
+        const name = (kind === 'attribute') ? rawName : rawName.slice(1);
+        parts.push({ kind, path: [...path], name });
+        toRemove.push(attr.name);
+      }
+    }
+    for (const n of toRemove) el.removeAttribute(n);
+    let i = 0;
+    for (const child of [...el.childNodes]) walk(child, [...path, i++], parts, strings);
+    return;
+  }
+  let i = 0;
+  for (const child of [...node.childNodes]) walk(child, [...path, i++], parts, strings);
+}
+
+function guessAttrName(strings: TemplateStringsArray, holeIndex: number): string {
+  const before = strings[holeIndex] ?? '';
+  const attrRe = /([@.?]?[\w-]+)\s*=\s*$/;
+  const m = attrRe.exec(before);
+  if (!m) throw new Error(`Flint: cannot determine attribute name for hole ${holeIndex}`);
+  return m[1]!;
+}
+
+export function resolvePath(root: Node, path: number[]): Node {
+  let n: Node = root;
+  for (const i of path) n = n.childNodes[i]!;
+  return n;
+}
