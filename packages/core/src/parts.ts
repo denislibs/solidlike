@@ -90,6 +90,7 @@ function commitProperty(part: PropertyPart, value: unknown): void {
 }
 
 function commitEvent(part: EventPart, value: unknown): void {
+  // TODO(Task 16+): EventPart has no cleanup field. Component must remove the final listener at unmount, otherwise listeners leak on re-render paths that produce fresh EventPart instances against a reused element.
   if (part.current) part.node.removeEventListener(part.name, part.current as EventListener);
   if (typeof value === 'function') part.node.addEventListener(part.name, value as EventListener);
   part.current = value;
