@@ -105,6 +105,7 @@ export function derived<T>(fn: () => T): Signal<T> {
   return new DerivedImpl(fn);
 }
 
+const MAX_RERUNS = 100;
 const pending = new Set<EffectImpl>();
 let scheduled = false;
 
@@ -130,18 +131,31 @@ export class EffectImpl implements Tracker {
   deps = new Set<SignalImpl<unknown>>();
   disposed = false;
   private running = false;
+  private rerunCount = 0;
   constructor(protected fn: () => void) {
     this.runNow();
   }
-  rerun(): void { schedule(this); }
+  rerun(): void {
+    if (this.running) {
+      throw new Error('Flint: effect cycle detected (synchronous re-entry)');
+    }
+    schedule(this);
+  }
   runNow(): void {
     if (this.disposed) return;
     if (this.running) {
       throw new Error('Flint: effect cycle detected (synchronous re-entry)');
     }
+    this.rerunCount++;
+    if (this.rerunCount > MAX_RERUNS) {
+      this.rerunCount = 0;
+      throw new Error('Flint: effect cycle detected (re-run limit exceeded)');
+    }
     this.running = true;
     try { runInTracker(this, this.fn); }
     finally { this.running = false; }
+    // Reset on settled tick — if no further reruns happen, this clears the counter.
+    queueMicrotask(() => { if (!this.disposed) this.rerunCount = 0; });
   }
   dispose(): void {
     this.disposed = true;
