@@ -13,3 +13,10 @@ export interface SignalOptions<T> {
 }
 
 export type TypeHint = NumberConstructor | StringConstructor | BooleanConstructor | ObjectConstructor;
+
+export const TEMPLATE = Symbol.for('flint.template');
+
+export interface TemplateResult {
+  readonly strings: TemplateStringsArray;
+  readonly values: readonly unknown[];
+}
