@@ -56,4 +56,20 @@ describe('define + reflection', () => {
     }
     expect(() => define(BadNull)).toThrow(/cannot infer attribute type/i);
   });
+
+  it('honors explicit { type } when initial is null', async () => {
+    class Nullable extends Component {
+      static override tagName = 'flint-nullable';
+      age = signal<number | null>(null, { type: Number });
+      protected override render() { return html`<span>${() => String(this.age.value)}</span>`; }
+    }
+    define(Nullable);
+
+    const el = new Nullable();
+    document.body.appendChild(el);
+    el.setAttribute('age', '30');
+    await Promise.resolve();
+    expect(el.age.peek()).toBe(30);
+    el.remove();
+  });
 });
