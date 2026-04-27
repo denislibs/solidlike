@@ -1,6 +1,7 @@
 import type { TemplateResult } from './types.js';
 import { mount, type MountedTemplate } from './template.js';
 import { effect } from './signal.js';
+import { disposePart } from './parts.js';
 
 export abstract class Component extends HTMLElement {
   static tagName: string;
@@ -16,6 +17,8 @@ export abstract class Component extends HTMLElement {
       if (styles) {
         this.shadowRoot!.adoptedStyleSheets = Array.isArray(styles) ? styles : [styles];
       }
+    }
+    if (!this.mounted) {
       this.mounted = mount(this.shadowRoot!, this.render());
     }
     this.onMount();
@@ -23,6 +26,13 @@ export abstract class Component extends HTMLElement {
 
   disconnectedCallback(): void {
     for (const d of this.disposers.splice(0)) d();
+    if (this.mounted) {
+      for (const p of this.mounted.parts) disposePart(p);
+      this.mounted = null;
+    }
+    if (this.shadowRoot) {
+      while (this.shadowRoot.firstChild) this.shadowRoot.firstChild.remove();
+    }
     this.onUnmount();
   }
 
