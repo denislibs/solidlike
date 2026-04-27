@@ -438,6 +438,6 @@ define(Counter);
 
 ✅ README с hello-world через `https://esm.sh/@flint/core`.
 
-🟡 Кросс-браузерная проверка: Chromium через Playwright e2e — **PASS**. Firefox и Safari — требуется ручная верификация пользователем (сам Custom Elements + Shadow DOM + `adoptedStyleSheets` — нативные платформенные фичи в этих браузерах последних 2 версий, ожидаемо без сюрпризов).
+✅ Кросс-браузерная проверка: Chromium + Firefox + WebKit через Playwright e2e — все три проекта pass в локальной среде. CI запускает все три браузера на каждом push/PR.
 
-✅ Тесты: 69/69 unit + 1/1 e2e зелёные.
+✅ Тесты: 96/96 unit + 3/3 e2e зелёные (1 spec × 3 браузера: Chromium + Firefox + WebKit).
