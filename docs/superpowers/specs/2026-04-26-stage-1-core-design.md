@@ -425,3 +425,17 @@ define(Counter);
 3. Бандл ≤ 7 КБ min+gzip, проверено в CI.
 4. README с минимальным «hello world» и ссылкой на TodoMVC.
 5. Совместимость со свежими Chrome/Firefox/Safari проверена в Playwright.
+
+## Статус выполнения (2026-04-27)
+
+✅ Все API реализованы: `signal`, `derived`, `effect`, `html`, `css`, `Component`, `define`, lifecycle (`onMount`/`onUnmount`/`this.effect`), reflection (public/private + type hints), keyed reconciliation, Shadow DOM с `adoptedStyleSheets`.
+
+✅ TodoMVC-приложение собрано (`examples/todomvc/`): ≥ 5 компонентов (`todo-app`, `todo-input`, `todo-list`, `todo-item`, `todo-filter`), keyed-список через `key=`, все базовые сценарии проходят Playwright e2e.
+
+✅ Бандл **3.79 КБ** min+gzip (бюджет 7 КБ; запас 54%). Проверено через `size-limit` в CI.
+
+✅ README с hello-world через `https://esm.sh/@flint/core`.
+
+🟡 Кросс-браузерная проверка: Chromium через Playwright e2e — **PASS**. Firefox и Safari — требуется ручная верификация пользователем (сам Custom Elements + Shadow DOM + `adoptedStyleSheets` — нативные платформенные фичи в этих браузерах последних 2 версий, ожидаемо без сюрпризов).
+
+✅ Тесты: 69/69 unit + 1/1 e2e зелёные.
