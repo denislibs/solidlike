@@ -105,6 +105,17 @@ describe('reactive attribute bindings', () => {
     expect(count).toBe(1);
   });
 
+  it('@event throws on non-function values', () => {
+    const host = document.createElement('div');
+    const sig = signal(() => {}); // signal whose value is a function — but the signal itself is not a function
+    expect(() => mount(host, html`<button @click=${sig}>x</button>`)).toThrow(/expects a function/i);
+  });
+
+  it('@event accepts null/undefined as no-op', () => {
+    const host = document.createElement('div');
+    expect(() => mount(host, html`<button @click=${null}>x</button>`)).not.toThrow();
+  });
+
   it('writes into target.field.value when the target field is itself a signal', async () => {
     // Simulate a child component that exposes a public Signal field.
     const childSignal = signal('initial');

@@ -194,6 +194,14 @@ function commitProperty(part: PropertyPart, value: unknown): void {
 function commitEvent(part: EventPart, value: unknown): void {
   // Listener lifecycle: removed at unmount by Component via disposePart, or replaced on the next commit.
   if (part.current) part.node.removeEventListener(part.name, part.current as EventListener);
-  if (typeof value === 'function') part.node.addEventListener(part.name, value as EventListener);
+  if (value == null) {
+    part.current = undefined;
+    return;
+  }
+  if (typeof value !== 'function') {
+    throw new TypeError(`Flint: @${part.name} expects a function listener; got ${typeof value}. ` +
+      `If you have a reactive value, use a regular function that reads it: @${part.name}=\${() => doSomething(signal.value)}.`);
+  }
+  part.node.addEventListener(part.name, value as EventListener);
   part.current = value;
 }

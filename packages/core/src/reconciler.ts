@@ -2,6 +2,7 @@ import { parseTemplate, createPartFromMeta, getKey } from './template.js';
 import type { TemplateResult } from './types.js';
 import { commitPart, disposePart } from './parts.js';
 import type { Part } from './parts.js';
+import { warnOnce } from './dev.js';
 
 export interface MountedItem {
   nodes: Node[];
@@ -68,7 +69,22 @@ function reconcileKeyed(
   results: TemplateResult[]
 ): MountedItem[] {
   const oldByKey = new Map<unknown, MountedItem>();
-  for (const item of prev) oldByKey.set(getKey(item.result), item);
+  for (const item of prev) {
+    const k = getKey(item.result);
+    if (oldByKey.has(k)) {
+      warnOnce(`dup-key:${String(k)}`, `Duplicate key "${String(k)}" in keyed list. Keys must be unique; only the last item with this key will be reused on update.`);
+    }
+    oldByKey.set(k, item);
+  }
+  // also warn on duplicate keys in the new array
+  const seenNewKeys = new Set<unknown>();
+  for (const r of results) {
+    const k = getKey(r);
+    if (seenNewKeys.has(k)) {
+      warnOnce(`dup-key:${String(k)}`, `Duplicate key "${String(k)}" in keyed list. Keys must be unique; only the last item with this key will be reused on update.`);
+    }
+    seenNewKeys.add(k);
+  }
   const next: MountedItem[] = [];
   let cursor: Node = marker;
   for (let i = results.length - 1; i >= 0; i--) {
