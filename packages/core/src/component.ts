@@ -2,6 +2,7 @@ import type { TemplateResult } from './types.js';
 import { mount, type MountedTemplate } from './template.js';
 import { effect } from './signal.js';
 import { disposePart } from './parts.js';
+import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
 
 export abstract class Component extends HTMLElement {
   static tagName: string;
@@ -9,6 +10,17 @@ export abstract class Component extends HTMLElement {
 
   protected mounted: MountedTemplate | null = null;
   protected disposers: Array<() => void> = [];
+  private _reflectingAttr = false;
+  private _reflectFields: ReflectedField[] = [];
+
+  constructor() {
+    super();
+    try {
+      this._reflectFields = discoverReflected(this.constructor as unknown as typeof HTMLElement);
+    } catch {
+      this._reflectFields = [];
+    }
+  }
 
   connectedCallback(): void {
     if (!this.shadowRoot) {
@@ -19,9 +31,34 @@ export abstract class Component extends HTMLElement {
       }
     }
     if (!this.mounted) {
+      // wire signal -> attribute reflections
+      for (const f of this._reflectFields) {
+        const sig = (this as unknown as Record<string, { value: unknown; subscribe: (cb: (v: unknown) => void) => () => void }>)[f.prop]!;
+        const dispose = sig.subscribe((v) => {
+          if (this._reflectingAttr) return;
+          this._reflectingAttr = true;
+          try {
+            const s = serializeAttr(v, f.type);
+            if (s === null) this.removeAttribute(f.attr);
+            else this.setAttribute(f.attr, s);
+          } finally { this._reflectingAttr = false; }
+        });
+        this.disposers.push(dispose);
+      }
       this.mounted = mount(this.shadowRoot!, this.render());
     }
     this.onMount();
+  }
+
+  attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
+    if (this._reflectingAttr) return;
+    const f = this._reflectFields.find(f => f.attr === name);
+    if (!f) return;
+    this._reflectingAttr = true;
+    try {
+      const sig = (this as unknown as Record<string, { value: unknown }>)[f.prop]!;
+      sig.value = parseAttr(value, f.type);
+    } finally { this._reflectingAttr = false; }
   }
 
   disconnectedCallback(): void {
@@ -30,9 +67,7 @@ export abstract class Component extends HTMLElement {
       for (const p of this.mounted.parts) disposePart(p);
       this.mounted = null;
     }
-    if (this.shadowRoot) {
-      while (this.shadowRoot.firstChild) this.shadowRoot.firstChild.remove();
-    }
+    if (this.shadowRoot) this.shadowRoot.replaceChildren();
     this.onUnmount();
   }
 

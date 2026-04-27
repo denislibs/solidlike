@@ -1,0 +1,50 @@
+import { describe, it, expect } from 'vitest';
+import { Component } from '../src/component.js';
+import { signal } from '../src/signal.js';
+import { html } from '../src/template.js';
+import { define } from '../src/define.js';
+
+class Counter extends Component {
+  static override tagName = 'flint-counter';
+  count = signal(0);
+  step = signal(1);
+  #internal = signal('hidden');
+  protected override render() { return html`<span>${this.count}</span>`; }
+}
+define(Counter);
+
+describe('define + reflection', () => {
+  it('discovers public signal fields', () => {
+    expect((Counter as unknown as { observedAttributes: string[] }).observedAttributes).toEqual(['count', 'step']);
+  });
+
+  it('skips private (#) signal fields', () => {
+    expect((Counter as unknown as { observedAttributes: string[] }).observedAttributes).not.toContain('internal');
+  });
+
+  it('attribute change writes into signal', async () => {
+    const el = new Counter();
+    document.body.appendChild(el);
+    el.setAttribute('count', '7');
+    await Promise.resolve();
+    expect(el.count.peek()).toBe(7);
+    el.remove();
+  });
+
+  it('signal write reflects to attribute', async () => {
+    const el = new Counter();
+    document.body.appendChild(el);
+    el.count.value = 42;
+    await Promise.resolve();
+    expect(el.getAttribute('count')).toBe('42');
+    el.remove();
+  });
+
+  it('throws on tagName missing dash', () => {
+    class Bad extends Component {
+      static override tagName = 'badname';
+      protected override render() { return html``; }
+    }
+    expect(() => define(Bad)).toThrow();
+  });
+});

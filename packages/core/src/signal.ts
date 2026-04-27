@@ -1,4 +1,4 @@
-import { SIGNAL, type Signal, type SignalOptions } from './types.js';
+import { SIGNAL, type Signal, type SignalOptions, type TypeHint } from './types.js';
 
 export interface Tracker {
   deps: Set<SignalImpl<unknown>>;
@@ -25,6 +25,7 @@ export class SignalImpl<T> implements Signal<T> {
   constructor(initial: T, options: SignalOptions<T> = {}) {
     this.current = initial;
     this.equals = options.equals ?? Object.is;
+    if (options.type) (this as unknown as { _typeHint: TypeHint })._typeHint = options.type;
   }
 
   get value(): T {
