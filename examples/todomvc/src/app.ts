@@ -15,35 +15,45 @@ export class TodoApp extends Component {
   filter = signal<Filter>('all');
   #nextId = 1;
 
-  protected override onMount(): void {
-    this.shadowRoot!.addEventListener('add', (e) => {
-      this.todos.value = [...this.todos.peek(), { id: this.#nextId++, text: (e as CustomEvent<string>).detail, done: false }];
-    });
-    this.shadowRoot!.addEventListener('toggle', (e) => {
-      const id = (e as CustomEvent<number>).detail;
-      this.todos.value = this.todos.peek().map(t => t.id === id ? { ...t, done: !t.done } : t);
-    });
-    this.shadowRoot!.addEventListener('remove', (e) => {
-      const id = (e as CustomEvent<number>).detail;
-      this.todos.value = this.todos.peek().filter(t => t.id !== id);
-    });
-    this.shadowRoot!.addEventListener('change', (e) => {
-      this.filter.value = (e as CustomEvent<Filter>).detail;
-    });
+  private add(text: string): void {
+    this.todos.value = [...this.todos.peek(), { id: this.#nextId++, text, done: false }];
   }
-
-  private remaining() { return this.todos.value.filter(t => !t.done).length; }
+  private toggle(id: number): void {
+    this.todos.value = this.todos.peek().map(t => t.id === id ? { ...t, done: !t.done } : t);
+  }
+  private removeItem(id: number): void {
+    this.todos.value = this.todos.peek().filter(t => t.id !== id);
+  }
+  private clearCompleted(): void {
+    this.todos.value = this.todos.peek().filter(t => !t.done);
+  }
+  private remaining(): number {
+    return this.todos.value.filter(t => !t.done).length;
+  }
 
   protected override render() {
     return html`
       <h1>todos</h1>
-      <todo-input></todo-input>
-      <todo-list .todos=${this.todos} .filter=${this.filter}></todo-list>
+
+      <todo-input
+        @add=${(e: Event) => this.add((e as CustomEvent<string>).detail)}
+      ></todo-input>
+
+      <todo-list
+        .todos=${this.todos}
+        .filter=${this.filter}
+        @toggle=${(e: Event) => this.toggle((e as CustomEvent<number>).detail)}
+        @remove=${(e: Event) => this.removeItem((e as CustomEvent<number>).detail)}
+      ></todo-list>
+
       <footer>
         <span>${() => `${this.remaining()} item(s) left`}</span>
-        <todo-filter></todo-filter>
-        <button @click=${() => this.todos.value = this.todos.peek().filter(t => !t.done)}>Clear completed</button>
-      </footer>`;
+        <todo-filter
+          @change=${(e: Event) => this.filter.value = (e as CustomEvent<Filter>).detail}
+        ></todo-filter>
+        <button @click=${() => this.clearCompleted()}>Clear completed</button>
+      </footer>
+    `;
   }
 }
 define(TodoApp);
