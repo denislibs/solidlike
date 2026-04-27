@@ -32,7 +32,7 @@ export function commitPart(part: Part, value: unknown): void {
 }
 
 function commitChild(part: ChildPart, value: unknown): void {
-  // TODO(Task 16+): Component must dispose part.cleanup at unmount; otherwise effects retain part + signals.
+  // Effect lifecycle: this part's cleanup is disposed by Component on unmount via disposePart, or by the next commit.
   if (part.cleanup) { part.cleanup(); delete part.cleanup; }
   if (isSignal(value)) {
     part.cleanup = effect(() => writeChild(part, (value as { value: unknown }).value));
@@ -184,7 +184,7 @@ function commitProperty(part: PropertyPart, value: unknown): void {
 }
 
 function commitEvent(part: EventPart, value: unknown): void {
-  // TODO(Task 16+): EventPart has no cleanup field. Component must remove the final listener at unmount, otherwise listeners leak on re-render paths that produce fresh EventPart instances against a reused element.
+  // Listener lifecycle: removed at unmount by Component via disposePart, or replaced on the next commit.
   if (part.current) part.node.removeEventListener(part.name, part.current as EventListener);
   if (typeof value === 'function') part.node.addEventListener(part.name, value as EventListener);
   part.current = value;

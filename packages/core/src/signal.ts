@@ -62,30 +62,32 @@ export class DerivedImpl<T> implements Signal<T>, Tracker {
   protected trackers = new Set<Tracker>();
   protected cached!: T;
   protected dirty = true;
+  private running = false;        // NEW
 
   constructor(protected fn: () => T) {}
+
+  private recompute(): void {
+    if (this.running) {
+      throw new Error('Flint: derived cycle detected (self-reference)');
+    }
+    this.running = true;
+    try { runInTracker(this, () => { this.cached = this.fn(); }); this.dirty = false; }
+    finally { this.running = false; }
+  }
 
   get value(): T {
     if (activeTracker) {
       this.trackers.add(activeTracker);
       activeTracker.deps.add(this as unknown as SignalImpl<unknown>);
     }
-    if (this.dirty) {
-      runInTracker(this, () => { this.cached = this.fn(); });
-      this.dirty = false;
-    }
+    if (this.dirty) this.recompute();
     return this.cached;
   }
 
-  set value(_: T) {
-    throw new TypeError('Cannot write to a derived signal');
-  }
+  set value(_: T) { throw new TypeError('Cannot write to a derived signal'); }
 
   peek(): T {
-    if (this.dirty) {
-      runInTracker(this, () => { this.cached = this.fn(); });
-      this.dirty = false;
-    }
+    if (this.dirty) this.recompute();
     return this.cached;
   }
 

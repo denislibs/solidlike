@@ -22,6 +22,7 @@ export interface PartMeta {
 export interface ParsedTemplate {
   fragment: DocumentFragment;
   parts: PartMeta[];
+  keyIndex: number | undefined;   // NEW: index in `values` of the root-level `key=` attribute, if present
 }
 
 const MARKER_PREFIX = 'flint$';
@@ -54,7 +55,15 @@ function compile(strings: TemplateStringsArray): ParsedTemplate {
   const fragment = tpl.content;
   const parts: PartMeta[] = [];
   walk(fragment, [], parts, strings);
-  return { fragment, parts };
+  let keyIndex: number | undefined;
+  for (let i = 0; i < parts.length; i++) {
+    const meta = parts[i]!;
+    if (meta.kind === 'attribute' && meta.name === 'key' && meta.path.length === 1) {
+      keyIndex = i;
+      break;
+    }
+  }
+  return { fragment, parts, keyIndex };
 }
 
 function isInsideOpenTag(s: string): boolean {
@@ -125,13 +134,7 @@ export function mount(host: Node, result: TemplateResult): MountedTemplate {
 
 export function getKey(result: TemplateResult): unknown | undefined {
   const parsed = parseTemplate(result);
-  for (let i = 0; i < parsed.parts.length; i++) {
-    const meta = parsed.parts[i]!;
-    if (meta.kind === 'attribute' && meta.name === 'key' && meta.path.length === 1) {
-      return result.values[i];
-    }
-  }
-  return undefined;
+  return parsed.keyIndex !== undefined ? result.values[parsed.keyIndex] : undefined;
 }
 
 export function createPartFromMeta(fragment: Node, meta: PartMeta): Part {

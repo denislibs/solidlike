@@ -64,4 +64,12 @@ describe('derived', () => {
     a.value = 5;
     expect(cb).toHaveBeenCalledWith(10);
   });
+
+  it('throws on self-referential derived', () => {
+    // we'll declare a holder so we can reference it inside fn
+    let holder: { value: unknown } | undefined;
+    const d = derived(() => (holder!.value));
+    holder = d as unknown as { value: unknown };
+    expect(() => d.value).toThrow(/cycle|self-reference/i);
+  });
 });
