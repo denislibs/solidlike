@@ -1,0 +1,10 @@
+{
+  "name": "@flint/example-todomvc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.ts --bundle --format=esm --outfile=dist/app.js --sourcemap"
+  },
+  "dependencies": { "@flint/core": "workspace:*" }
+}
