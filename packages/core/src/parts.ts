@@ -126,7 +126,12 @@ export function disposePart(part: Part): void {
       for (const sub of part.subParts) disposePart(sub);
       delete part.subParts;
     }
-    // events on child sub-tree handled when those sub-parts dispose
+    if (part.items) {
+      for (const item of part.items) {
+        for (const sub of item.parts) disposePart(sub);
+      }
+      delete part.items;
+    }
   }
   if (part.kind === 'event' && part.current) {
     part.node.removeEventListener(part.name, part.current as EventListener);

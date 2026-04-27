@@ -86,4 +86,37 @@ describe('Component — lifecycle', () => {
     await Promise.resolve();
     expect(renders).toBe(2); // would be 3 if leak persists
   });
+
+  it('disposes per-item effects in array bindings on disconnect', async () => {
+    let renders = 0;
+    class TodoApp extends Component {
+      static override tagName = 'flint-todo-leak';
+      items = signal([{ id: 1, txt: signal('a') }, { id: 2, txt: signal('b') }]);
+      protected override render() {
+        return html`<ul>${() => this.items.value.map(it => html`<li key=${it.id}>${() => { renders++; return it.txt.value; }}</li>`)}</ul>`;
+      }
+    }
+    customElements.define('flint-todo-leak', TodoApp);
+
+    const el = new TodoApp();
+    document.body.appendChild(el);
+    // Initial: 2 items, each renders once. Plus the array-thunk runs once.
+    // Don't assert exact count — just that it's > 0 and stable.
+    const initialRenders = renders;
+    expect(initialRenders).toBeGreaterThan(0);
+
+    // Mutate inner signals — each item re-renders
+    el.items.peek()[0]!.txt.value = 'a2';
+    await Promise.resolve();
+    const afterMutate = renders;
+    expect(afterMutate).toBeGreaterThan(initialRenders);
+
+    // Detach
+    el.remove();
+    // Mutate again — should NOT re-render (effects disposed)
+    el.items.peek()[0]!.txt.value = 'a3';
+    el.items.peek()[1]!.txt.value = 'b2';
+    await Promise.resolve();
+    expect(renders).toBe(afterMutate); // would increase if leak persists
+  });
 });
