@@ -21,7 +21,9 @@ function isBeingProbed(Cls: Function): boolean {
 }
 
 export function discoverReflected(Cls: typeof HTMLElement): ReflectedField[] {
-  const cached = (Cls as unknown as Record<symbol, unknown>)[REFLECTED] as ReflectedField[] | undefined;
+  const cached = Object.prototype.hasOwnProperty.call(Cls, REFLECTED)
+    ? (Cls as unknown as Record<symbol, unknown>)[REFLECTED] as ReflectedField[]
+    : undefined;
   if (cached) return cached;
   // Break the cycle: when the Component constructor calls discoverReflected on
   // the probe subclass, its ancestor (the original Cls) is already in probing.

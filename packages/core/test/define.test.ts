@@ -47,4 +47,13 @@ describe('define + reflection', () => {
     }
     expect(() => define(Bad)).toThrow();
   });
+
+  it('throws when signal initial is null and no type hint provided', () => {
+    class BadNull extends Component {
+      static override tagName = 'flint-bad-null';
+      nullable = signal<string | null>(null);
+      protected override render() { return html``; }
+    }
+    expect(() => define(BadNull)).toThrow(/cannot infer attribute type/i);
+  });
 });
