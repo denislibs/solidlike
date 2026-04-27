@@ -171,7 +171,14 @@ function commitBoolean(part: BooleanPart, value: unknown): void {
 
 function commitProperty(part: PropertyPart, value: unknown): void {
   reactive(part, value, (raw) => {
-    (part.node as unknown as Record<string, unknown>)[part.name] = raw;
+    const target = part.node as unknown as Record<string, unknown>;
+    // If the target property is itself a signal, write into its .value so
+    // the child component's reactive render stays subscribed to its own signal.
+    if (isSignal(target[part.name])) {
+      (target[part.name] as { value: unknown }).value = raw;
+    } else {
+      target[part.name] = raw;
+    }
     part.current = raw;
   });
 }

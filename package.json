@@ -12,15 +12,18 @@
     "size": "size-limit --config packages/core/size-limit.config.cjs"
   },
   "devDependencies": {
-    "typescript": "^5.4.0",
-    "vitest": "^1.4.0",
-    "happy-dom": "^14.0.0",
-    "@vitest/coverage-v8": "^1.4.0",
     "@playwright/test": "^1.42.0",
-    "size-limit": "^11.0.0",
     "@size-limit/preset-small-lib": "^11.0.0",
-    "esbuild": "^0.20.0"
+    "@vitest/coverage-v8": "^1.4.0",
+    "esbuild": "^0.20.0",
+    "happy-dom": "^14.0.0",
+    "http-server": "^14.1.1",
+    "size-limit": "^11.0.0",
+    "typescript": "^5.4.0",
+    "vitest": "^1.4.0"
   },
   "packageManager": "pnpm@9.0.0",
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }
