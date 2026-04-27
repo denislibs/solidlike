@@ -1,4 +1,4 @@
-export { signal, derived, effect } from './signal.js';
+export { signal, derived, effect, untrack } from './signal.js';
 export { html } from './template.js';
 export { css } from './styles.js';
 export { Component } from './component.js';

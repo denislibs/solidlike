@@ -172,3 +172,9 @@ export function effect(fn: () => void): () => void {
   const eff = new EffectImpl(fn);
   return () => eff.dispose();
 }
+
+export function untrack<T>(fn: () => T): T {
+  const prev = activeTracker;
+  activeTracker = null;
+  try { return fn(); } finally { activeTracker = prev; }
+}
