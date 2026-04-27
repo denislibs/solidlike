@@ -16,9 +16,16 @@ export class TodoFilter extends Component {
 
   protected override render() {
     return html`
-      <button aria-pressed=${() => String(this.current.value === 'all')}      @click=${() => this.set('all')}>All</button>
-      <button aria-pressed=${() => String(this.current.value === 'active')}   @click=${() => this.set('active')}>Active</button>
-      <button aria-pressed=${() => String(this.current.value === 'completed')} @click=${() => this.set('completed')}>Completed</button>`;
+      <button
+        aria-pressed=${() => String(this.current.value === 'all')}
+        @click=${() => this.set('all')}>All</button>
+      <button
+        aria-pressed=${() => String(this.current.value === 'active')}
+        @click=${() => this.set('active')}>Active</button>
+      <button
+        aria-pressed=${() => String(this.current.value === 'completed')}
+        @click=${() => this.set('completed')}>Completed</button>
+    `;
   }
 }
 define(TodoFilter);

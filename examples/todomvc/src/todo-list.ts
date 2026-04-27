@@ -22,7 +22,11 @@ export class TodoList extends Component {
     return html`
       <ul>
         ${() => this.filtered().map(t => html`
-          <li><todo-item key=${t.id} .id=${t.id} .text=${t.text} .done=${t.done}></todo-item></li>`)}
+          <li>
+            <todo-item key=${t.id} .id=${t.id} .text=${t.text} .done=${t.done}>
+              <button @click=${() => this.dispatchEvent(new CustomEvent('remove', { detail: t.id, bubbles: true, composed: true }))}>×</button>
+            </todo-item>
+          </li>`)}
       </ul>`;
   }
 }

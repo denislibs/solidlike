@@ -33,23 +33,23 @@ export class TodoApp extends Component {
 
   protected override render() {
     return html`
-      <h1>todos</h1>
+      <h1>todos ${() => this.todos.value.length} items</h1>
 
       <todo-input
-        @add=${(e: Event) => this.add((e as CustomEvent<string>).detail)}
+        @add=${(e: CustomEvent<string>) => this.add(e.detail)}
       ></todo-input>
 
       <todo-list
         .todos=${this.todos}
         .filter=${this.filter}
-        @toggle=${(e: Event) => this.toggle((e as CustomEvent<number>).detail)}
-        @remove=${(e: Event) => this.removeItem((e as CustomEvent<number>).detail)}
+        @toggle=${(e: CustomEvent<number>) => this.toggle(e.detail)}
+        @remove=${(e: CustomEvent<number>) => this.removeItem(e.detail)}
       ></todo-list>
 
       <footer>
         <span>${() => `${this.remaining()} item(s) left`}</span>
         <todo-filter
-          @change=${(e: Event) => this.filter.value = (e as CustomEvent<Filter>).detail}
+          @change=${(e: CustomEvent<Filter>) => this.filter.value = e.detail}
         ></todo-filter>
         <button @click=${() => this.clearCompleted()}>Clear completed</button>
       </footer>
