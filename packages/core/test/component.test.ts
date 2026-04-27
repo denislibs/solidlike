@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Component } from '../src/component.js';
 import { html } from '../src/template.js';
 import { signal } from '../src/signal.js';
+import { css } from '../src/styles.js';
 
 class Hello extends Component {
   static override tagName = 'flint-hello';
@@ -15,6 +16,20 @@ describe('Component', () => {
     document.body.appendChild(el);
     const sr = el.shadowRoot!;
     expect(sr.querySelector('p')!.textContent).toBe('hi');
+    el.remove();
+  });
+
+  it('adopts static styles into shadow root', () => {
+    class Styled extends Component {
+      static override tagName = 'flint-styled';
+      static override styles = css`:host { display: block; }`;
+      protected override render() { return html`<p>x</p>`; }
+    }
+    customElements.define('flint-styled', Styled);
+
+    const el = new Styled();
+    document.body.appendChild(el);
+    expect(el.shadowRoot!.adoptedStyleSheets).toContain(Styled.styles);
     el.remove();
   });
 });
