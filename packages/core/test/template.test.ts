@@ -75,6 +75,14 @@ describe('parseTemplate', () => {
     const b = parseTemplate(make(2));
     expect(a).toBe(b);
   });
+
+  it('records ref= as attribute part with name "ref" and strips from DOM', () => {
+    const r = html`<input ref=${'placeholder'}>`;
+    const parsed = parseTemplate(r);
+    expect(parsed.parts).toContainEqual(expect.objectContaining({ kind: 'attribute', name: 'ref' }));
+    const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
+    expect(fragment.querySelector('input')!.hasAttribute('ref')).toBe(false);
+  });
 });
 
 describe('mount', () => {
