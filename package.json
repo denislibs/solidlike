@@ -9,7 +9,7 @@
     "test:e2e": "pnpm --filter @flint/core test:e2e",
     "lint": "pnpm -r --filter './packages/*' lint",
     "typecheck": "pnpm -r --filter './packages/*' typecheck",
-    "size": "pnpm --filter @flint/core size"
+    "size": "size-limit --config packages/core/size-limit.config.cjs"
   },
   "devDependencies": {
     "typescript": "^5.4.0",
