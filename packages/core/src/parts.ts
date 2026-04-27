@@ -137,6 +137,15 @@ export function disposePart(part: Part): void {
     part.node.removeEventListener(part.name, part.current as EventListener);
     part.current = undefined;
   }
+  if (part.kind === 'attribute' && part.name === 'ref') {
+    const cur = part.current;
+    if (cur && typeof cur === 'object' && 'current' in (cur as object)) {
+      (cur as { current: unknown }).current = null;
+    } else if (typeof cur === 'function') {
+      (cur as (el: Element | null) => void)(null);
+    }
+    part.current = undefined;
+  }
 }
 
 function reactive(part: { current: unknown; cleanup?: () => void }, value: unknown, write: (raw: unknown) => void): void {
@@ -154,6 +163,7 @@ function reactive(part: { current: unknown; cleanup?: () => void }, value: unkno
 
 function commitAttribute(part: AttributePart, value: unknown): void {
   if (part.name === 'key') { part.current = value; return; }
+  if (part.name === 'ref') { commitRef(part, value); return; }
   reactive(part, value, (raw) => {
     const str = raw == null || raw === false ? null : String(raw);
     if (str === null) part.node.removeAttribute(part.name);
@@ -189,6 +199,21 @@ function commitProperty(part: PropertyPart, value: unknown): void {
     }
     part.current = raw;
   });
+}
+
+function commitRef(part: AttributePart, value: unknown): void {
+  const prev = part.current;
+  if (prev && typeof prev === 'object' && 'current' in (prev as object)) {
+    (prev as { current: unknown }).current = null;
+  } else if (typeof prev === 'function') {
+    (prev as (el: Element | null) => void)(null);
+  }
+  if (value && typeof value === 'object' && 'current' in (value as object)) {
+    (value as { current: Element }).current = part.node;
+  } else if (typeof value === 'function') {
+    (value as (el: Element) => void)(part.node);
+  }
+  part.current = value;
 }
 
 function commitEvent(part: EventPart, value: unknown): void {
