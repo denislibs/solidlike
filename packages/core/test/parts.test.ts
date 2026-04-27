@@ -104,6 +104,29 @@ describe('reactive attribute bindings', () => {
     host.querySelector('button')!.click();
     expect(count).toBe(1);
   });
+
+  it('writes into target.field.value when the target field is itself a signal', async () => {
+    // Simulate a child component that exposes a public Signal field.
+    const childSignal = signal('initial');
+    const childEl = document.createElement('div') as HTMLDivElement & { value: typeof childSignal };
+    childEl.value = childSignal;
+
+    // Use the part directly. We need to construct a property part that targets `value`.
+    // The simplest: mount a template with a placeholder, then re-target via direct part.
+    // For coverage we use commitPart directly.
+    const parentSignal = signal('hello');
+    const part = { kind: 'property' as const, node: childEl, name: 'value', current: undefined };
+    commitPart(part, parentSignal);
+    expect(childSignal.peek()).toBe('hello');
+
+    // Mutating the parent signal must propagate (after microtask).
+    parentSignal.value = 'updated';
+    await Promise.resolve();
+    expect(childSignal.peek()).toBe('updated');
+
+    // The child's signal field is preserved (not replaced).
+    expect((childEl as { value: unknown }).value).toBe(childSignal);
+  });
 });
 
 describe('child part — TemplateResult and Node', () => {
@@ -180,5 +203,75 @@ describe('child part — arrays (index)', () => {
     items.value = [1];
     await Promise.resolve();
     expect([...host.querySelectorAll('li')].map(li => li.textContent)).toEqual(['1']);
+  });
+});
+
+describe('reactive attribute bindings — rebinding', () => {
+  it('attribute: re-binding from one signal to another disposes prior effect', async () => {
+    const a = signal('a-val');
+    const b = signal('b-val');
+    const host = document.createElement('div');
+    const m = mount(host, html`<p class=${a}></p>`);
+    const p = host.querySelector('p')!;
+    expect(p.getAttribute('class')).toBe('a-val');
+    commitPart(m.parts[0]!, b);
+    expect(p.getAttribute('class')).toBe('b-val');
+    a.value = 'a-changed';
+    await Promise.resolve();
+    expect(p.getAttribute('class')).toBe('b-val');
+    b.value = 'b-changed';
+    await Promise.resolve();
+    expect(p.getAttribute('class')).toBe('b-changed');
+  });
+
+  it('boolean: re-binding from one signal to another disposes prior effect', async () => {
+    const a = signal(false);
+    const b = signal(true);
+    const host = document.createElement('div');
+    const m = mount(host, html`<button ?disabled=${a}></button>`);
+    const btn = host.querySelector('button')!;
+    expect(btn.hasAttribute('disabled')).toBe(false);
+    commitPart(m.parts[0]!, b);
+    expect(btn.hasAttribute('disabled')).toBe(true);
+    a.value = true;
+    await Promise.resolve();
+    expect(btn.hasAttribute('disabled')).toBe(true); // still from b
+    b.value = false;
+    await Promise.resolve();
+    expect(btn.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('property: re-binding from one signal to another disposes prior effect', async () => {
+    const a = signal('a');
+    const b = signal('b');
+    const host = document.createElement('div');
+    const m = mount(host, html`<input .value=${a}>`);
+    const input = host.querySelector('input') as HTMLInputElement;
+    expect(input.value).toBe('a');
+    commitPart(m.parts[0]!, b);
+    expect(input.value).toBe('b');
+    a.value = 'a-changed';
+    await Promise.resolve();
+    expect(input.value).toBe('b');
+    b.value = 'b-changed';
+    await Promise.resolve();
+    expect(input.value).toBe('b-changed');
+  });
+
+  it('event: re-binding swaps the listener', () => {
+    const host = document.createElement('div');
+    let aCount = 0;
+    let bCount = 0;
+    const a = () => aCount++;
+    const b = () => bCount++;
+    const m = mount(host, html`<button @click=${a}>x</button>`);
+    const btn = host.querySelector('button')!;
+    btn.click();
+    expect(aCount).toBe(1);
+    expect(bCount).toBe(0);
+    commitPart(m.parts[0]!, b);
+    btn.click();
+    expect(aCount).toBe(1); // unchanged
+    expect(bCount).toBe(1);
   });
 });

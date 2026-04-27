@@ -169,6 +169,14 @@ function commitBoolean(part: BooleanPart, value: unknown): void {
   });
 }
 
+// commitProperty has a special rule for cross-component reactivity:
+// if the target child element already has a Signal at this property
+// (e.g. a child Component that declared `text = signal('')`), we write
+// into its `.value` rather than overwriting the field. This preserves
+// the child's own reactive subscriptions; the child's render keeps reading
+// from its own Signal, and parent updates flow through transparently.
+// Without this rule, `<child .text=${this.text}>` would replace the child's
+// signal field with a plain value and break its reactivity.
 function commitProperty(part: PropertyPart, value: unknown): void {
   reactive(part, value, (raw) => {
     const target = part.node as unknown as Record<string, unknown>;
