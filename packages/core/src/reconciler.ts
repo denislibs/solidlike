@@ -1,4 +1,4 @@
-import { parseTemplate, createPartFromMeta } from './template.js';
+import { parseTemplate, createPartFromMeta, getKey } from './template.js';
 import type { TemplateResult } from './types.js';
 import { commitPart, disposePart } from './parts.js';
 import type { Part } from './parts.js';
@@ -47,4 +47,52 @@ export function createItem(result: TemplateResult): MountedItem {
   const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
   return { nodes, parts, result };
+}
+
+export function reconcile(
+  parent: Node,
+  marker: Node,
+  prev: MountedItem[],
+  results: TemplateResult[]
+): MountedItem[] {
+  const allKeyed = results.length > 0 && results.every(r => getKey(r) !== undefined);
+  const oldKeyed = prev.length === 0 || prev.every(it => getKey(it.result) !== undefined);
+  if (allKeyed && oldKeyed) return reconcileKeyed(parent, marker, prev, results);
+  return reconcileIndexed(parent, marker, prev, results);
+}
+
+function reconcileKeyed(
+  parent: Node,
+  marker: Node,
+  prev: MountedItem[],
+  results: TemplateResult[]
+): MountedItem[] {
+  const oldByKey = new Map<unknown, MountedItem>();
+  for (const item of prev) oldByKey.set(getKey(item.result), item);
+  const next: MountedItem[] = [];
+  let cursor: Node = marker;
+  for (let i = results.length - 1; i >= 0; i--) {
+    const result = results[i]!;
+    const key = getKey(result);
+    let item = oldByKey.get(key);
+    if (item) {
+      oldByKey.delete(key);
+      for (let p = 0; p < item.parts.length; p++) commitPart(item.parts[p]!, result.values[p]);
+      item.result = result;
+      const last = item.nodes[item.nodes.length - 1]!;
+      if (last.nextSibling !== cursor) {
+        for (const n of item.nodes) parent.insertBefore(n, cursor);
+      }
+    } else {
+      item = createItem(result);
+      for (const n of item.nodes) parent.insertBefore(n, cursor);
+    }
+    cursor = item.nodes[0]!;
+    next.unshift(item);
+  }
+  for (const stale of oldByKey.values()) {
+    for (const sub of stale.parts) disposePart(sub);
+    for (const n of stale.nodes) (n as ChildNode).remove?.();
+  }
+  return next;
 }

@@ -2,7 +2,7 @@ import { isSignal } from './utils.js';
 import { effect } from './signal.js';
 import { isTemplateResult, parseTemplate, createPartFromMeta } from './template.js';
 import type { TemplateResult } from './types.js';
-import { reconcileIndexed } from './reconciler.js';
+import { reconcile } from './reconciler.js';
 import type { MountedItem } from './reconciler.js';
 
 export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
@@ -59,7 +59,7 @@ function writeChild(part: ChildPart, raw: unknown): void {
       part.items = [];
     }
     const results = raw.filter(isTemplateResult) as TemplateResult[];
-    part.items = reconcileIndexed(part.node.parentNode!, part.node, part.items, results);
+    part.items = reconcile(part.node.parentNode!, part.node, part.items, results);
     return;
   }
 
@@ -148,6 +148,7 @@ function reactive(part: { current: unknown; cleanup?: () => void }, value: unkno
 }
 
 function commitAttribute(part: AttributePart, value: unknown): void {
+  if (part.name === 'key') { part.current = value; return; }
   reactive(part, value, (raw) => {
     const str = raw == null || raw === false ? null : String(raw);
     if (str === null) part.node.removeAttribute(part.name);

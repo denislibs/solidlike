@@ -123,6 +123,17 @@ export function mount(host: Node, result: TemplateResult): MountedTemplate {
   return { parts, values: [...result.values] };
 }
 
+export function getKey(result: TemplateResult): unknown | undefined {
+  const parsed = parseTemplate(result);
+  for (let i = 0; i < parsed.parts.length; i++) {
+    const meta = parsed.parts[i]!;
+    if (meta.kind === 'attribute' && meta.name === 'key' && meta.path.length === 1) {
+      return result.values[i];
+    }
+  }
+  return undefined;
+}
+
 export function createPartFromMeta(fragment: Node, meta: PartMeta): Part {
   const node = resolvePath(fragment, meta.path);
   switch (meta.kind) {
