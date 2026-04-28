@@ -1,5 +1,5 @@
 import { isSignal, camelToKebab } from './utils.js';
-import type { Signal, TypeHint } from './types.js';
+import { CTX_SIGNAL, type Signal, type TypeHint } from './types.js';
 
 export interface ReflectedField {
   prop: string;
@@ -42,6 +42,7 @@ export function discoverReflected(Cls: typeof HTMLElement): ReflectedField[] {
     for (const key of Object.keys(probe)) {
       const value = probe[key];
       if (!isSignal(value)) continue;
+      if ((value as unknown as Record<symbol, unknown>)[CTX_SIGNAL] === true) continue;
       const initial = (value as Signal<unknown>).peek();
       const hint = (value as { _typeHint?: TypeHint })._typeHint;
       const type = inferType(initial, hint);

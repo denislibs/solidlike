@@ -1,4 +1,5 @@
 export const SIGNAL = Symbol.for('flint.signal');
+export const CTX_SIGNAL = Symbol.for('flint.ctxSignal');
 
 export interface Signal<T> {
   readonly [SIGNAL]: true;

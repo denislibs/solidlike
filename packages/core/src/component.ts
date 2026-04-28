@@ -1,8 +1,9 @@
-import type { TemplateResult } from './types.js';
+import { CTX_SIGNAL, type TemplateResult, type Signal } from './types.js';
 import { mount, type MountedTemplate } from './template.js';
-import { effect } from './signal.js';
+import { signal, effect } from './signal.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
+import { type ContextToken } from './context.js';
 
 export abstract class Component extends HTMLElement {
   static tagName: string;
@@ -12,6 +13,7 @@ export abstract class Component extends HTMLElement {
   protected disposers: Array<() => void> = [];
   private _reflectingAttr = false;
   private _reflectFields: ReflectedField[] = [];
+  private _ctxPendingConsumers?: Array<{ token: ContextToken<unknown>; signal: Signal<unknown>; }>;
 
   constructor() {
     super();
@@ -74,6 +76,17 @@ export abstract class Component extends HTMLElement {
   protected abstract render(): TemplateResult;
   protected onMount(): void {}
   protected onUnmount(): void {}
+
+  protected useContext<T>(token: ContextToken<T>): Signal<T> {
+    const initial = (token._hasDefault ? token._default : undefined) as T;
+    const sig = signal<T>(initial);
+    (sig as unknown as Record<symbol, boolean>)[CTX_SIGNAL] = true;
+    (this._ctxPendingConsumers ??= []).push({
+      token: token as ContextToken<unknown>,
+      signal: sig as Signal<unknown>
+    });
+    return sig;
+  }
 
   protected effect(fn: () => void): void {
     this.disposers.push(effect(fn));
