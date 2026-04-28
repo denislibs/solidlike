@@ -3,7 +3,7 @@ import { context } from '../src/context.js';
 import { Component } from '../src/component.js';
 import { html } from '../src/template.js';
 import { define } from '../src/define.js';
-import { signal as makeSignal } from '../src/signal.js';
+import { signal as makeSignal, derived, untrack } from '../src/signal.js';
 
 describe('context() factory', () => {
   it('creates a token with name', () => {
@@ -235,5 +235,154 @@ describe('context disposal', () => {
     expect(child.v.peek()).toBe('a');
 
     el.remove();
+  });
+});
+
+describe('context with custom-equals provider', () => {
+  it('does not infinite-loop when provider uses structural equals', async () => {
+    const T = context<{ n: number }>('eq', { n: 0 });
+    const deepEq = (a: { n: number }, b: { n: number }) => a.n === b.n;
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-eq-child';
+      v = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-eq-parent';
+      sig = makeSignal({ n: 1 }, { equals: deepEq });
+      protected override onMount(): void { this.provide(T, this.sig); }
+      protected override render() { return html`<flint-ctx-eq-child></flint-ctx-eq-child>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-eq-child') as Child;
+    expect(child.v.peek().n).toBe(1);
+
+    // mutate the consumer-side signal with a structurally-equal value:
+    // provider's deepEq says they're equal → no notify back
+    child.v.value = { n: 1 };
+    await Promise.resolve();
+    expect(child.v.peek().n).toBe(1);
+    expect(el.sig.peek().n).toBe(1);
+
+    // mutate with a different value:
+    child.v.value = { n: 5 };
+    await Promise.resolve();
+    expect(el.sig.peek().n).toBe(5);
+    expect(child.v.peek().n).toBe(5);
+
+    el.remove();
+  });
+});
+
+describe('context regression tests', () => {
+  it('late provider for token without default updates consumer from undefined to value', async () => {
+    const T = context<string>('late-no-default');
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-late-child';
+      v = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-late-parent';
+      protected override onMount(): void { this.provide(T, 'arrived'); }
+      protected override render() { return html`<flint-ctx-late-child></flint-ctx-late-child>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-late-child') as Child;
+    expect(child.v.peek()).toBe('arrived');
+    el.remove();
+  });
+
+  it('derived provider does not crash on consumer write attempt', async () => {
+    const T = context<number>('derived-prov', 0);
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-derived-child';
+      v = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-derived-parent';
+      base = makeSignal(10);
+      computed = derived(() => this.base.value * 2);
+      protected override onMount(): void { this.provide(T, this.computed); }
+      protected override render() { return html`<flint-ctx-derived-child></flint-ctx-derived-child>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-derived-child') as Child;
+    expect(child.v.peek()).toBe(20);
+    // Consumer write should NOT throw; should be silently ignored:
+    expect(() => { child.v.value = 999; }).not.toThrow();
+    // Mutating base propagates:
+    el.base.value = 50;
+    await Promise.resolve();
+    expect(child.v.peek()).toBe(100);
+    el.remove();
+  });
+
+  it('provider unmount: consumer falls back to default if no upstream provider', async () => {
+    const T = context<string>('unmount-test', 'default');
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-unmount-child';
+      v = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-unmount-parent';
+      protected override onMount(): void { this.provide(T, 'parent-value'); }
+      protected override render() { return html`<flint-ctx-unmount-child></flint-ctx-unmount-child>`; }
+    }
+    define(Parent);
+
+    // Stage the parent + child first:
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-unmount-child') as Child;
+    expect(child.v.peek()).toBe('parent-value');
+
+    // Move child OUT of the parent (so re-resolve has no upstream provider):
+    document.body.appendChild(child);
+    // Now disconnect the parent — provider-removed broadcast should reach the child:
+    el.remove();
+    await Promise.resolve();
+    expect(child.v.peek()).toBe('default');
+
+    child.remove();
+  });
+
+  it('untrack works inside derived', () => {
+    const a = makeSignal(1);
+    const b = makeSignal(100);
+    const d = derived(() => a.value + untrack(() => b.value));
+    expect(d.peek()).toBe(101);
+    b.value = 200;
+    // d's deps: only a. b should not have triggered recompute.
+    expect(d.peek()).toBe(101);
+    a.value = 2;
+    expect(d.peek()).toBe(202); // recomputes; b is now 200
   });
 });

@@ -16,6 +16,7 @@ export function context<T>(name: string, defaultValue?: T): ContextToken<T | und
 
 export const CONTEXT_REQUEST_EVENT = 'flint-context-request';
 export const CONTEXT_PROVIDER_ADDED_EVENT = 'flint-context-provider-added';
+export const CONTEXT_PROVIDER_REMOVED_EVENT = 'flint-context-provider-removed';
 
 export interface ContextRequestDetail<T = unknown> {
   token: ContextToken<T>;
@@ -23,5 +24,9 @@ export interface ContextRequestDetail<T = unknown> {
 }
 
 export interface ContextProviderAddedDetail {
+  token: ContextToken<unknown>;
+}
+
+export interface ContextProviderRemovedDetail {
   token: ContextToken<unknown>;
 }

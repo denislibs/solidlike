@@ -6,11 +6,14 @@ import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from
 import {
   CONTEXT_REQUEST_EVENT,
   CONTEXT_PROVIDER_ADDED_EVENT,
+  CONTEXT_PROVIDER_REMOVED_EVENT,
   type ContextToken,
   type ContextRequestDetail,
-  type ContextProviderAddedDetail
+  type ContextProviderAddedDetail,
+  type ContextProviderRemovedDetail
 } from './context.js';
 import { isSignal } from './utils.js';
+import { warnOnce } from './dev.js';
 
 export abstract class Component extends HTMLElement {
   static tagName: string;
@@ -67,14 +70,16 @@ export abstract class Component extends HTMLElement {
       delete this._ctxPendingConsumers;
     }
     if (this._ctxConsumers && this._ctxConsumers.length > 0 && !this._ctxProviderAddedListener) {
-      this._ctxProviderAddedListener = (e) => {
-        const ev = e as CustomEvent<ContextProviderAddedDetail>;
+      const reresolveByToken = (e: Event) => {
+        const ev = e as CustomEvent<{ token: ContextToken<unknown> }>;
         const tok = ev.detail.token;
         for (const c of this._ctxConsumers!) {
           if (c.token === tok) this._tryResolveContext(c.token, c.signal);
         }
       };
-      document.addEventListener(CONTEXT_PROVIDER_ADDED_EVENT, this._ctxProviderAddedListener);
+      this._ctxProviderAddedListener = reresolveByToken;
+      document.addEventListener(CONTEXT_PROVIDER_ADDED_EVENT, reresolveByToken);
+      document.addEventListener(CONTEXT_PROVIDER_REMOVED_EVENT, reresolveByToken);
     }
     this.onMount();
   }
@@ -91,9 +96,19 @@ export abstract class Component extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    // Broadcast provider-removed so consumers re-resolve (typically fall back to default
+    // if no other provider catches their request, OR find a still-mounted provider higher up).
+    if (this._ctxProviders) {
+      for (const token of this._ctxProviders.keys()) {
+        document.dispatchEvent(new CustomEvent<ContextProviderRemovedDetail>(CONTEXT_PROVIDER_REMOVED_EVENT, {
+          detail: { token }
+        }));
+      }
+    }
     if (this._ctxConsumerDisposers) for (const d of this._ctxConsumerDisposers.splice(0)) d();
     if (this._ctxProviderAddedListener) {
       document.removeEventListener(CONTEXT_PROVIDER_ADDED_EVENT, this._ctxProviderAddedListener);
+      document.removeEventListener(CONTEXT_PROVIDER_REMOVED_EVENT, this._ctxProviderAddedListener);
       delete this._ctxProviderAddedListener;
     }
     for (const d of this.disposers.splice(0)) d();
@@ -142,11 +157,27 @@ export abstract class Component extends HTMLElement {
     }
   }
 
+  // _tryResolveContext sets up bidirectional sync between the consumer's local
+  // signal and the provider's signal. Loop termination relies on Object.is
+  // reference equality:
+  //
+  //   1. Consumer write: sig.value = X → notifies sig.subscribers
+  //      → fromConsumer fires → providerSig.peek() !== X → providerSig.value = X
+  //   2. Provider notify: → fromProvider fires → sig.value = X
+  //      → sig's setter sees Object.is(current, X) === true → no-op
+  //
+  // This converges in one round. Safe under default Object.is equality.
+  // Custom equals (e.g., deepEqual) on the consumer side could cause one extra
+  // round but still terminates because step 2's reference comparison is identity.
   private _tryResolveContext(token: ContextToken<unknown>, sig: Signal<unknown>): void {
     const entry = this._ctxConsumers?.find((c) => c.signal === sig);
     if (entry?.dispose) {
+      const oldDispose = entry.dispose;
       entry.dispose();
       delete entry.dispose;
+      // Remove stale dispose from the array so we don't grow unbounded across re-resolves
+      const idx = this._ctxConsumerDisposers?.indexOf(oldDispose);
+      if (idx !== undefined && idx >= 0) this._ctxConsumerDisposers!.splice(idx, 1);
     }
     let resolved = false;
     this.dispatchEvent(new CustomEvent<ContextRequestDetail<unknown>>(CONTEXT_REQUEST_EVENT, {
@@ -159,7 +190,15 @@ export abstract class Component extends HTMLElement {
           const fromProvider = providerSig.subscribe((v) => { sig.value = v; });
           // consumer → provider (with peek-comparison to break the loop)
           const fromConsumer = sig.subscribe((v) => {
-            if (!Object.is(providerSig.peek(), v)) providerSig.value = v;
+            if (Object.is(providerSig.peek(), v)) return;
+            try {
+              providerSig.value = v;
+            } catch (e) {
+              warnOnce(
+                `ctx-readonly:${token._name}`,
+                `Flint: cannot write to context "${token._name}" — provider supplied a derived/readonly signal. Consumer writes are silently ignored.`
+              );
+            }
           });
           const dispose = () => { fromProvider(); fromConsumer(); };
           if (entry) entry.dispose = dispose;
