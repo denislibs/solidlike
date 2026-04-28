@@ -3,6 +3,7 @@ import { context } from '../src/context.js';
 import { Component } from '../src/component.js';
 import { html } from '../src/template.js';
 import { define } from '../src/define.js';
+import { signal as makeSignal } from '../src/signal.js';
 
 describe('context() factory', () => {
   it('creates a token with name', () => {
@@ -50,6 +51,62 @@ describe('useContext (default only, no provider)', () => {
     const el = new Stub();
     document.body.appendChild(el);
     expect(el.val.peek()).toBeUndefined();
+    el.remove();
+  });
+});
+
+describe('provide / useContext same-tree resolution', () => {
+  it('consumer finds provider registered in parent constructor', async () => {
+    const ThemeContext = context<string>('theme', 'light');
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-child-1';
+      theme = this.useContext(ThemeContext);
+      protected override render() { return html`<span>${this.theme}</span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-parent-1';
+      themeSignal = makeSignal('dark');
+      constructor() {
+        super();
+        this.provide(ThemeContext, this.themeSignal);
+      }
+      protected override render() { return html`<flint-ctx-child-1></flint-ctx-child-1>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-child-1') as Child;
+    expect(child.theme.peek()).toBe('dark');
+    el.remove();
+  });
+
+  it('provide accepts plain value (wraps in signal internally)', async () => {
+    const T = context<number>('n', 0);
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-child-2';
+      n = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-parent-2';
+      constructor() { super(); this.provide(T, 42); }
+      protected override render() { return html`<flint-ctx-child-2></flint-ctx-child-2>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-child-2') as Child;
+    expect(child.n.peek()).toBe(42);
     el.remove();
   });
 });
