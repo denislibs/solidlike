@@ -155,7 +155,13 @@ export abstract class Component extends HTMLElement {
         respond: (providerSig) => {
           resolved = true;
           sig.value = providerSig.peek();
-          const dispose = providerSig.subscribe((v) => { sig.value = v; });
+          // provider → consumer
+          const fromProvider = providerSig.subscribe((v) => { sig.value = v; });
+          // consumer → provider (with peek-comparison to break the loop)
+          const fromConsumer = sig.subscribe((v) => {
+            if (!Object.is(providerSig.peek(), v)) providerSig.value = v;
+          });
+          const dispose = () => { fromProvider(); fromConsumer(); };
           if (entry) entry.dispose = dispose;
           (this._ctxConsumerDisposers ??= []).push(dispose);
         }
