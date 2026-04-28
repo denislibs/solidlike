@@ -451,3 +451,19 @@ Stage 2 не создаёт новый example; расширяет `examples/tod
 5. Бюджет core ≤ 7 КБ; фактический ожидаемый ~4.7–4.9 КБ.
 6. Cross-browser e2e (Chromium + Firefox + WebKit) проходит на расширенном TodoMVC.
 7. Roadmap-документ (`2026-04-26-framework-roadmap-design.md`) обновлён: Stage 2 закрыт, отложенные `<For>`/`<Show>`/`store`/`batch` явно помечены.
+
+## Статус выполнения
+
+✅ `ref()`, `untrack()`, `context()/provide()/useContext()` реализованы и покрыты unit-тестами в `packages/core/test/{ref,context,tracking}.test.ts`.
+
+✅ Дополнительно: bidirectional sync для context-signal'ов — consumer writes реактивно пробрасываются в provider-signal (выявлено e2e-тестом theme-toggle и пофикшено в `_tryResolveContext`).
+
+✅ Дополнительно: `CTX_SIGNAL` brand отделяет context-signals от reflection-полей, чтобы probe-механизм reflection (Stage 1) не пытался регистрировать их как атрибуты.
+
+✅ TodoMVC расширен: auto-focus через `ref`, theme-toggle с реактивно-обновляющейся темой через `ThemeContext`.
+
+✅ Все Stage 1 тесты остаются зелёными. Stage 2 добавил +21 unit + 2 e2e; общий счёт: **119 unit + 9 e2e** (3 теста × 3 браузера: Chromium + Firefox + WebKit).
+
+✅ Бюджет core: **4.86 КБ min+gzip** (бюджет 7 КБ).
+
+✅ Cross-browser e2e (Chromium + Firefox + WebKit) проходит на расширенном TodoMVC.
