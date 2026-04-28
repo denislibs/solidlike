@@ -4,5 +4,7 @@ export { css } from './styles.js';
 export { Component } from './component.js';
 export { define } from './define.js';
 export { ref } from './ref.js';
+export { context } from './context.js';
 export type { Signal, SignalOptions, TemplateResult, TypeHint } from './types.js';
 export type { Ref, RefObject } from './ref.js';
+export type { ContextToken } from './context.js';
