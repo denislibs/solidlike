@@ -167,3 +167,73 @@ describe('provide after consumer mounted (bidirectional)', () => {
     el.remove();
   });
 });
+
+describe('multiple providers — nearest wins', () => {
+  it('inner provider overrides outer for descendants', async () => {
+    const T = context<string>('layered', 'default');
+
+    class Leaf extends Component {
+      static override tagName = 'flint-ctx-leaf';
+      v = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Leaf);
+
+    class Inner extends Component {
+      static override tagName = 'flint-ctx-inner';
+      protected override onMount(): void { this.provide(T, 'inner'); }
+      protected override render() { return html`<flint-ctx-leaf></flint-ctx-leaf>`; }
+    }
+    define(Inner);
+
+    class Outer extends Component {
+      static override tagName = 'flint-ctx-outer';
+      protected override onMount(): void { this.provide(T, 'outer'); }
+      protected override render() { return html`<flint-ctx-inner></flint-ctx-inner>`; }
+    }
+    define(Outer);
+
+    const el = new Outer();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const inner = el.shadowRoot!.querySelector('flint-ctx-inner') as Inner;
+    const leaf = inner.shadowRoot!.querySelector('flint-ctx-leaf') as Leaf;
+    expect(leaf.v.peek()).toBe('inner');
+    el.remove();
+  });
+});
+
+describe('context disposal', () => {
+  it('consumer disconnect disposes provider subscription', async () => {
+    const T = context<string>('t', 'default');
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-child-disp';
+      v = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-parent-disp';
+      sig = makeSignal('a');
+      protected override onMount(): void { this.provide(T, this.sig); }
+      protected override render() { return html`<flint-ctx-child-disp></flint-ctx-child-disp>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-child-disp') as Child;
+    expect(child.v.peek()).toBe('a');
+
+    child.remove();
+
+    el.sig.value = 'b';
+    await Promise.resolve();
+    expect(child.v.peek()).toBe('a');
+
+    el.remove();
+  });
+});
