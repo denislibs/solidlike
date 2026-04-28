@@ -110,3 +110,60 @@ describe('provide / useContext same-tree resolution', () => {
     el.remove();
   });
 });
+
+describe('provide after consumer mounted (bidirectional)', () => {
+  it('provider in onMount: consumer reactively gets the value', async () => {
+    const T = context<string>('t', 'default');
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-child-3';
+      v = this.useContext(T);
+      protected override render() { return html`<span>${this.v}</span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-parent-3';
+      sig = makeSignal('provided');
+      protected override onMount(): void { this.provide(T, this.sig); }
+      protected override render() { return html`<flint-ctx-child-3></flint-ctx-child-3>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-child-3') as Child;
+    expect(child.v.peek()).toBe('provided');
+    el.remove();
+  });
+
+  it('provider mutates its signal: consumer sees new value', async () => {
+    const T = context<string>('t', 'default');
+
+    class Child extends Component {
+      static override tagName = 'flint-ctx-child-4';
+      v = this.useContext(T);
+      protected override render() { return html`<span></span>`; }
+    }
+    define(Child);
+
+    class Parent extends Component {
+      static override tagName = 'flint-ctx-parent-4';
+      sig = makeSignal('first');
+      protected override onMount(): void { this.provide(T, this.sig); }
+      protected override render() { return html`<flint-ctx-child-4></flint-ctx-child-4>`; }
+    }
+    define(Parent);
+
+    const el = new Parent();
+    document.body.appendChild(el);
+    await Promise.resolve();
+    const child = el.shadowRoot!.querySelector('flint-ctx-child-4') as Child;
+    expect(child.v.peek()).toBe('first');
+    el.sig.value = 'second';
+    await Promise.resolve();
+    expect(child.v.peek()).toBe('second');
+    el.remove();
+  });
+});

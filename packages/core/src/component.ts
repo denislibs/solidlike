@@ -3,7 +3,13 @@ import { mount, type MountedTemplate } from './template.js';
 import { signal, effect } from './signal.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
-import { type ContextToken, CONTEXT_REQUEST_EVENT, type ContextRequestDetail } from './context.js';
+import {
+  CONTEXT_REQUEST_EVENT,
+  CONTEXT_PROVIDER_ADDED_EVENT,
+  type ContextToken,
+  type ContextRequestDetail,
+  type ContextProviderAddedDetail
+} from './context.js';
 import { isSignal } from './utils.js';
 
 export abstract class Component extends HTMLElement {
@@ -19,6 +25,7 @@ export abstract class Component extends HTMLElement {
   private _ctxRequestHandler?: EventListener;
   private _ctxConsumers?: Array<{ token: ContextToken<unknown>; signal: Signal<unknown>; dispose?: () => void }>;
   private _ctxConsumerDisposers?: Array<() => void>;
+  private _ctxProviderAddedListener?: EventListener;
 
   constructor() {
     super();
@@ -59,6 +66,16 @@ export abstract class Component extends HTMLElement {
       for (const c of this._ctxPendingConsumers) this._tryResolveContext(c.token, c.signal);
       this._ctxPendingConsumers = undefined;
     }
+    if (this._ctxConsumers && this._ctxConsumers.length > 0 && !this._ctxProviderAddedListener) {
+      this._ctxProviderAddedListener = (e) => {
+        const ev = e as CustomEvent<ContextProviderAddedDetail>;
+        const tok = ev.detail.token;
+        for (const c of this._ctxConsumers!) {
+          if (c.token === tok) this._tryResolveContext(c.token, c.signal);
+        }
+      };
+      document.addEventListener(CONTEXT_PROVIDER_ADDED_EVENT, this._ctxProviderAddedListener);
+    }
     this.onMount();
   }
 
@@ -75,6 +92,10 @@ export abstract class Component extends HTMLElement {
 
   disconnectedCallback(): void {
     if (this._ctxConsumerDisposers) for (const d of this._ctxConsumerDisposers.splice(0)) d();
+    if (this._ctxProviderAddedListener) {
+      document.removeEventListener(CONTEXT_PROVIDER_ADDED_EVENT, this._ctxProviderAddedListener);
+      this._ctxProviderAddedListener = undefined;
+    }
     for (const d of this.disposers.splice(0)) d();
     if (this.mounted) {
       for (const p of this.mounted.parts) disposePart(p);
@@ -106,10 +127,10 @@ export abstract class Component extends HTMLElement {
       this._ctxRequestHandler = (e) => this._handleContextRequest(e);
       this.addEventListener(CONTEXT_REQUEST_EVENT, this._ctxRequestHandler);
     }
-    this._ctxProviders.set(
-      token as ContextToken<unknown>,
-      sig as Signal<unknown>
-    );
+    this._ctxProviders.set(token as ContextToken<unknown>, sig as Signal<unknown>);
+    document.dispatchEvent(new CustomEvent<ContextProviderAddedDetail>(CONTEXT_PROVIDER_ADDED_EVENT, {
+      detail: { token: token as ContextToken<unknown> }
+    }));
   }
 
   private _handleContextRequest(e: Event): void {
