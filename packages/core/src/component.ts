@@ -64,7 +64,7 @@ export abstract class Component extends HTMLElement {
     if (this._ctxPendingConsumers) {
       this._ctxConsumers = (this._ctxConsumers ?? []).concat(this._ctxPendingConsumers);
       for (const c of this._ctxPendingConsumers) this._tryResolveContext(c.token, c.signal);
-      this._ctxPendingConsumers = undefined;
+      delete this._ctxPendingConsumers;
     }
     if (this._ctxConsumers && this._ctxConsumers.length > 0 && !this._ctxProviderAddedListener) {
       this._ctxProviderAddedListener = (e) => {
@@ -94,7 +94,7 @@ export abstract class Component extends HTMLElement {
     if (this._ctxConsumerDisposers) for (const d of this._ctxConsumerDisposers.splice(0)) d();
     if (this._ctxProviderAddedListener) {
       document.removeEventListener(CONTEXT_PROVIDER_ADDED_EVENT, this._ctxProviderAddedListener);
-      this._ctxProviderAddedListener = undefined;
+      delete this._ctxProviderAddedListener;
     }
     for (const d of this.disposers.splice(0)) d();
     if (this.mounted) {
@@ -146,7 +146,7 @@ export abstract class Component extends HTMLElement {
     const entry = this._ctxConsumers?.find((c) => c.signal === sig);
     if (entry?.dispose) {
       entry.dispose();
-      entry.dispose = undefined;
+      delete entry.dispose;
     }
     let resolved = false;
     this.dispatchEvent(new CustomEvent<ContextRequestDetail<unknown>>(CONTEXT_REQUEST_EVENT, {
