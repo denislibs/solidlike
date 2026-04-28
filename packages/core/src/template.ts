@@ -1,6 +1,18 @@
 import { TEMPLATE, type TemplateResult } from './types.js';
 import { commitPart, type Part } from './parts.js';
 
+/**
+ * Tagged template literal that returns a {@link TemplateResult}. Auto-detects
+ * reactive interpolations: signals subscribe, functions become reactive thunks,
+ * primitives stay static. Supports Lit-style attribute prefixes:
+ * `attr=`, `?bool=`, `.prop=`, `@event=`, plus magic `key=` and `ref=`.
+ *
+ * @example
+ * ```ts
+ * const count = signal(0);
+ * html`<button @click=${() => count.value++}>${count}</button>`
+ * ```
+ */
 export function html(strings: TemplateStringsArray, ...values: unknown[]): TemplateResult {
   return { strings, values, [TEMPLATE]: true } as unknown as TemplateResult;
 }

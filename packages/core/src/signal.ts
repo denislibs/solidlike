@@ -51,6 +51,7 @@ export class SignalImpl<T> implements Signal<T> {
   }
 }
 
+/** Create a reactive cell with .value (read/write) and .peek() (read without tracking). */
 export function signal<T>(initial: T, options?: SignalOptions<T>): Signal<T> {
   return new SignalImpl(initial, options);
 }
@@ -104,6 +105,7 @@ export class DerivedImpl<T> implements Signal<T>, Tracker {
   }
 }
 
+/** Create a lazy memoised computed signal that re-evaluates when its dependencies change. */
 export function derived<T>(fn: () => T): Signal<T> {
   return new DerivedImpl(fn);
 }
@@ -168,11 +170,26 @@ export class EffectImpl implements Tracker {
   }
 }
 
+/** Run fn now and re-run when any signal it reads changes. Returns a disposer. Effects batch via microtask. */
 export function effect(fn: () => void): () => void {
   const eff = new EffectImpl(fn);
   return () => eff.dispose();
 }
 
+/**
+ * Run `fn` without registering its signal reads on the active reactive tracker.
+ * Reads inside `untrack` do not create subscriptions; ideal for reading state
+ * inside an effect/derived without re-running on its change.
+ *
+ * @example
+ * ```ts
+ * effect(() => {
+ *   const live = mode.value === 'live';
+ *   const dbg = untrack(() => debugValue.value); // not tracked
+ *   if (live) sendTelemetry(dbg);
+ * });
+ * ```
+ */
 export function untrack<T>(fn: () => T): T {
   const prev = activeTracker;
   activeTracker = null;

@@ -124,6 +124,23 @@ export abstract class Component extends HTMLElement {
   protected onMount(): void {}
   protected onUnmount(): void {}
 
+  /**
+   * Subscribe to a context value provided by an ancestor. Returns a {@link Signal}
+   * initialised to the token's default; reactively updates when a provider
+   * registers, mutates the value, or unmounts.
+   *
+   * Consumer writes to `.value` propagate to the provider's signal — except when
+   * the provider supplied a derived/readonly signal, in which case writes are
+   * silently ignored (with a dev-mode warning).
+   *
+   * @example
+   * ```ts
+   * class DeepChild extends Component {
+   *   theme = this.useContext(ThemeContext);
+   *   render() { return html`<div class=${() => this.theme.value.theme}></div>`; }
+   * }
+   * ```
+   */
   protected useContext<T>(token: ContextToken<T>): Signal<T> {
     const initial = (token._hasDefault ? token._default : undefined) as T;
     const sig = signal<T>(initial);
@@ -135,6 +152,23 @@ export abstract class Component extends HTMLElement {
     return sig;
   }
 
+  /**
+   * Register a context value for descendants. Can be called from the constructor
+   * or any lifecycle method — consumers receive the value reactively when
+   * `provide` is called, even if they have already mounted.
+   *
+   * Accepts a {@link Signal} (changes propagate) or a plain value (wrapped internally).
+   * Multiple `provide` calls for the same token replace the previous value;
+   * descendants re-resolve.
+   *
+   * @example
+   * ```ts
+   * class App extends Component {
+   *   theme = signal({ theme: 'dark' as const });
+   *   onMount() { this.provide(ThemeContext, this.theme); }
+   * }
+   * ```
+   */
   protected provide<T>(token: ContextToken<T>, value: T | Signal<T>): void {
     const sig: Signal<T> = isSignal(value) ? (value as Signal<T>) : signal(value as T);
     if (!this._ctxProviders) {
