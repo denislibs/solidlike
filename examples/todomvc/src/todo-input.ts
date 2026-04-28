@@ -1,4 +1,4 @@
-import { Component, signal, html, css, define } from '@flint/core';
+import { Component, signal, html, css, define, ref } from '@flint/core';
 
 export class TodoInput extends Component {
   static override tagName = 'todo-input';
@@ -7,10 +7,16 @@ export class TodoInput extends Component {
     input { font-size: 18px; padding: 8px; width: 100%; }
   `;
   text = signal('');
+  inputRef = ref<HTMLInputElement>();
+
+  protected override onMount(): void {
+    this.inputRef.current?.focus();
+  }
 
   protected override render() {
     return html`
       <input
+        ref=${this.inputRef}
         .value=${this.text}
         @input=${(e: InputEvent) => { this.text.value = (e.target as HTMLInputElement).value; }}
         @keydown=${(e: KeyboardEvent) => {
