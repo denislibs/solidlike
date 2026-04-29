@@ -2,9 +2,10 @@ import { signal, type Signal } from '@flint/core';
 import { matchRoute } from './match.js';
 import { getCurrentLocation } from './history.js';
 import { navigate, resolveLocation } from './navigation.js';
+import { applyScroll } from './scroll.js';
 import type {
   Route, RouteRecord, RouteLocation, NavigationResult,
-  NavigationGuard, AfterNavigationHook, ScrollBehavior
+  NavigationGuard, AfterNavigationHook, ScrollBehavior, ScrollPosition
 } from './types.js';
 
 export interface RouterOptions {
@@ -24,12 +25,17 @@ export class Router {
     this.options = options;
     this.route = signal<Route>(this._buildInitial());
     // popstate listener
-    window.addEventListener('popstate', () => {
+    window.addEventListener('popstate', (e) => {
+      const stateScroll = (e.state as { scroll?: ScrollPosition })?.scroll ?? null;
       const next = resolveLocation(
         this.routes,
         window.location.pathname + window.location.search + window.location.hash
       );
-      if (next) this.route.value = next;
+      if (next) {
+        const from = this.route.peek();
+        this.route.value = next;
+        applyScroll(next, from, stateScroll, this.options.scrollBehavior);
+      }
     });
   }
 

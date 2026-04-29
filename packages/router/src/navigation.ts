@@ -1,8 +1,9 @@
 import { matchRoute } from './match.js';
 import { parseQuery, pushUrl, replaceUrl, stringifyQuery } from './history.js';
 import { withViewTransition } from './view-transitions.js';
+import { applyScroll } from './scroll.js';
 import type {
-  Route, RouteLocation, RouteRecord, NavigationResult
+  Route, RouteLocation, RouteRecord, NavigationResult, ScrollPosition
 } from './types.js';
 import type { Router } from './create-router.js';
 import type { Component } from '@flint/core';
@@ -135,7 +136,12 @@ export async function navigate(
     }
   }
 
-  // 4. Commit wrapped in view transition
+  // 4. Save current scroll on history.state so back-nav can restore it.
+  const currentScroll: ScrollPosition = { top: window.scrollY, left: window.scrollX };
+  const currentState = (history.state ?? {}) as { scroll?: ScrollPosition };
+  history.replaceState({ ...currentState, scroll: currentScroll }, '');
+
+  // 5. Commit wrapped in view transition
   const useTransition = router.options.viewTransitions !== false;
   await withViewTransition(() => {
     if (mode === 'push') pushUrl(target.fullPath);
@@ -143,7 +149,10 @@ export async function navigate(
     router.route.value = target;
   }, useTransition);
 
-  // 5. afterEach
+  // 6. Scroll restoration
+  applyScroll(target, from, null, router.options.scrollBehavior);
+
+  // 7. afterEach
   for (const hook of router._afterEachHooks) {
     hook(target, from);
   }
