@@ -1,6 +1,7 @@
 import { signal, type Signal } from '@flint/core';
 import { matchRoute } from './match.js';
 import { getCurrentLocation } from './history.js';
+import { navigate, resolveLocation } from './navigation.js';
 import type {
   Route, RouteRecord, RouteLocation, NavigationResult,
   NavigationGuard, AfterNavigationHook, ScrollBehavior
@@ -22,6 +23,14 @@ export class Router {
     this.routes = routes;
     this.options = options;
     this.route = signal<Route>(this._buildInitial());
+    // popstate listener
+    window.addEventListener('popstate', () => {
+      const next = resolveLocation(
+        this.routes,
+        window.location.pathname + window.location.search + window.location.hash
+      );
+      if (next) this.route.value = next;
+    });
   }
 
   private _buildInitial(): Route {
@@ -55,16 +64,16 @@ export class Router {
     };
   }
 
-  resolve(_to: string | RouteLocation): Route | null {
-    return null; // Implemented in Task 5
+  resolve(to: string | RouteLocation): Route | null {
+    return resolveLocation(this.routes, to);
   }
 
-  push(_to: string | RouteLocation): Promise<NavigationResult> {
-    return Promise.resolve('success'); // Implemented in Task 5
+  push(to: string | RouteLocation): Promise<NavigationResult> {
+    return navigate(this, to, 'push');
   }
 
-  replace(_to: string | RouteLocation): Promise<NavigationResult> {
-    return Promise.resolve('success'); // Implemented in Task 5
+  replace(to: string | RouteLocation): Promise<NavigationResult> {
+    return navigate(this, to, 'replace');
   }
 
   back(): void { history.back(); }

@@ -1,0 +1,56 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { createRouter } from '../src/create-router.js';
+import type { RouteRecord } from '../src/types.js';
+
+const Stub = class {} as unknown as typeof import('@flint/core').Component;
+const routes: RouteRecord[] = [
+  { path: '/', name: 'home', component: Stub },
+  { path: '/about', name: 'about', component: Stub },
+  { path: '/posts/:id', name: 'post', component: Stub },
+  { path: '*', name: '404', component: Stub }
+];
+
+beforeEach(() => {
+  history.replaceState({}, '', '/');
+});
+
+describe('Router navigation', () => {
+  it('push updates route and history', async () => {
+    const r = createRouter(routes);
+    await r.push('/about');
+    expect(r.route.peek().path).toBe('/about');
+    expect(window.location.pathname).toBe('/about');
+  });
+
+  it('push parses query and hash', async () => {
+    const r = createRouter(routes);
+    await r.push('/posts/42?from=home#top');
+    expect(r.route.peek().path).toBe('/posts/42');
+    expect(r.route.peek().params).toEqual({ id: '42' });
+    expect(r.route.peek().query).toEqual({ from: 'home' });
+    expect(r.route.peek().hash).toBe('#top');
+  });
+
+  it('replace does not add a new history entry', async () => {
+    const r = createRouter(routes);
+    const before = history.length;
+    await r.replace('/about');
+    expect(history.length).toBe(before);
+    expect(r.route.peek().path).toBe('/about');
+  });
+
+  it('push by named route with params', async () => {
+    const r = createRouter(routes);
+    await r.push({ name: 'post', params: { id: '7' } });
+    expect(r.route.peek().path).toBe('/posts/7');
+  });
+
+  it('popstate updates route signal', async () => {
+    const r = createRouter(routes);
+    await r.push('/about');
+    history.replaceState({}, '', '/');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    await Promise.resolve();
+    expect(r.route.peek().path).toBe('/');
+  });
+});

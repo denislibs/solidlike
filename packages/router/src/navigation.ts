@@ -1,0 +1,99 @@
+import { matchRoute } from './match.js';
+import { parseQuery, pushUrl, replaceUrl, stringifyQuery } from './history.js';
+import type {
+  Route, RouteLocation, RouteRecord, NavigationResult
+} from './types.js';
+import type { Router } from './create-router.js';
+
+export function resolveLocation(routes: RouteRecord[], to: string | RouteLocation): Route | null {
+  let path: string;
+  let query: Record<string, string> = {};
+  let hash = '';
+
+  if (typeof to === 'string') {
+    const u = parseUrlString(to);
+    path = u.path;
+    query = u.query;
+    hash = u.hash;
+  } else {
+    if (to.name) {
+      const built = pathByName(routes, to.name, to.params ?? {});
+      if (!built) return null;
+      path = built;
+    } else if (to.path) {
+      path = to.path;
+    } else {
+      return null;
+    }
+    query = to.query ?? {};
+    hash = to.hash ?? '';
+  }
+
+  const match = matchRoute(routes, path);
+  if (!match) return null;
+
+  const fullPath = path + stringifyQuery(query) + hash;
+  const name = match.matched.at(-1)?.name;
+  return {
+    path,
+    fullPath,
+    params: match.params,
+    query,
+    hash,
+    matched: match.matched,
+    ...(name ? { name } : {})
+  } as Route;
+}
+
+function parseUrlString(s: string): { path: string; query: Record<string, string>; hash: string } {
+  const hashIdx = s.indexOf('#');
+  const hash = hashIdx >= 0 ? s.slice(hashIdx) : '';
+  const beforeHash = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
+  const queryIdx = beforeHash.indexOf('?');
+  const path = queryIdx >= 0 ? beforeHash.slice(0, queryIdx) : beforeHash;
+  const search = queryIdx >= 0 ? beforeHash.slice(queryIdx) : '';
+  return { path, query: parseQuery(search), hash };
+}
+
+function pathByName(routes: RouteRecord[], name: string, params: Record<string, string>, parentPath = ''): string | null {
+  for (const r of routes) {
+    const fullPath = joinPath(parentPath, r.path);
+    if (r.name === name) {
+      return fillParams(fullPath, params);
+    }
+    if (r.children) {
+      const childMatch = pathByName(r.children, name, params, fullPath);
+      if (childMatch) return childMatch;
+    }
+  }
+  return null;
+}
+
+function joinPath(parent: string, child: string): string {
+  if (child === '') return parent === '' ? '/' : parent;
+  if (child.startsWith('/')) return child;
+  return (parent === '/' ? '/' : parent + '/') + child;
+}
+
+function fillParams(template: string, params: Record<string, string>): string {
+  return template
+    .split('/')
+    .map((seg) => seg.startsWith(':') ? (params[seg.slice(1)] ?? seg) : seg)
+    .join('/');
+}
+
+export async function navigate(
+  router: Router,
+  to: string | RouteLocation,
+  mode: 'push' | 'replace'
+): Promise<NavigationResult> {
+  const target = resolveLocation(router.routes, to);
+  if (!target) return 'cancelled';
+  // const from = router.route.peek();  // may be needed in later tasks
+
+  if (mode === 'push') pushUrl(target.fullPath);
+  else replaceUrl(target.fullPath);
+
+  router.route.value = target;
+  return 'success';
+}
