@@ -9,7 +9,7 @@
     "test:e2e": "pnpm --filter @flint/core test:e2e",
     "lint": "pnpm -r --filter './packages/*' lint",
     "typecheck": "pnpm -r --filter './packages/*' typecheck",
-    "size": "size-limit --config packages/core/size-limit.config.cjs"
+    "size": "size-limit --config packages/core/size-limit.config.cjs && size-limit --config packages/router/size-limit.config.cjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.42.0",
