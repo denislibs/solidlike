@@ -4,6 +4,7 @@ import type {
   Route, RouteLocation, RouteRecord, NavigationResult
 } from './types.js';
 import type { Router } from './create-router.js';
+import type { Component } from '@flint/core';
 
 export function resolveLocation(routes: RouteRecord[], to: string | RouteLocation): Route | null {
   let path: string;
@@ -90,6 +91,23 @@ export async function navigate(
   const target = resolveLocation(router.routes, to);
   if (!target) return 'cancelled';
   // const from = router.route.peek();  // may be needed in later tasks
+
+  // Lazy-load components in matched chain (sequential; parallel possible if needed)
+  for (const record of target.matched) {
+    if (record._resolved) continue;
+    const comp = record.component;
+    // Component class has a prototype property; lazy factory (arrow fn) does not.
+    if (typeof comp === 'function' && !('prototype' in comp && (comp as { prototype: unknown }).prototype)) {
+      try {
+        const mod = await (comp as () => Promise<{ default: typeof Component }>)();
+        record._resolved = mod.default;
+      } catch {
+        return 'cancelled';
+      }
+    } else {
+      record._resolved = comp as typeof Component;
+    }
+  }
 
   if (mode === 'push') pushUrl(target.fullPath);
   else replaceUrl(target.fullPath);

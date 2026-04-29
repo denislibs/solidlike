@@ -54,3 +54,29 @@ describe('Router navigation', () => {
     expect(r.route.peek().path).toBe('/');
   });
 });
+
+describe('lazy loading', () => {
+  it('awaits a lazy component before completing navigation', async () => {
+    let resolveImport: (mod: { default: typeof import('@flint/core').Component }) => void = () => {};
+    const lazy: () => Promise<{ default: typeof import('@flint/core').Component }> =
+      () => new Promise((resolve) => { resolveImport = resolve; });
+
+    const lazyRoutes: RouteRecord[] = [
+      { path: '/', name: 'home', component: Stub },
+      { path: '/lazy', name: 'lazy', component: lazy }
+    ];
+    const r = createRouter(lazyRoutes);
+
+    history.replaceState({}, '', '/');
+    const navP = r.push('/lazy');
+    let resolved = false;
+    void navP.then(() => { resolved = true; });
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    resolveImport({ default: Stub });
+    const result = await navP;
+    expect(result).toBe('success');
+    expect(r.route.peek().matched.at(-1)!._resolved).toBe(Stub);
+  });
+});
