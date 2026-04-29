@@ -36,6 +36,15 @@ importers:
         specifier: ^1.4.0
         version: 1.6.1(happy-dom@14.12.3)
 
+  examples/blog:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@flint/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+
   examples/todomvc:
     dependencies:
       '@flint/core':

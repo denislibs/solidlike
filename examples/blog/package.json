@@ -1,0 +1,13 @@
+{
+  "name": "@flint/example-blog",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js --sourcemap"
+  },
+  "dependencies": {
+    "@flint/core": "workspace:*",
+    "@flint/router": "workspace:*"
+  }
+}
