@@ -86,13 +86,38 @@ function fillParams(template: string, params: Record<string, string>): string {
 export async function navigate(
   router: Router,
   to: string | RouteLocation,
-  mode: 'push' | 'replace'
+  mode: 'push' | 'replace',
+  redirected = false
 ): Promise<NavigationResult> {
   const target = resolveLocation(router.routes, to);
   if (!target) return 'cancelled';
-  // const from = router.route.peek();  // may be needed in later tasks
+  const from = router.route.peek();
 
-  // Lazy-load components in matched chain (sequential; parallel possible if needed)
+  // 1. Global beforeEach
+  for (const guard of router._beforeEachHooks) {
+    const result = await guard(target, from);
+    if (result === false) return 'cancelled';
+    if (typeof result === 'string' || (result && typeof result === 'object')) {
+      await navigate(router, result, mode, true);
+      return 'redirected';
+    }
+  }
+
+  // 2. Per-route beforeEnter (only newly entering records)
+  const fromMatchedSet = new Set(from.matched);
+  const entering = target.matched.filter((r) => !fromMatchedSet.has(r));
+  for (const record of entering) {
+    if (record.beforeEnter) {
+      const result = await record.beforeEnter(target, from);
+      if (result === false) return 'cancelled';
+      if (typeof result === 'string' || (result && typeof result === 'object')) {
+        await navigate(router, result, mode, true);
+        return 'redirected';
+      }
+    }
+  }
+
+  // 3. Lazy-load components in matched chain (sequential; parallel possible if needed)
   for (const record of target.matched) {
     if (record._resolved) continue;
     const comp = record.component;
@@ -109,9 +134,15 @@ export async function navigate(
     }
   }
 
+  // 4. Commit (history + signal)
   if (mode === 'push') pushUrl(target.fullPath);
   else replaceUrl(target.fullPath);
-
   router.route.value = target;
-  return 'success';
+
+  // 5. afterEach
+  for (const hook of router._afterEachHooks) {
+    hook(target, from);
+  }
+
+  return redirected ? 'redirected' : 'success';
 }
