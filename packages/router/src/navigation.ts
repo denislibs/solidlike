@@ -1,5 +1,6 @@
 import { matchRoute } from './match.js';
 import { parseQuery, pushUrl, replaceUrl, stringifyQuery } from './history.js';
+import { withViewTransition } from './view-transitions.js';
 import type {
   Route, RouteLocation, RouteRecord, NavigationResult
 } from './types.js';
@@ -134,10 +135,13 @@ export async function navigate(
     }
   }
 
-  // 4. Commit (history + signal)
-  if (mode === 'push') pushUrl(target.fullPath);
-  else replaceUrl(target.fullPath);
-  router.route.value = target;
+  // 4. Commit wrapped in view transition
+  const useTransition = router.options.viewTransitions !== false;
+  await withViewTransition(() => {
+    if (mode === 'push') pushUrl(target.fullPath);
+    else replaceUrl(target.fullPath);
+    router.route.value = target;
+  }, useTransition);
 
   // 5. afterEach
   for (const hook of router._afterEachHooks) {
