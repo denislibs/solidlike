@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js --sourcemap"
+    "build": "esbuild src/main.ts --bundle --format=esm --outfile=dist/main.js --sourcemap --tree-shaking=false"
   },
   "dependencies": {
     "@flint/core": "workspace:*",
