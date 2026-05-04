@@ -97,6 +97,8 @@ status: approved (high-level vision); per-stage specs to follow
 **Открытый вопрос (решаем в спеке этапа):** нужен ли API навигационных гардов в v1 (предположительно нет — выводится из эффектов).
 **Критерий готовности:** пример корректно обрабатывает back/forward, deep linking, lazy-загрузку.
 
+**Статус:** ✅ Завершён 2026-04-27. См. `docs/superpowers/specs/2026-04-27-stage-3-router-design.md`. Бюджет обновлён с +3 КБ на ≤ 4 КБ для покрытия полного набора (view transitions, scroll restoration, guards, `<router-link>`, 404). Фактический размер: **2.71 КБ**.
+
 ## Этап 4: SSR + гидрация
 
 **Цель:** серверный рендеринг и mount на готовый HTML.

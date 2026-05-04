@@ -550,3 +550,15 @@ examples/blog/
 4. Бюджет `@flint/router` ≤ 4 КБ min+gzip; фактический ожидаемый ~3.4 КБ.
 5. Cross-browser e2e (Chromium + Firefox + WebKit) проходит на blog example.
 6. Roadmap-документ обновлён: Stage 3 закрыт, бюджет скорректирован с +3 на ≤ 4 КБ для router'а.
+
+## Статус выполнения
+
+✅ `@flint/router` реализован: nested routes, lazy loading, reactive params/query, History API, view transitions, scroll restoration, guards (beforeEach/beforeEnter/afterEach), `<router-link>`, 404.
+
+✅ Mini-blog (`examples/blog/`) работает: home + post/:id + about + 404, lazy chunks per route, view transitions в Chromium, scroll restoration, deep linking refresh, browser back/forward.
+
+✅ Все Stage 1+2 тесты остаются зелёными. Stage 3 добавил **29 unit + 5 e2e × 3 браузера = 15 e2e** в router-пакете; общий счёт по проекту: 153 unit + 15 e2e.
+
+✅ Бюджет `@flint/router`: **2.71 КБ min+gzip** (бюджет 4 КБ; запас 32%).
+
+✅ Cross-browser e2e (Chromium + Firefox + WebKit) проходит на blog example.

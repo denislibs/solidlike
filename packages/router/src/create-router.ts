@@ -19,11 +19,22 @@ export class Router {
   readonly options: RouterOptions;
   readonly _beforeEachHooks: NavigationGuard[] = [];
   readonly _afterEachHooks: AfterNavigationHook[] = [];
+  /** True until the first explicit push/replace call or the initial microtask fires. */
+  _initialNavPending = true;
 
   constructor(routes: RouteRecord[], options: RouterOptions = {}) {
     this.routes = routes;
     this.options = options;
     this.route = signal<Route>(this._buildInitial());
+    // Kick off the initial navigation so lazy components are resolved.
+    // Use queueMicrotask so the caller can finish setup (e.g. App.setRouter)
+    // before the outlet effect runs and tries to render.
+    // Skipped if an explicit push/replace was already called (e.g. in tests).
+    queueMicrotask(() => {
+      if (!this._initialNavPending) return;
+      this._initialNavPending = false;
+      void navigate(this, getCurrentLocation().fullPath, 'replace');
+    });
     // popstate listener
     window.addEventListener('popstate', (e) => {
       const stateScroll = (e.state as { scroll?: ScrollPosition })?.scroll ?? null;
@@ -75,10 +86,12 @@ export class Router {
   }
 
   push(to: string | RouteLocation): Promise<NavigationResult> {
+    this._initialNavPending = false;
     return navigate(this, to, 'push');
   }
 
   replace(to: string | RouteLocation): Promise<NavigationResult> {
+    this._initialNavPending = false;
     return navigate(this, to, 'replace');
   }
 
