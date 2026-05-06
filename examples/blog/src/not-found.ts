@@ -1,11 +1,12 @@
-import { Component, html, css, define } from '@flint/core';
+import { Component, FlintElement, html, css } from '@flint/core';
 
-export class NotFoundPage extends Component {
-  static override tagName = 'not-found-page';
-  static override styles = css`:host { display: block; padding: 16px; }`;
+@Component({
+  selector: 'not-found-page',
+  styles: css`:host { display: block; padding: 16px; }`,
+})
+export class NotFoundPage extends FlintElement {
   protected override render() {
     return html`<h1>404</h1><p>Not found.</p>`;
   }
 }
-define(NotFoundPage);
 export default NotFoundPage;

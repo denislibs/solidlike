@@ -1,11 +1,12 @@
-import { Component, html, css, define } from '@flint/core';
+import { Component, FlintElement, html, css } from '@flint/core';
 
-export class AboutPage extends Component {
-  static override tagName = 'about-page';
-  static override styles = css`:host { display: block; padding: 16px; }`;
+@Component({
+  selector: 'about-page',
+  styles: css`:host { display: block; padding: 16px; }`,
+})
+export class AboutPage extends FlintElement {
   protected override render() {
     return html`<h1>About</h1><p>Demo of Flint Router.</p>`;
   }
 }
-define(AboutPage);
 export default AboutPage;

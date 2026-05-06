@@ -1,6 +1,10 @@
 import { createRouter } from '@flint/router';
-import { App } from './app.js';
 import { routes } from './routes.js';
+import './app.js';
+import './layout.js';
+import './home.js';
+import './post.js';
+import './about.js';
+import './not-found.js';
 
-const router = createRouter(routes);
-App.setRouter(router);
+createRouter(routes);

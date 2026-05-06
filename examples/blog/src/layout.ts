@@ -1,13 +1,15 @@
-import { Component, html, css, define } from '@flint/core';
+import { Component, FlintElement, html, css } from '@flint/core';
 
-export class BlogLayout extends Component {
-  static override tagName = 'blog-layout';
-  static override styles = css`
+@Component({
+  selector: 'blog-layout',
+  styles: css`
     :host { display: block; max-width: 720px; margin: 0 auto; font-family: system-ui, sans-serif; }
     nav { display: flex; gap: 16px; padding: 16px; border-bottom: 1px solid #ddd; }
     nav router-link::part(link), nav a { text-decoration: none; color: #06c; }
     footer { padding: 16px; color: #888; border-top: 1px solid #eee; }
-  `;
+  `,
+})
+export class BlogLayout extends FlintElement {
   protected override render() {
     return html`
       <nav>
@@ -21,5 +23,4 @@ export class BlogLayout extends Component {
     `;
   }
 }
-define(BlogLayout);
 export default BlogLayout;

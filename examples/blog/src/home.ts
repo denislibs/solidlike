@@ -1,12 +1,14 @@
-import { Component, html, css, define } from '@flint/core';
+import { Component, FlintElement, html, css } from '@flint/core';
 
-export class HomePage extends Component {
-  static override tagName = 'home-page';
-  static override styles = css`
+@Component({
+  selector: 'home-page',
+  styles: css`
     :host { display: block; padding: 16px; }
     ul { list-style: none; padding: 0; }
     li { margin: 8px 0; }
-  `;
+  `,
+})
+export class HomePage extends FlintElement {
   protected override render() {
     return html`
       <h1>Posts</h1>
@@ -18,5 +20,4 @@ export class HomePage extends Component {
     `;
   }
 }
-define(HomePage);
 export default HomePage;

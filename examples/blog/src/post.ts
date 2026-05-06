@@ -1,5 +1,5 @@
-import { Component, html, css, define } from '@flint/core';
-import { RouteContext, RouterContext } from '@flint/router';
+import { Component, FlintElement, html, css, inject, derived } from '@flint/core';
+import { RouterService } from '@flint/router';
 
 const POSTS: Record<string, { title: string; body: string }> = {
   '1': { title: 'First post', body: 'Hello world.' },
@@ -7,26 +7,27 @@ const POSTS: Record<string, { title: string; body: string }> = {
   '3': { title: 'Third post', body: 'Nested + lazy + transitions.' }
 };
 
-export class PostPage extends Component {
-  static override tagName = 'post-page';
-  static override styles = css`:host { display: block; padding: 16px; }`;
-  route = this.useContext(RouteContext);
-  router = this.useContext(RouterContext);
+@Component({
+  selector: 'post-page',
+  styles: css`:host { display: block; padding: 16px; }`,
+})
+export class PostPage extends FlintElement {
+  #router = inject(RouterService);
+  id = derived(() => this.#router.route.value?.params['id'] ?? '');
 
   protected override render() {
     return html`
       ${() => {
-        const id = this.route.value?.params.id ?? '';
+        const id = this.id.value;
         const post = POSTS[id];
         if (!post) return html`<p>Post not found.</p>`;
         return html`
           <h1>${post.title}</h1>
           <p>${post.body}</p>
-          <button @click=${() => this.router.value?.push({ name: 'home' })}>Back home</button>
+          <button @click=${() => this.#router.push({ name: 'home' })}>Back home</button>
         `;
       }}
     `;
   }
 }
-define(PostPage);
 export default PostPage;
