@@ -1,6 +1,16 @@
+export interface InjectionTokenOptions<T> {
+  providedIn?: 'root';
+  factory?: () => T;
+}
+
 export class InjectionToken<T> {
   declare readonly __brand: T;
-  constructor(public readonly name: string) {}
+  readonly _providedIn?: 'root';
+  readonly _factory?: () => T;
+  constructor(public readonly name: string, options?: InjectionTokenOptions<T>) {
+    if (options?.providedIn) (this as { _providedIn: 'root' })._providedIn = options.providedIn;
+    if (options?.factory)    (this as { _factory: () => T })._factory = options.factory;
+  }
 }
 
 export type ServiceToken<T> = (new (...args: never[]) => T) | InjectionToken<T>;
