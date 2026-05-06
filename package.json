@@ -15,7 +15,7 @@
     "@playwright/test": "^1.42.0",
     "@size-limit/preset-small-lib": "^11.0.0",
     "@vitest/coverage-v8": "^1.4.0",
-    "esbuild": "^0.20.0",
+    "esbuild": "^0.25.0",
     "happy-dom": "^14.0.0",
     "http-server": "^14.1.1",
     "size-limit": "^11.0.0",
