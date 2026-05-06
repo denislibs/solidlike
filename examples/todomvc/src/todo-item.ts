@@ -1,4 +1,4 @@
-import { Component, FlintElement, signal, output, html, css } from '@flint/core';
+import { Component, FlintElement, input, output, html, css } from '@flint/core';
 
 @Component({
   selector: 'todo-item',
@@ -9,8 +9,8 @@ import { Component, FlintElement, signal, output, html, css } from '@flint/core'
   `,
 })
 export class TodoItem extends FlintElement {
-  text = signal('');
-  done = signal(false);
+  text = input('');
+  done = input(false);
   toggle = output<void>();
   remove = output<void>();
 

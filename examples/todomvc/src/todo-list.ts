@@ -1,4 +1,4 @@
-import { Component, FlintElement, signal, output, html, css } from '@flint/core';
+import { Component, FlintElement, input, output, html, css } from '@flint/core';
 import type { Todo, Filter } from './types.js';
 import './todo-item.js';
 
@@ -11,8 +11,8 @@ import './todo-item.js';
   `,
 })
 export class TodoList extends FlintElement {
-  todos = signal<Todo[]>([]);
-  filter = signal<Filter>('all');
+  todos = input<Todo[]>([]);
+  filter = input<Filter>('all');
   toggle = output<number>();
   remove = output<number>();
 
