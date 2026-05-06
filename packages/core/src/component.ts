@@ -1,4 +1,4 @@
-import { CTX_SIGNAL, type TemplateResult, type Signal } from './types.js';
+import { CTX_SIGNAL, INPUT, OUTPUT, type TemplateResult, type Signal } from './types.js';
 import { mount, type MountedTemplate } from './template.js';
 import { signal, effect } from './signal.js';
 import { disposePart } from './parts.js';
@@ -10,15 +10,19 @@ import {
   type ContextToken,
   type ContextRequestDetail,
   type ContextProviderAddedDetail,
-  type ContextProviderRemovedDetail
+  type ContextProviderRemovedDetail,
 } from './context.js';
-import { isSignal } from './utils.js';
+import { isSignal, camelToKebab } from './utils.js';
 import { warnOnce } from './dev.js';
+import { getComponentConfig } from './decorator.js';
+import { __pushInjectionFrame, __popInjectionFrame } from './inject.js';
+import type { InputSignalImpl } from './input.js';
+import type { OutputEmitterImpl } from './output.js';
+
+export interface OnMount   { onMount(): void; }
+export interface OnUnmount { onUnmount(): void; }
 
 export abstract class Component extends HTMLElement {
-  static tagName: string;
-  static styles?: CSSStyleSheet | CSSStyleSheet[];
-
   protected mounted: MountedTemplate | null = null;
   protected disposers: Array<() => void> = [];
   private _reflectingAttr = false;
@@ -32,6 +36,9 @@ export abstract class Component extends HTMLElement {
 
   constructor() {
     super();
+    __pushInjectionFrame(this);
+    queueMicrotask(() => __popInjectionFrame(this));
+
     try {
       this._reflectFields = discoverReflected(this.constructor as unknown as typeof HTMLElement);
     } catch {
@@ -39,18 +46,32 @@ export abstract class Component extends HTMLElement {
     }
   }
 
+  static get observedAttributes(): string[] {
+    try {
+      const fields = discoverReflected(this as unknown as typeof HTMLElement);
+      return fields.map(f => f.attr);
+    } catch {
+      return [];
+    }
+  }
+
   connectedCallback(): void {
-    if (!this.shadowRoot) {
-      this.attachShadow({ mode: 'open' });
-      const styles = (this.constructor as typeof Component).styles;
+    const config = getComponentConfig(this.constructor) ?? { selector: this.tagName.toLowerCase() };
+    const useShadow = config.shadow !== 'none';
+
+    if (useShadow && !this.shadowRoot) {
+      const mode = config.shadow === 'closed' ? 'closed' : 'open';
+      this.attachShadow({ mode });
+      const styles = config.styles;
       if (styles) {
         this.shadowRoot!.adoptedStyleSheets = Array.isArray(styles) ? styles : [styles];
       }
     }
+
     if (!this.mounted) {
-      // wire signal -> attribute reflections
+      // Wire input signal -> attribute reflections.
       for (const f of this._reflectFields) {
-        const sig = (this as unknown as Record<string, { value: unknown; subscribe: (cb: (v: unknown) => void) => () => void }>)[f.prop]!;
+        const sig = (this as unknown as Record<string, InputSignalImpl<unknown>>)[f.prop]!;
         const dispose = sig.subscribe((v) => {
           if (this._reflectingAttr) return;
           this._reflectingAttr = true;
@@ -62,13 +83,39 @@ export abstract class Component extends HTMLElement {
         });
         this.disposers.push(dispose);
       }
-      this.mounted = mount(this.shadowRoot!, this.render());
+
+      // Late-bind output emitters: assign host and kebab-case event name.
+      for (const key of Object.keys(this)) {
+        const value = (this as unknown as Record<string, unknown>)[key];
+        if (value && typeof value === 'object' && (value as Record<symbol, unknown>)[OUTPUT] === true) {
+          (value as OutputEmitterImpl<unknown>).__bind(this, camelToKebab(key));
+        }
+      }
+
+      // Validate required inputs. We walk the instance's own keys because
+      // required inputs may have an undefined initial value, in which case
+      // discoverReflected() can't infer an attribute type and silently drops
+      // the field — the required check still must fire.
+      for (const key of Object.keys(this)) {
+        const value = (this as unknown as Record<string, unknown>)[key];
+        if (!value || typeof value !== 'object') continue;
+        if ((value as Record<symbol, unknown>)[INPUT] !== true) continue;
+        const sig = value as InputSignalImpl<unknown>;
+        if ((sig as unknown as { __required?: boolean }).__required && sig.peek() === undefined) {
+          throw new Error(`Flint: input "${key}" is required on <${config.selector}>`);
+        }
+      }
+
+      const root: ShadowRoot | HTMLElement = useShadow ? this.shadowRoot! : this;
+      this.mounted = mount(root, this.render());
     }
+
     if (this._ctxPendingConsumers) {
       this._ctxConsumers = (this._ctxConsumers ?? []).concat(this._ctxPendingConsumers);
       for (const c of this._ctxPendingConsumers) this._tryResolveContext(c.token, c.signal);
       delete this._ctxPendingConsumers;
     }
+
     if (this._ctxConsumers && this._ctxConsumers.length > 0 && !this._ctxProviderAddedListener) {
       const reresolveByToken = (e: Event) => {
         const ev = e as CustomEvent<{ token: ContextToken<unknown> }>;
@@ -81,7 +128,10 @@ export abstract class Component extends HTMLElement {
       document.addEventListener(CONTEXT_PROVIDER_ADDED_EVENT, reresolveByToken);
       document.addEventListener(CONTEXT_PROVIDER_REMOVED_EVENT, reresolveByToken);
     }
-    this.onMount();
+
+    if (typeof (this as unknown as Partial<OnMount>).onMount === 'function') {
+      (this as unknown as OnMount).onMount();
+    }
   }
 
   attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
@@ -90,23 +140,16 @@ export abstract class Component extends HTMLElement {
     if (!f) return;
     this._reflectingAttr = true;
     try {
-      const sig = (this as unknown as Record<string, { value: unknown; __setFromAttr?: (v: unknown) => void }>)[f.prop]!;
-      const parsed = parseAttr(value, f.type);
-      if (typeof sig.__setFromAttr === 'function') {
-        sig.__setFromAttr(parsed);
-      } else {
-        sig.value = parsed;
-      }
+      const sig = (this as unknown as Record<string, InputSignalImpl<unknown>>)[f.prop]!;
+      sig.__setFromAttr(parseAttr(value, f.type));
     } finally { this._reflectingAttr = false; }
   }
 
   disconnectedCallback(): void {
-    // Broadcast provider-removed so consumers re-resolve (typically fall back to default
-    // if no other provider catches their request, OR find a still-mounted provider higher up).
     if (this._ctxProviders) {
       for (const token of this._ctxProviders.keys()) {
         document.dispatchEvent(new CustomEvent<ContextProviderRemovedDetail>(CONTEXT_PROVIDER_REMOVED_EVENT, {
-          detail: { token }
+          detail: { token },
         }));
       }
     }
@@ -121,13 +164,17 @@ export abstract class Component extends HTMLElement {
       for (const p of this.mounted.parts) disposePart(p);
       this.mounted = null;
     }
-    if (this.shadowRoot) this.shadowRoot.replaceChildren();
-    this.onUnmount();
+    if (this.shadowRoot) {
+      this.shadowRoot.replaceChildren();
+    } else {
+      this.replaceChildren();
+    }
+    if (typeof (this as unknown as Partial<OnUnmount>).onUnmount === 'function') {
+      (this as unknown as OnUnmount).onUnmount();
+    }
   }
 
-  protected abstract render(): TemplateResult;
-  protected onMount(): void {}
-  protected onUnmount(): void {}
+  abstract render(): TemplateResult;
 
   /**
    * Subscribe to a context value provided by an ancestor. Returns a {@link Signal}
@@ -137,14 +184,6 @@ export abstract class Component extends HTMLElement {
    * Consumer writes to `.value` propagate to the provider's signal — except when
    * the provider supplied a derived/readonly signal, in which case writes are
    * silently ignored (with a dev-mode warning).
-   *
-   * @example
-   * ```ts
-   * class DeepChild extends Component {
-   *   theme = this.useContext(ThemeContext);
-   *   render() { return html`<div class=${() => this.theme.value.theme}></div>`; }
-   * }
-   * ```
    */
   protected useContext<T>(token: ContextToken<T>): Signal<T> {
     const initial = (token._hasDefault ? token._default : undefined) as T;
@@ -152,7 +191,7 @@ export abstract class Component extends HTMLElement {
     (sig as unknown as Record<symbol, boolean>)[CTX_SIGNAL] = true;
     (this._ctxPendingConsumers ??= []).push({
       token: token as ContextToken<unknown>,
-      signal: sig as Signal<unknown>
+      signal: sig as Signal<unknown>,
     });
     return sig;
   }
@@ -161,18 +200,6 @@ export abstract class Component extends HTMLElement {
    * Register a context value for descendants. Can be called from the constructor
    * or any lifecycle method — consumers receive the value reactively when
    * `provide` is called, even if they have already mounted.
-   *
-   * Accepts a {@link Signal} (changes propagate) or a plain value (wrapped internally).
-   * Multiple `provide` calls for the same token replace the previous value;
-   * descendants re-resolve.
-   *
-   * @example
-   * ```ts
-   * class App extends Component {
-   *   theme = signal({ theme: 'dark' as const });
-   *   onMount() { this.provide(ThemeContext, this.theme); }
-   * }
-   * ```
    */
   protected provide<T>(token: ContextToken<T>, value: T | Signal<T>): void {
     const sig: Signal<T> = isSignal(value) ? (value as Signal<T>) : signal(value as T);
@@ -183,7 +210,7 @@ export abstract class Component extends HTMLElement {
     }
     this._ctxProviders.set(token as ContextToken<unknown>, sig as Signal<unknown>);
     document.dispatchEvent(new CustomEvent<ContextProviderAddedDetail>(CONTEXT_PROVIDER_ADDED_EVENT, {
-      detail: { token: token as ContextToken<unknown> }
+      detail: { token: token as ContextToken<unknown> },
     }));
   }
 
@@ -206,15 +233,12 @@ export abstract class Component extends HTMLElement {
   //      → sig's setter sees Object.is(current, X) === true → no-op
   //
   // This converges in one round. Safe under default Object.is equality.
-  // Custom equals (e.g., deepEqual) on the consumer side could cause one extra
-  // round but still terminates because step 2's reference comparison is identity.
   private _tryResolveContext(token: ContextToken<unknown>, sig: Signal<unknown>): void {
     const entry = this._ctxConsumers?.find((c) => c.signal === sig);
     if (entry?.dispose) {
       const oldDispose = entry.dispose;
       entry.dispose();
       delete entry.dispose;
-      // Remove stale dispose from the array so we don't grow unbounded across re-resolves
       const idx = this._ctxConsumerDisposers?.indexOf(oldDispose);
       if (idx !== undefined && idx >= 0) this._ctxConsumerDisposers!.splice(idx, 1);
     }
@@ -225,27 +249,24 @@ export abstract class Component extends HTMLElement {
         respond: (providerSig) => {
           resolved = true;
           sig.value = providerSig.peek();
-          // provider → consumer
           const fromProvider = providerSig.subscribe((v) => { sig.value = v; });
-          // consumer → provider (with peek-comparison to break the loop)
           const fromConsumer = sig.subscribe((v) => {
             if (Object.is(providerSig.peek(), v)) return;
-            try {
-              providerSig.value = v;
-            } catch (e) {
+            try { providerSig.value = v; }
+            catch (_e) {
               warnOnce(
                 `ctx-readonly:${token._name}`,
-                `Flint: cannot write to context "${token._name}" — provider supplied a derived/readonly signal. Consumer writes are silently ignored.`
+                `Flint: cannot write to context "${token._name}" — provider supplied a derived/readonly signal.`,
               );
             }
           });
           const dispose = () => { fromProvider(); fromConsumer(); };
           if (entry) entry.dispose = dispose;
           (this._ctxConsumerDisposers ??= []).push(dispose);
-        }
+        },
       },
       bubbles: true,
-      composed: true
+      composed: true,
     }));
     if (!resolved && token._hasDefault) sig.value = token._default;
   }
