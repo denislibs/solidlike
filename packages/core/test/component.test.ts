@@ -3,7 +3,8 @@ import { Component } from '../src/decorator.js';
 import { Component as ComponentBase } from '../src/component.js';
 import { input } from '../src/input.js';
 import { output } from '../src/output.js';
-import { inject, __resetInjectionRegistry } from '../src/inject.js';
+import { inject } from '../src/inject.js';
+import { setCurrentInjector, getRootInjector } from '../src/injector.js';
 import { html } from '../src/template.js';
 import { signal } from '../src/signal.js';
 import { css } from '../src/styles.js';
@@ -136,7 +137,9 @@ describe('Component lifecycle (Stage 4)', () => {
   });
 
   it('inject() returns service instance in field initializer', async () => {
-    __resetInjectionRegistry();
+    (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
+    (getRootInjector() as unknown as { providers: Map<unknown, unknown> }).providers.clear();
+    setCurrentInjector(getRootInjector());
     class Logger { log = vi.fn(); }
     const sel = uniqueSelector();
     @Component({ selector: sel })

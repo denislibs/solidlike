@@ -1,97 +1,80 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { inject, provideRoot, InjectionToken, __resetInjectionRegistry, __pushInjectionFrame, __popInjectionFrame } from '../src/inject.js';
+import { inject, provideRoot, InjectionToken } from '../src/inject.js';
+import { Injector, parseProviders, setCurrentInjector, getRootInjector } from '../src/injector.js';
+
+beforeEach(() => {
+  // reset root injector cache and currentInjector to root
+  (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
+  (getRootInjector() as unknown as { providers: Map<unknown, unknown> }).providers.clear();
+  setCurrentInjector(getRootInjector());
+});
 
 describe('inject()', () => {
-  beforeEach(() => __resetInjectionRegistry());
-
-  it('throws when called outside injection context', () => {
-    class Service {}
-    expect(() => inject(Service)).toThrow(/field initializers/i);
+  it('throws when called outside an injection context', () => {
+    setCurrentInjector(null);
+    class S {}
+    expect(() => inject(S)).toThrow(/injection context/i);
   });
 
-  it('auto-instantiates a class token with zero-args constructor', () => {
-    class Service { greet() { return 'hi'; } }
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      const s = inject(Service);
-      expect(s).toBeInstanceOf(Service);
-      expect(s.greet()).toBe('hi');
-    } finally { __popInjectionFrame(frame); }
+  it('auto-instantiates class with no providers from root', () => {
+    class S { tag = 'auto'; }
+    expect(inject(S).tag).toBe('auto');
   });
 
-  it('returns the same singleton on subsequent calls', () => {
-    class Service {}
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      const a = inject(Service);
-      const b = inject(Service);
-      expect(a).toBe(b);
-    } finally { __popInjectionFrame(frame); }
+  it('returns same root singleton', () => {
+    class S {}
+    expect(inject(S)).toBe(inject(S));
   });
 
-  it('provideRoot registers a value, inject returns it', () => {
-    class Service {}
-    const instance = new Service();
-    provideRoot(Service, instance);
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      expect(inject(Service)).toBe(instance);
-    } finally { __popInjectionFrame(frame); }
+  it('provideRoot registers a value', () => {
+    class S {}
+    const i = new S();
+    provideRoot(S, i);
+    expect(inject(S)).toBe(i);
   });
 
   it('provideRoot accepts a factory', () => {
-    class Service { constructor(public x: number) {} }
-    provideRoot(Service, () => new Service(7));
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      expect(inject(Service).x).toBe(7);
-    } finally { __popInjectionFrame(frame); }
+    class S { constructor(public x: number) {} }
+    provideRoot(S, () => new S(7));
+    expect(inject(S).x).toBe(7);
   });
 
-  it('throws for InjectionToken without provider', () => {
-    const TOKEN = new InjectionToken<string>('CONFIG');
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      expect(() => inject(TOKEN)).toThrow(/no provider/i);
-    } finally { __popInjectionFrame(frame); }
+  it('hierarchical: child injector overrides root', () => {
+    class S { tag = 'root'; }
+    provideRoot(S, { tag: 'root' } as S);
+    class S2 { tag = 'child'; }
+    const child = new Injector(getRootInjector(), parseProviders([{ provide: S, useClass: S2 }]));
+    setCurrentInjector(child);
+    expect(inject(S).tag).toBe('child');
   });
 
-  it('returns provided value for InjectionToken', () => {
-    const TOKEN = new InjectionToken<string>('CONFIG');
-    provideRoot(TOKEN, 'hello');
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      expect(inject(TOKEN)).toBe('hello');
-    } finally { __popInjectionFrame(frame); }
+  it('optional returns undefined for missing token', () => {
+    const TOKEN = new InjectionToken<string>('OPT');
+    expect(inject(TOKEN, { optional: true })).toBeUndefined();
   });
 
-  it('provideRoot allows overwrite', () => {
-    class Service {}
-    const a = new Service();
-    const b = new Service();
-    provideRoot(Service, a);
-    provideRoot(Service, b);
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      expect(inject(Service)).toBe(b);
-    } finally { __popInjectionFrame(frame); }
+  it('optional throws when token not optional', () => {
+    const TOKEN = new InjectionToken<string>('REQ');
+    expect(() => inject(TOKEN)).toThrow(/no provider/i);
   });
 
-  it('a service can inject another service via field initializer', () => {
-    class Inner { tag = 'inner'; }
-    class Outer { inner = inject(Inner); }
-    const frame = {};
-    __pushInjectionFrame(frame);
-    try {
-      const o = inject(Outer);
-      expect(o.inner.tag).toBe('inner');
-    } finally { __popInjectionFrame(frame); }
+  it('skipSelf walks past current injector', () => {
+    class S { tag = 'parent'; }
+    class S2 { tag = 'child'; }
+    const parent = new Injector(getRootInjector(), parseProviders([S]));
+    const child = new Injector(parent, parseProviders([{ provide: S, useClass: S2 }]));
+    setCurrentInjector(child);
+    expect(inject(S, { skipSelf: true }).tag).toBe('parent');
+  });
+
+  it('InjectionToken with providedIn:root + factory auto-resolves', () => {
+    const TOKEN = new InjectionToken<string>('T', { providedIn: 'root', factory: () => 'hello' });
+    expect(inject(TOKEN)).toBe('hello');
+    expect(inject(TOKEN)).toBe('hello'); // cached
+  });
+
+  it('InjectionToken without provider+factory throws', () => {
+    const TOKEN = new InjectionToken<string>('NOFACT');
+    expect(() => inject(TOKEN)).toThrow(/no provider/i);
   });
 });

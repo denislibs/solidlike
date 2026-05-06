@@ -15,7 +15,7 @@ import {
 import { isSignal, camelToKebab } from './utils.js';
 import { warnOnce } from './dev.js';
 import { getComponentConfig } from './decorator.js';
-import { __pushInjectionFrame, __popInjectionFrame } from './inject.js';
+import { setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 import type { InputSignalImpl } from './input.js';
 import type { OutputEmitterImpl } from './output.js';
 
@@ -36,8 +36,12 @@ export abstract class Component extends HTMLElement {
 
   constructor() {
     super();
-    __pushInjectionFrame(this);
-    queueMicrotask(() => __popInjectionFrame(this));
+    // Set currentInjector so subclass field initializers (inject() calls) see an active context.
+    // Use existing currentInjector if set (e.g. from a parent component's context), otherwise root.
+    const parent = getCurrentInjector() ?? getRootInjector();
+    setCurrentInjector(parent);
+    // Restore after microtask (field initializers run synchronously during construction).
+    queueMicrotask(() => setCurrentInjector(parent));
 
     try {
       this._reflectFields = discoverReflected(this.constructor as unknown as typeof HTMLElement);
