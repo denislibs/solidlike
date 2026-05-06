@@ -138,6 +138,25 @@ describe('reactive attribute bindings', () => {
     // The child's signal field is preserved (not replaced).
     expect((childEl as { value: unknown }).value).toBe(childSignal);
   });
+
+  it('writes into input() field via __setFromAttr (read-only setter is bypassed)', async () => {
+    const { input } = await import('../src/input.js');
+    const inp = input('initial');
+    const childEl = document.createElement('div') as HTMLDivElement & { value: typeof inp };
+    childEl.value = inp;
+
+    const parentSig = signal('hello');
+    const part = { kind: 'property' as const, node: childEl, name: 'value', current: undefined };
+    commitPart(part, parentSig);
+    expect(inp.peek()).toBe('hello');
+
+    parentSig.value = 'updated';
+    await Promise.resolve();
+    expect(inp.peek()).toBe('updated');
+
+    // Direct .value write must still throw (only commitProperty's trusted path bypasses).
+    expect(() => { (inp as unknown as { value: unknown }).value = 'forbidden'; }).toThrow(/read-only/i);
+  });
 });
 
 describe('child part — TemplateResult and Node', () => {

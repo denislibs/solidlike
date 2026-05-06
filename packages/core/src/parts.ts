@@ -192,8 +192,16 @@ function commitProperty(part: PropertyPart, value: unknown): void {
     const target = part.node as unknown as Record<string, unknown>;
     // If the target property is itself a signal, write into its .value so
     // the child component's reactive render stays subscribed to its own signal.
-    if (isSignal(target[part.name])) {
-      (target[part.name] as { value: unknown }).value = raw;
+    // For input() signals, .value is a throwing setter; route through the
+    // internal __setFromAttr trusted-write path instead.
+    const sig = target[part.name];
+    if (isSignal(sig)) {
+      const trusted = sig as { value: unknown; __setFromAttr?: (v: unknown) => void };
+      if (typeof trusted.__setFromAttr === 'function') {
+        trusted.__setFromAttr(raw);
+      } else {
+        trusted.value = raw;
+      }
     } else {
       target[part.name] = raw;
     }
