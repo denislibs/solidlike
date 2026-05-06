@@ -72,6 +72,17 @@ export abstract class Component extends HTMLElement {
       // Wire input signal -> attribute reflections.
       for (const f of this._reflectFields) {
         const sig = (this as unknown as Record<string, InputSignalImpl<unknown>>)[f.prop]!;
+        // Sync any attribute set during/before upgrade into the input signal.
+        // Browser fires attributeChangedCallback for pre-existing attributes
+        // during upgrade, but field initializers may run after the upgrade
+        // reaction queue resolves the callback against an undefined this[prop].
+        // Re-reading here guarantees the input has the correct value before
+        // render() runs.
+        const attrVal = this.getAttribute(f.attr);
+        if (attrVal !== null) {
+          const parsed = parseAttr(attrVal, f.type);
+          if (!Object.is(sig.peek(), parsed)) sig.__setFromAttr(parsed);
+        }
         const dispose = sig.subscribe((v) => {
           if (this._reflectingAttr) return;
           this._reflectingAttr = true;

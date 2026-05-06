@@ -46,7 +46,7 @@ describe('<router-link>', () => {
     await Promise.resolve();
 
     const link = el.shadowRoot!.querySelector('router-link');
-    const a = link!.querySelector('a');
+    const a = link!.shadowRoot!.querySelector('a');
     expect(a!.getAttribute('href')).toBe('/about');
     el.remove();
   });
@@ -68,7 +68,7 @@ describe('<router-link>', () => {
     document.body.appendChild(el);
     await Promise.resolve();
 
-    const a = el.shadowRoot!.querySelector('router-link')!.querySelector('a')!;
+    const a = el.shadowRoot!.querySelector('router-link')!.shadowRoot!.querySelector('a')!;
     a.click();
     await Promise.resolve();
     expect(router.route.peek().path).toBe('/about');
@@ -92,7 +92,7 @@ describe('<router-link>', () => {
     document.body.appendChild(el);
     await Promise.resolve();
 
-    const a = el.shadowRoot!.querySelector('router-link')!.querySelector('a')!;
+    const a = el.shadowRoot!.querySelector('router-link')!.shadowRoot!.querySelector('a')!;
     expect(a.getAttribute('class')).toBe('active');
     el.remove();
   });
@@ -114,7 +114,7 @@ describe('<router-link>', () => {
     document.body.appendChild(el);
     await Promise.resolve();
 
-    const a = el.shadowRoot!.querySelector('router-link')!.querySelector('a')!;
+    const a = el.shadowRoot!.querySelector('router-link')!.shadowRoot!.querySelector('a')!;
     expect(a.getAttribute('class') ?? '').toBe('');
     el.remove();
   });
