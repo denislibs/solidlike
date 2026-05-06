@@ -1,46 +1,40 @@
-import { Component, html, untrack } from '@flint/core';
-import { RouteContext, OutletDepthContext } from './contexts.js';
+import { Component, FlintElement, html, untrack, inject, getComponentSelector } from '@flint/core';
+import type { OnMount } from '@flint/core';
+import { OutletDepthContext } from './contexts.js';
+import { RouterService } from './router-service.js';
 
-export class RouterOutlet extends Component {
-  static override tagName = 'router-outlet';
+@Component({ selector: 'router-outlet', shadow: 'none' })
+export class RouterOutlet extends FlintElement implements OnMount {
+  #router = inject(RouterService);
+  #parentDepth = this.useContext(OutletDepthContext);
+  #currentChild: Element | null = null;
 
-  private route = this.useContext(RouteContext);
-  private parentDepth = this.useContext(OutletDepthContext);
-
-  private _currentChild: Element | null = null;
-
-  protected override onMount(): void {
-    const d = this.parentDepth.value;
+  onMount(): void {
+    const d = this.#parentDepth.value;
     this.provide(OutletDepthContext, d + 1);
 
     this.effect(() => {
-      const route = this.route.value;
-      const depth = d;
-      const record = route?.matched[depth];
+      const route = this.#router.route.value;
+      const record = route?.matched[d];
 
-      // Use untrack for DOM side-effects so that signal reads triggered
-      // by connectedCallback chains (context resolution, attribute reflection,
-      // etc.) do not accidentally register this effect as a dependency.
       untrack(() => {
-        if (this._currentChild) {
-          this._currentChild.remove();
-          this._currentChild = null;
+        if (this.#currentChild) {
+          this.#currentChild.remove();
+          this.#currentChild = null;
         }
-
         if (!record) return;
         const Comp = record._resolved;
         if (!Comp || typeof Comp !== 'function' || !Comp.prototype) return;
-
-        const el = document.createElement(
-          (Comp as typeof Component & { tagName: string }).tagName
-        );
+        const selector = getComponentSelector(Comp);
+        if (!selector) return;
+        const el = document.createElement(selector);
         this.appendChild(el);
-        this._currentChild = el;
+        this.#currentChild = el;
       });
     });
   }
 
-  protected override render() {
+  render() {
     return html`<slot></slot>`;
   }
 }

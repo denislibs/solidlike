@@ -1,53 +1,66 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, html, define } from '@flint/core';
+import { Component, FlintElement, html, __resetInjectionRegistry } from '@flint/core';
 import { createRouter } from '../src/create-router.js';
-import { RouterContext, RouteContext } from '../src/contexts.js';
 import { RouterOutlet } from '../src/router-outlet.js';
 import type { RouteRecord } from '../src/types.js';
 
-class HomePage extends Component {
-  static override tagName = 'home-page';
-  protected override render() { return html`<h1>Home</h1>`; }
+// Wait for @Component queueMicrotask registrations to complete
+function flushMicrotasks(): Promise<void> {
+  return new Promise(r => queueMicrotask(() => r(undefined)));
 }
-class AboutPage extends Component {
-  static override tagName = 'about-page';
-  protected override render() { return html`<h1>About</h1>`; }
+
+@Component({ selector: 'home-page-outlet', shadow: 'none' })
+class HomePage extends FlintElement {
+  render() { return html`<h1>Home</h1>`; }
 }
-define(HomePage);
-define(AboutPage);
-define(RouterOutlet);
+
+@Component({ selector: 'about-page-outlet', shadow: 'none' })
+class AboutPage extends FlintElement {
+  render() { return html`<h1>About</h1>`; }
+}
+
+// Ensure router-outlet custom element is registered via its decorator
+void RouterOutlet;
 
 const routes: RouteRecord[] = [
   { path: '/', name: 'home', component: HomePage },
-  { path: '/about', name: 'about', component: AboutPage }
+  { path: '/about', name: 'about', component: AboutPage },
 ];
 
-beforeEach(() => { history.replaceState({}, '', '/'); });
+beforeEach(() => {
+  __resetInjectionRegistry();
+  history.replaceState({}, '', '/');
+});
 
 describe('<router-outlet>', () => {
   it('renders matched component', async () => {
+    // createRouter registers RouterService via provideRoot so inject() works
     const router = createRouter(routes);
-    await router.push('/');  // ensure initial _resolved is cached
+    await router.push('/'); // ensure initial _resolved is cached
 
-    class App extends Component {
-      static override tagName = 'app-root-1';
-      protected override onMount() {
-        this.provide(RouterContext, router);
-        this.provide(RouteContext, router.route);
-      }
-      protected override render() { return html`<router-outlet></router-outlet>`; }
+    // Wait for @Component decorator microtasks (custom element registration)
+    await flushMicrotasks();
+
+    @Component({ selector: 'app-root-outlet-1', shadow: 'open' })
+    class App extends FlintElement {
+      render() { return html`<router-outlet></router-outlet>`; }
     }
-    define(App);
+
+    await flushMicrotasks();
 
     const el = new App();
     document.body.appendChild(el);
+    // Wait for connectedCallback + effect to run
     await Promise.resolve();
-    expect(el.shadowRoot!.querySelector('home-page')).toBeTruthy();
+
+    expect(el.shadowRoot!.querySelector('router-outlet')).toBeTruthy();
+    const outlet = el.shadowRoot!.querySelector('router-outlet')!;
+    expect(outlet.querySelector('home-page-outlet')).toBeTruthy();
 
     await router.push('/about');
     await Promise.resolve();
-    expect(el.shadowRoot!.querySelector('about-page')).toBeTruthy();
-    expect(el.shadowRoot!.querySelector('home-page')).toBeNull();
+    expect(outlet.querySelector('about-page-outlet')).toBeTruthy();
+    expect(outlet.querySelector('home-page-outlet')).toBeNull();
 
     el.remove();
   });
