@@ -68,4 +68,32 @@ describe('Component decorator', () => {
 
     expect(customElements.get(sel)).toBe(TestEl);
   });
+
+  it('stores providers in config', () => {
+    class S {}
+    const sel = uniqueSelector();
+    @Component({ selector: sel, providers: [S] })
+    class T extends HTMLElement {}
+    const cfg = getComponentConfig(T);
+    expect(cfg!.providers).toBeDefined();
+    expect(cfg!.providers).toHaveLength(1);
+    expect(cfg!.providers![0]).toBe(S);
+  });
+
+  it('accepts mixed provider configs', () => {
+    class S {}
+    const TOKEN = { name: 'TOK' };
+    const sel = uniqueSelector();
+    @Component({
+      selector: sel,
+      providers: [
+        S,
+        { provide: TOKEN, useValue: 42 },
+        { provide: TOKEN, useFactory: () => 100 },
+      ],
+    })
+    class T extends HTMLElement {}
+    const cfg = getComponentConfig(T);
+    expect(cfg!.providers).toHaveLength(3);
+  });
 });
