@@ -1,17 +1,20 @@
-import { Component, signal, html, css, define } from '@flint/core';
+import { Component, FlintElement, signal, output, html, css } from '@flint/core';
 import type { Filter } from './types.js';
 
-export class TodoFilter extends Component {
-  static override tagName = 'todo-filter';
-  static override styles = css`
+@Component({
+  selector: 'todo-filter',
+  styles: css`
     :host { display: inline-flex; gap: 8px; }
     button[aria-pressed="true"] { font-weight: bold; text-decoration: underline; }
-  `;
+  `,
+})
+export class TodoFilter extends FlintElement {
   current = signal<Filter>('all');
+  change = output<Filter>();
 
   private set(f: Filter) {
     this.current.value = f;
-    this.dispatchEvent(new CustomEvent('change', { detail: f, bubbles: true, composed: true }));
+    this.change.emit(f);
   }
 
   protected override render() {
@@ -28,4 +31,3 @@ export class TodoFilter extends Component {
     `;
   }
 }
-define(TodoFilter);

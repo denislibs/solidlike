@@ -1,12 +1,14 @@
-import { Component, html, css, define } from '@flint/core';
+import { Component, FlintElement, html, css } from '@flint/core';
 import { ThemeContext } from './contexts.js';
 
-export class ThemeToggle extends Component {
-  static override tagName = 'theme-toggle';
-  static override styles = css`
+@Component({
+  selector: 'theme-toggle',
+  styles: css`
     :host { display: inline-block; }
     button { padding: 4px 8px; cursor: pointer; }
-  `;
+  `,
+})
+export class ThemeToggle extends FlintElement {
   theme = this.useContext(ThemeContext);
 
   private toggle(): void {
@@ -18,4 +20,3 @@ export class ThemeToggle extends Component {
     return html`<button @click=${() => this.toggle()}>${() => `theme: ${this.theme.value.theme}`}</button>`;
   }
 }
-define(ThemeToggle);

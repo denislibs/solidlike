@@ -1,16 +1,20 @@
-import { Component, signal, html, css, define } from '@flint/core';
+import { Component, FlintElement, signal, output, html, css } from '@flint/core';
 import type { Todo, Filter } from './types.js';
 import './todo-item.js';
 
-export class TodoList extends Component {
-  static override tagName = 'todo-list';
-  static override styles = css`
+@Component({
+  selector: 'todo-list',
+  styles: css`
     :host { display: block; }
     ul { list-style: none; padding: 0; margin: 0; }
     li { padding: 4px 0; border-bottom: 1px solid #eee; }
-  `;
-  todos = signal<Todo[]>([], { type: Object });
-  filter = signal<Filter>('all', { type: String });
+  `,
+})
+export class TodoList extends FlintElement {
+  todos = signal<Todo[]>([]);
+  filter = signal<Filter>('all');
+  toggle = output<number>();
+  remove = output<number>();
 
   private filtered() {
     const all = this.todos.value;
@@ -23,11 +27,14 @@ export class TodoList extends Component {
       <ul>
         ${() => this.filtered().map(t => html`
           <li>
-            <todo-item key=${t.id} .id=${t.id} .text=${t.text} .done=${t.done}>
-              <button @click=${() => this.dispatchEvent(new CustomEvent('remove', { detail: t.id, bubbles: true, composed: true }))}>×</button>
-            </todo-item>
+            <todo-item
+              key=${t.id}
+              .text=${t.text}
+              .done=${t.done}
+              @toggle=${() => this.toggle.emit(t.id)}
+              @remove=${() => this.remove.emit(t.id)}
+            ></todo-item>
           </li>`)}
       </ul>`;
   }
 }
-define(TodoList);

@@ -1,4 +1,4 @@
-import { Component, signal, html, css, define } from '@flint/core';
+import { Component, FlintElement, signal, html, css } from '@flint/core';
 import type { Todo, Filter } from './types.js';
 import './todo-input.js';
 import './todo-list.js';
@@ -6,22 +6,24 @@ import './todo-filter.js';
 import './theme-toggle.js';
 import { ThemeContext, type Theme } from './contexts.js';
 
-export class TodoApp extends Component {
-  static override tagName = 'todo-app';
-  static override styles = css`
+@Component({
+  selector: 'todo-app',
+  styles: css`
     :host { display: block; max-width: 480px; margin: 32px auto; font-family: system-ui, sans-serif; }
     div[data-theme] { padding: 16px; border-radius: 4px; transition: background 0.2s, color 0.2s; }
     div[data-theme="light"] { background: #fff; color: #222; }
     div[data-theme="dark"]  { background: #222; color: #eee; }
     h1 { font-size: 64px; color: #c00; opacity: 0.2; margin: 0 0 16px; }
     footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; gap: 8px; }
-  `;
+  `,
+})
+export class TodoApp extends FlintElement {
   todos  = signal<Todo[]>([]);
   filter = signal<Filter>('all');
   themeCtx = signal<Theme>({ theme: 'light' });
   #nextId = 1;
 
-  protected override onMount(): void {
+  onMount(): void {
     this.provide(ThemeContext, this.themeCtx);
   }
 
@@ -69,4 +71,3 @@ export class TodoApp extends Component {
     `;
   }
 }
-define(TodoApp);

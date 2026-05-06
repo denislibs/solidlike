@@ -1,15 +1,18 @@
-import { Component, signal, html, css, define, ref } from '@flint/core';
+import { Component, FlintElement, signal, output, html, css, ref } from '@flint/core';
 
-export class TodoInput extends Component {
-  static override tagName = 'todo-input';
-  static override styles = css`
+@Component({
+  selector: 'todo-input',
+  styles: css`
     :host { display: block; }
     input { font-size: 18px; padding: 8px; width: 100%; }
-  `;
+  `,
+})
+export class TodoInput extends FlintElement {
   text = signal('');
   inputRef = ref<HTMLInputElement>();
+  add = output<string>();
 
-  protected override onMount(): void {
+  onMount(): void {
     this.inputRef.current?.focus();
   }
 
@@ -21,7 +24,7 @@ export class TodoInput extends Component {
         @input=${(e: InputEvent) => { this.text.value = (e.target as HTMLInputElement).value; }}
         @keydown=${(e: KeyboardEvent) => {
           if (e.key === 'Enter' && this.text.peek().trim()) {
-            this.dispatchEvent(new CustomEvent('add', { detail: this.text.peek().trim(), bubbles: true, composed: true }));
+            this.add.emit(this.text.peek().trim());
             this.text.value = '';
           }
         }}
@@ -29,4 +32,3 @@ export class TodoInput extends Component {
       >`;
   }
 }
-define(TodoInput);
