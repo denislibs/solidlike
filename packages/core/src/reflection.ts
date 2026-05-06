@@ -1,5 +1,5 @@
 import { isSignal, camelToKebab } from './utils.js';
-import { CTX_SIGNAL, type Signal, type TypeHint } from './types.js';
+import { CTX_SIGNAL, INPUT, type Signal, type TypeHint } from './types.js';
 
 export interface ReflectedField {
   prop: string;
@@ -43,6 +43,7 @@ export function discoverReflected(Cls: typeof HTMLElement): ReflectedField[] {
       const value = probe[key];
       if (!isSignal(value)) continue;
       if ((value as unknown as Record<symbol, unknown>)[CTX_SIGNAL] === true) continue;
+      if ((value as unknown as Record<symbol, unknown>)[INPUT] !== true) continue;
       const initial = (value as Signal<unknown>).peek();
       const hint = (value as { _typeHint?: TypeHint })._typeHint;
       const type = inferType(initial, hint);
@@ -61,7 +62,7 @@ export function inferType(initial: unknown, hint?: TypeHint): TypeHint {
   if (typeof initial === 'boolean') return Boolean;
   if (typeof initial === 'string') return String;
   if (typeof initial === 'object' && initial !== null) return Object;
-  throw new Error('Flint: cannot infer attribute type from null/undefined; pass { type } in signal options');
+  throw new Error('Flint: cannot infer attribute type from null/undefined; pass { type } in input options');
 }
 
 export function parseAttr(value: string | null, type: TypeHint): unknown {

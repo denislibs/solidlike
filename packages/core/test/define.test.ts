@@ -1,42 +1,33 @@
 import { describe, it, expect } from 'vitest';
 import { Component } from '../src/component.js';
-import { signal } from '../src/signal.js';
+import { input } from '../src/input.js';
 import { html } from '../src/template.js';
 import { define } from '../src/define.js';
 
 class Counter extends Component {
   static override tagName = 'flint-counter';
-  count = signal(0);
-  step = signal(1);
-  #internal = signal('hidden');
+  count = input(0);
+  step = input(1);
+  #internal = input('hidden');
   protected override render() { return html`<span>${this.count}</span>`; }
 }
 define(Counter);
 
 describe('define + reflection', () => {
-  it('discovers public signal fields', () => {
+  it('discovers public input fields', () => {
     expect((Counter as unknown as { observedAttributes: string[] }).observedAttributes).toEqual(['count', 'step']);
   });
 
-  it('skips private (#) signal fields', () => {
+  it('skips private (#) input fields', () => {
     expect((Counter as unknown as { observedAttributes: string[] }).observedAttributes).not.toContain('internal');
   });
 
-  it('attribute change writes into signal', async () => {
+  it('attribute change writes into input signal', async () => {
     const el = new Counter();
     document.body.appendChild(el);
     el.setAttribute('count', '7');
     await Promise.resolve();
     expect(el.count.peek()).toBe(7);
-    el.remove();
-  });
-
-  it('signal write reflects to attribute', async () => {
-    const el = new Counter();
-    document.body.appendChild(el);
-    el.count.value = 42;
-    await Promise.resolve();
-    expect(el.getAttribute('count')).toBe('42');
     el.remove();
   });
 
@@ -48,10 +39,10 @@ describe('define + reflection', () => {
     expect(() => define(Bad)).toThrow();
   });
 
-  it('throws when signal initial is null and no type hint provided', () => {
+  it('throws when input initial is null and no type hint provided', () => {
     class BadNull extends Component {
       static override tagName = 'flint-bad-null';
-      nullable = signal<string | null>(null);
+      nullable = input<string | null>(null);
       protected override render() { return html``; }
     }
     expect(() => define(BadNull)).toThrow(/cannot infer attribute type/i);
@@ -60,7 +51,7 @@ describe('define + reflection', () => {
   it('honors explicit { type } when initial is null', async () => {
     class Nullable extends Component {
       static override tagName = 'flint-nullable';
-      age = signal<number | null>(null, { type: Number });
+      age = input<number | null>(null, { type: Number });
       protected override render() { return html`<span>${() => String(this.age.value)}</span>`; }
     }
     define(Nullable);

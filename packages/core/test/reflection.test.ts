@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { inferType, parseAttr, serializeAttr, discoverReflected } from '../src/reflection.js';
-import { Component } from '../src/component.js';
 import { signal } from '../src/signal.js';
+import { input } from '../src/input.js';
+import { Component } from '../src/component.js';
 import { html } from '../src/template.js';
 import { define } from '../src/define.js';
 
@@ -51,10 +52,10 @@ describe('serializeAttr', () => {
 });
 
 describe('discoverReflected — subclass cache regression', () => {
-  it('does not inherit parent cache: subclass with extra signal field gets full set', () => {
+  it('does not inherit parent cache: subclass with extra input field gets full set', () => {
     class Parent extends Component {
       static override tagName = 'flint-parent-cache';
-      a = signal(0);
+      a = input(0);
       protected override render() { return html``; }
     }
     define(Parent);
@@ -62,10 +63,48 @@ describe('discoverReflected — subclass cache regression', () => {
 
     class Child extends Parent {
       static override tagName = 'flint-child-cache';
-      b = signal('');
+      b = input('');
       protected override render() { return html``; }
     }
     define(Child);
     expect((Child as unknown as { observedAttributes: string[] }).observedAttributes).toEqual(['a', 'b']);
+  });
+});
+
+describe('reflection probe (Stage 4)', () => {
+  let counter = 0;
+  const uniqueTag = () => `x-refl-${++counter}`;
+
+  it('reflects fields declared with input()', () => {
+    class TestEl extends HTMLElement {
+      count = input(0);
+      label = input('hello');
+    }
+    customElements.define(uniqueTag(), TestEl);
+    const fields = discoverReflected(TestEl);
+    expect(fields.map(f => f.attr).sort()).toEqual(['count', 'label']);
+  });
+
+  it('does NOT reflect public signal without INPUT brand', () => {
+    class TestEl extends HTMLElement {
+      ignored = signal(42);
+      visible = input('shown');
+    }
+    customElements.define(uniqueTag(), TestEl);
+    const fields = discoverReflected(TestEl);
+    expect(fields.map(f => f.attr)).toEqual(['visible']);
+  });
+
+  it('skips private fields even with input()', () => {
+    // Note: private fields aren't visible to Object.keys, so probe naturally skips them.
+    // This test documents that behavior.
+    class TestEl extends HTMLElement {
+      #priv = input(0);
+      pub = input(1);
+      get _priv() { return this.#priv; } // make TS happy about unused
+    }
+    customElements.define(uniqueTag(), TestEl);
+    const fields = discoverReflected(TestEl);
+    expect(fields.map(f => f.attr)).toEqual(['pub']);
   });
 });

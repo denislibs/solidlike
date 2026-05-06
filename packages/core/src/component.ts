@@ -90,8 +90,13 @@ export abstract class Component extends HTMLElement {
     if (!f) return;
     this._reflectingAttr = true;
     try {
-      const sig = (this as unknown as Record<string, { value: unknown }>)[f.prop]!;
-      sig.value = parseAttr(value, f.type);
+      const sig = (this as unknown as Record<string, { value: unknown; __setFromAttr?: (v: unknown) => void }>)[f.prop]!;
+      const parsed = parseAttr(value, f.type);
+      if (typeof sig.__setFromAttr === 'function') {
+        sig.__setFromAttr(parsed);
+      } else {
+        sig.value = parsed;
+      }
     } finally { this._reflectingAttr = false; }
   }
 
