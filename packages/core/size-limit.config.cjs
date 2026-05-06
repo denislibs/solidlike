@@ -2,7 +2,7 @@ module.exports = [
   {
     name: '@flint/core (full)',
     path: 'dist/index.js',
-    limit: '7 KB',
+    limit: '6.5 KB',
     gzip: true
   }
 ];
