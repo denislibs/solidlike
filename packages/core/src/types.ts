@@ -1,5 +1,4 @@
 export const SIGNAL = Symbol.for('flint.signal');
-export const CTX_SIGNAL = Symbol.for('flint.ctxSignal');
 export const INPUT  = Symbol.for('flint.input');
 export const OUTPUT = Symbol.for('flint.output');
 

@@ -14,7 +14,5 @@ export type { ServiceToken, InjectOptions } from './inject.js';
 export { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 export type { Provider, ProviderEntry } from './injector.js';
 export { ref } from './ref.js';
-export { context } from './context.js';
 export type { Signal, SignalOptions, TemplateResult, TypeHint } from './types.js';
 export type { Ref, RefObject } from './ref.js';
-export type { ContextToken } from './context.js';

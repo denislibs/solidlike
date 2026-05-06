@@ -30,9 +30,11 @@ describe('public API', () => {
     expect(typeof flint.provideRoot).toBe('function');
     expect(typeof flint.InjectionToken).toBe('function');
 
-    // Ref / context factories
+    // Ref
     expect(typeof flint.ref).toBe('function');
-    expect(typeof flint.context).toBe('function');
+
+    // context() is removed in favor of inject()
+    expect((flint as Record<string, unknown>).context).toBeUndefined();
 
     // define() is removed
     expect((flint as Record<string, unknown>).define).toBeUndefined();
