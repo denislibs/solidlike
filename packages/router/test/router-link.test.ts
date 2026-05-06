@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, FlintElement, html, __resetInjectionRegistry } from '@flint/core';
+import { Component, FlintElement, html, setCurrentInjector, getRootInjector } from '@flint/core';
 import { createRouter } from '../src/create-router.js';
 import { RouterLink } from '../src/router-link.js';
 import type { RouteRecord } from '../src/types.js';
@@ -23,7 +23,9 @@ const routes: RouteRecord[] = [
 ];
 
 beforeEach(() => {
-  __resetInjectionRegistry();
+  (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
+  (getRootInjector() as unknown as { providers: Map<unknown, unknown> }).providers.clear();
+  setCurrentInjector(getRootInjector());
   history.replaceState({}, '', '/');
 });
 
