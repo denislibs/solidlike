@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { context } from '../src/context.js';
 import { Component } from '../src/component.js';
+import { Component as Decorator } from '../src/decorator.js';
 import { html } from '../src/template.js';
-import { define } from '../src/define.js';
 import { signal as makeSignal, derived, untrack } from '../src/signal.js';
+
+const flushMicrotasks = () => new Promise<void>((r) => queueMicrotask(() => r()));
 
 describe('context() factory', () => {
   it('creates a token with name', () => {
@@ -26,29 +28,33 @@ describe('context() factory', () => {
 });
 
 describe('useContext (default only, no provider)', () => {
-  it('returns a Signal with the default value when no provider is found', () => {
+  it('returns a Signal with the default value when no provider is found', async () => {
     const ThemeContext = context<string>('theme', 'light');
+    @Decorator({ selector: 'flint-ctx-stub-1' })
     class Stub extends Component {
-      static override tagName = 'flint-ctx-stub-1';
       theme = this.useContext(ThemeContext);
       protected override render() { return html`<div></div>`; }
     }
-    define(Stub);
-    const el = new Stub();
+    void Stub;
+    await flushMicrotasks();
+
+    const el = document.createElement('flint-ctx-stub-1') as Stub;
     document.body.appendChild(el);
     expect(el.theme.peek()).toBe('light');
     el.remove();
   });
 
-  it('returns Signal<T | undefined> when no default and no provider', () => {
+  it('returns Signal<T | undefined> when no default and no provider', async () => {
     const NoDefault = context<string>('no-default');
+    @Decorator({ selector: 'flint-ctx-stub-2' })
     class Stub extends Component {
-      static override tagName = 'flint-ctx-stub-2';
       val = this.useContext(NoDefault);
       protected override render() { return html`<div></div>`; }
     }
-    define(Stub);
-    const el = new Stub();
+    void Stub;
+    await flushMicrotasks();
+
+    const el = document.createElement('flint-ctx-stub-2') as Stub;
     document.body.appendChild(el);
     expect(el.val.peek()).toBeUndefined();
     el.remove();
@@ -59,15 +65,15 @@ describe('provide / useContext same-tree resolution', () => {
   it('consumer finds provider registered in parent constructor', async () => {
     const ThemeContext = context<string>('theme', 'light');
 
+    @Decorator({ selector: 'flint-ctx-child-1' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-child-1';
       theme = this.useContext(ThemeContext);
       protected override render() { return html`<span>${this.theme}</span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-parent-1' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-parent-1';
       themeSignal = makeSignal('dark');
       constructor() {
         super();
@@ -75,9 +81,10 @@ describe('provide / useContext same-tree resolution', () => {
       }
       protected override render() { return html`<flint-ctx-child-1></flint-ctx-child-1>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-parent-1') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-child-1') as Child;
@@ -88,21 +95,22 @@ describe('provide / useContext same-tree resolution', () => {
   it('provide accepts plain value (wraps in signal internally)', async () => {
     const T = context<number>('n', 0);
 
+    @Decorator({ selector: 'flint-ctx-child-2' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-child-2';
       n = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-parent-2' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-parent-2';
       constructor() { super(); this.provide(T, 42); }
       protected override render() { return html`<flint-ctx-child-2></flint-ctx-child-2>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-parent-2') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-child-2') as Child;
@@ -115,22 +123,23 @@ describe('provide after consumer mounted (bidirectional)', () => {
   it('provider in onMount: consumer reactively gets the value', async () => {
     const T = context<string>('t', 'default');
 
+    @Decorator({ selector: 'flint-ctx-child-3' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-child-3';
       v = this.useContext(T);
       protected override render() { return html`<span>${this.v}</span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-parent-3' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-parent-3';
       sig = makeSignal('provided');
       protected override onMount(): void { this.provide(T, this.sig); }
       protected override render() { return html`<flint-ctx-child-3></flint-ctx-child-3>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-parent-3') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-child-3') as Child;
@@ -141,22 +150,23 @@ describe('provide after consumer mounted (bidirectional)', () => {
   it('provider mutates its signal: consumer sees new value', async () => {
     const T = context<string>('t', 'default');
 
+    @Decorator({ selector: 'flint-ctx-child-4' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-child-4';
       v = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-parent-4' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-parent-4';
       sig = makeSignal('first');
       protected override onMount(): void { this.provide(T, this.sig); }
       protected override render() { return html`<flint-ctx-child-4></flint-ctx-child-4>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-parent-4') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-child-4') as Child;
@@ -172,28 +182,29 @@ describe('multiple providers — nearest wins', () => {
   it('inner provider overrides outer for descendants', async () => {
     const T = context<string>('layered', 'default');
 
+    @Decorator({ selector: 'flint-ctx-leaf' })
     class Leaf extends Component {
-      static override tagName = 'flint-ctx-leaf';
       v = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Leaf);
+    void Leaf;
 
+    @Decorator({ selector: 'flint-ctx-inner' })
     class Inner extends Component {
-      static override tagName = 'flint-ctx-inner';
       protected override onMount(): void { this.provide(T, 'inner'); }
       protected override render() { return html`<flint-ctx-leaf></flint-ctx-leaf>`; }
     }
-    define(Inner);
+    void Inner;
 
+    @Decorator({ selector: 'flint-ctx-outer' })
     class Outer extends Component {
-      static override tagName = 'flint-ctx-outer';
       protected override onMount(): void { this.provide(T, 'outer'); }
       protected override render() { return html`<flint-ctx-inner></flint-ctx-inner>`; }
     }
-    define(Outer);
+    void Outer;
 
-    const el = new Outer();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-outer') as Outer;
     document.body.appendChild(el);
     await Promise.resolve();
     const inner = el.shadowRoot!.querySelector('flint-ctx-inner') as Inner;
@@ -207,22 +218,23 @@ describe('context disposal', () => {
   it('consumer disconnect disposes provider subscription', async () => {
     const T = context<string>('t', 'default');
 
+    @Decorator({ selector: 'flint-ctx-child-disp' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-child-disp';
       v = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-parent-disp' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-parent-disp';
       sig = makeSignal('a');
       protected override onMount(): void { this.provide(T, this.sig); }
       protected override render() { return html`<flint-ctx-child-disp></flint-ctx-child-disp>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-parent-disp') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-child-disp') as Child;
@@ -243,22 +255,23 @@ describe('context with custom-equals provider', () => {
     const T = context<{ n: number }>('eq', { n: 0 });
     const deepEq = (a: { n: number }, b: { n: number }) => a.n === b.n;
 
+    @Decorator({ selector: 'flint-ctx-eq-child' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-eq-child';
       v = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-eq-parent' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-eq-parent';
       sig = makeSignal({ n: 1 }, { equals: deepEq });
       protected override onMount(): void { this.provide(T, this.sig); }
       protected override render() { return html`<flint-ctx-eq-child></flint-ctx-eq-child>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-eq-parent') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-eq-child') as Child;
@@ -285,21 +298,22 @@ describe('context regression tests', () => {
   it('late provider for token without default updates consumer from undefined to value', async () => {
     const T = context<string>('late-no-default');
 
+    @Decorator({ selector: 'flint-ctx-late-child' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-late-child';
       v = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-late-parent' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-late-parent';
       protected override onMount(): void { this.provide(T, 'arrived'); }
       protected override render() { return html`<flint-ctx-late-child></flint-ctx-late-child>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-late-parent') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-late-child') as Child;
@@ -310,23 +324,24 @@ describe('context regression tests', () => {
   it('derived provider does not crash on consumer write attempt', async () => {
     const T = context<number>('derived-prov', 0);
 
+    @Decorator({ selector: 'flint-ctx-derived-child' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-derived-child';
       v = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-derived-parent' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-derived-parent';
       base = makeSignal(10);
       computed = derived(() => this.base.value * 2);
       protected override onMount(): void { this.provide(T, this.computed); }
       protected override render() { return html`<flint-ctx-derived-child></flint-ctx-derived-child>`; }
     }
-    define(Parent);
+    void Parent;
 
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-derived-parent') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-derived-child') as Child;
@@ -343,22 +358,23 @@ describe('context regression tests', () => {
   it('provider unmount: consumer falls back to default if no upstream provider', async () => {
     const T = context<string>('unmount-test', 'default');
 
+    @Decorator({ selector: 'flint-ctx-unmount-child' })
     class Child extends Component {
-      static override tagName = 'flint-ctx-unmount-child';
       v = this.useContext(T);
       protected override render() { return html`<span></span>`; }
     }
-    define(Child);
+    void Child;
 
+    @Decorator({ selector: 'flint-ctx-unmount-parent' })
     class Parent extends Component {
-      static override tagName = 'flint-ctx-unmount-parent';
       protected override onMount(): void { this.provide(T, 'parent-value'); }
       protected override render() { return html`<flint-ctx-unmount-child></flint-ctx-unmount-child>`; }
     }
-    define(Parent);
+    void Parent;
 
     // Stage the parent + child first:
-    const el = new Parent();
+    await flushMicrotasks();
+    const el = document.createElement('flint-ctx-unmount-parent') as Parent;
     document.body.appendChild(el);
     await Promise.resolve();
     const child = el.shadowRoot!.querySelector('flint-ctx-unmount-child') as Child;

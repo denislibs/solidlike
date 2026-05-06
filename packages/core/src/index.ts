@@ -1,8 +1,16 @@
 export { signal, derived, effect, untrack } from './signal.js';
 export { html } from './template.js';
 export { css } from './styles.js';
-export { Component } from './component.js';
-export { define } from './define.js';
+export { Component as FlintElement } from './component.js';
+export type { OnMount, OnUnmount } from './component.js';
+export { Component, getComponentConfig, getComponentSelector } from './decorator.js';
+export type { ComponentConfig } from './decorator.js';
+export { input } from './input.js';
+export type { InputSignal } from './input.js';
+export { output } from './output.js';
+export type { OutputEmitter } from './output.js';
+export { inject, provideRoot, InjectionToken } from './inject.js';
+export type { ServiceToken } from './inject.js';
 export { ref } from './ref.js';
 export { context } from './context.js';
 export type { Signal, SignalOptions, TemplateResult, TypeHint } from './types.js';

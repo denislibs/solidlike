@@ -3,8 +3,8 @@ import { inferType, parseAttr, serializeAttr, discoverReflected } from '../src/r
 import { signal } from '../src/signal.js';
 import { input } from '../src/input.js';
 import { Component } from '../src/component.js';
+import { Component as Decorator } from '../src/decorator.js';
 import { html } from '../src/template.js';
-import { define } from '../src/define.js';
 
 describe('inferType', () => {
   it('infers Number from numeric initial', () => expect(inferType(0)).toBe(Number));
@@ -53,20 +53,18 @@ describe('serializeAttr', () => {
 
 describe('discoverReflected — subclass cache regression', () => {
   it('does not inherit parent cache: subclass with extra input field gets full set', () => {
+    @Decorator({ selector: 'flint-parent-cache' })
     class Parent extends Component {
-      static override tagName = 'flint-parent-cache';
       a = input(0);
       protected override render() { return html``; }
     }
-    define(Parent);
     expect((Parent as unknown as { observedAttributes: string[] }).observedAttributes).toEqual(['a']);
 
+    @Decorator({ selector: 'flint-child-cache' })
     class Child extends Parent {
-      static override tagName = 'flint-child-cache';
       b = input('');
       protected override render() { return html``; }
     }
-    define(Child);
     expect((Child as unknown as { observedAttributes: string[] }).observedAttributes).toEqual(['a', 'b']);
   });
 });
