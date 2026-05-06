@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Component } from '../src/decorator.js';
 import { Component as ComponentBase } from '../src/component.js';
 import { input } from '../src/input.js';
@@ -9,6 +9,12 @@ import { html } from '../src/template.js';
 import { signal } from '../src/signal.js';
 import { css } from '../src/styles.js';
 import type { OnMount, OnUnmount } from '../src/component.js';
+
+beforeEach(() => {
+  (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
+  (getRootInjector() as unknown as { providers: Map<unknown, unknown> }).providers.clear();
+  setCurrentInjector(getRootInjector());
+});
 
 let counter = 0;
 const uniqueSelector = () => `x-comp-${++counter}`;
@@ -137,9 +143,6 @@ describe('Component lifecycle (Stage 4)', () => {
   });
 
   it('inject() returns service instance in field initializer', async () => {
-    (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
-    (getRootInjector() as unknown as { providers: Map<unknown, unknown> }).providers.clear();
-    setCurrentInjector(getRootInjector());
     class Logger { log = vi.fn(); }
     const sel = uniqueSelector();
     @Component({ selector: sel })
@@ -155,6 +158,93 @@ describe('Component lifecycle (Stage 4)', () => {
     document.body.append(el);
     expect(el.logger).toBeInstanceOf(Logger);
     expect(el.logger.log).toHaveBeenCalledWith('hi');
+    el.remove();
+  });
+
+  it('inject() resolves root singleton in subclass field initializer', async () => {
+    class Service { tag = 'svc'; }
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class TestEl extends ComponentBase {
+      svc = inject(Service);
+      render() { return html`<div></div>`; }
+    }
+    void TestEl;
+    await flushMicrotasks();
+    const el = document.createElement(sel) as TestEl;
+    document.body.append(el);
+    expect(el.svc).toBeInstanceOf(Service);
+    el.remove();
+  });
+
+  it('@Component({providers}) overrides root for subtree', async () => {
+    class Service { tag = 'root'; }
+    class ServiceB { tag = 'subtree'; }
+    const childSel = uniqueSelector();
+    const parentSel = uniqueSelector();
+
+    @Component({ selector: childSel })
+    class Child extends ComponentBase {
+      svc = inject(Service);
+      render() { return html`<span>${() => this.svc.tag}</span>`; }
+    }
+    void Child;
+
+    // Build the parent's render() by interpolating the dynamic child selector
+    // through innerHTML on a template element to avoid html-parser ambiguity
+    // with unknown tag names from `<${selector}>` interpolation.
+    @Component({
+      selector: parentSel,
+      providers: [{ provide: Service, useClass: ServiceB }],
+    })
+    class Parent extends ComponentBase {
+      svc = inject(Service);
+      render() {
+        const div = document.createElement('div');
+        div.appendChild(document.createElement(childSel));
+        return html`<div>${div}</div>`;
+      }
+    }
+    void Parent;
+    await flushMicrotasks();
+
+    const el = document.createElement(parentSel) as Parent;
+    document.body.append(el);
+    expect(el.svc.tag).toBe('subtree');
+    const child = el.shadowRoot!.querySelector(childSel) as Child;
+    expect(child).toBeTruthy();
+    expect(child.svc.tag).toBe('subtree'); // child resolves through parent's injector
+    el.remove();
+  });
+
+  it('inject() in nested @Component walks up the tree', async () => {
+    class L { id = 0; }
+    const ASel = uniqueSelector();
+    const BSel = uniqueSelector();
+
+    @Component({ selector: BSel })
+    class B extends ComponentBase {
+      l = inject(L);
+      render() { return html`<i>${() => this.l.id}</i>`; }
+    }
+    void B;
+
+    @Component({ selector: ASel, providers: [{ provide: L, useFactory: () => ({ id: 42 } as L) }] })
+    class A extends ComponentBase {
+      render() {
+        const wrap = document.createElement('div');
+        wrap.appendChild(document.createElement(BSel));
+        return html`<div>${wrap}</div>`;
+      }
+    }
+    void A;
+    await flushMicrotasks();
+
+    const el = document.createElement(ASel) as A;
+    document.body.append(el);
+    const b = el.shadowRoot!.querySelector(BSel) as B;
+    expect(b).toBeTruthy();
+    expect(b.l.id).toBe(42);
     el.remove();
   });
 

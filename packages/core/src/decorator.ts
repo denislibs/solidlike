@@ -1,7 +1,10 @@
+import type { Provider } from './injector.js';
+
 export interface ComponentConfig {
   selector: string;
   styles?: CSSStyleSheet | CSSStyleSheet[];
   shadow?: 'open' | 'closed' | 'none';
+  providers?: Provider[];
 }
 
 const componentConfigs = new WeakMap<Function, ComponentConfig>();

@@ -1,21 +1,12 @@
-import { CTX_SIGNAL, INPUT, OUTPUT, type TemplateResult, type Signal } from './types.js';
+import { INPUT, OUTPUT, type TemplateResult } from './types.js';
 import { mount, type MountedTemplate } from './template.js';
-import { signal, effect } from './signal.js';
+import { effect } from './signal.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
-import {
-  CONTEXT_REQUEST_EVENT,
-  CONTEXT_PROVIDER_ADDED_EVENT,
-  CONTEXT_PROVIDER_REMOVED_EVENT,
-  type ContextToken,
-  type ContextRequestDetail,
-  type ContextProviderAddedDetail,
-  type ContextProviderRemovedDetail,
-} from './context.js';
-import { isSignal, camelToKebab } from './utils.js';
-import { warnOnce } from './dev.js';
+import { camelToKebab } from './utils.js';
 import { getComponentConfig } from './decorator.js';
-import { setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
+import { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
+import type { ProviderEntry } from './injector.js';
 import type { InputSignalImpl } from './input.js';
 import type { OutputEmitterImpl } from './output.js';
 
@@ -27,27 +18,30 @@ export abstract class Component extends HTMLElement {
   protected disposers: Array<() => void> = [];
   private _reflectingAttr = false;
   private _reflectFields: ReflectedField[] = [];
-  private _ctxPendingConsumers?: Array<{ token: ContextToken<unknown>; signal: Signal<unknown>; }>;
-  private _ctxProviders?: Map<ContextToken<unknown>, Signal<unknown>>;
-  private _ctxRequestHandler?: EventListener;
-  private _ctxConsumers?: Array<{ token: ContextToken<unknown>; signal: Signal<unknown>; dispose?: () => void }>;
-  private _ctxConsumerDisposers?: Array<() => void>;
-  private _ctxProviderAddedListener?: EventListener;
+  public readonly _injector!: Injector;
 
   constructor() {
     super();
-    // Set currentInjector so subclass field initializers (inject() calls) see an active context.
-    // Use existing currentInjector if set (e.g. from a parent component's context), otherwise root.
+    // Each component owns an Injector. Parent = whatever currentInjector was at
+    // construction time — that's the parent component's injector when this
+    // element is created from a parent's template, or root for top-level.
     const parent = getCurrentInjector() ?? getRootInjector();
-    setCurrentInjector(parent);
-    // Restore after microtask (field initializers run synchronously during construction).
-    queueMicrotask(() => setCurrentInjector(parent));
+    const cfg = getComponentConfig(this.constructor);
+    const providers: Map<unknown, ProviderEntry> = cfg?.providers ? parseProviders(cfg.providers) : new Map();
+    (this as { _injector: Injector })._injector = new Injector(parent, providers);
 
     try {
       this._reflectFields = discoverReflected(this.constructor as unknown as typeof HTMLElement);
     } catch {
       this._reflectFields = [];
     }
+
+    // Set as current AFTER discoverReflected — its probe-class instantiation may
+    // leave currentInjector pointing at the probe's own injector. Subclass field
+    // initializers run immediately after super() returns, so we must guarantee
+    // currentInjector === this._injector here. Caller (mount/connectedCallback)
+    // is responsible for restoration via try/finally.
+    setCurrentInjector(this._injector);
   }
 
   static get observedAttributes(): string[] {
@@ -122,26 +116,15 @@ export abstract class Component extends HTMLElement {
       }
 
       const root: ShadowRoot | HTMLElement = useShadow ? this.shadowRoot! : this;
-      this.mounted = mount(root, this.render());
-    }
 
-    if (this._ctxPendingConsumers) {
-      this._ctxConsumers = (this._ctxConsumers ?? []).concat(this._ctxPendingConsumers);
-      for (const c of this._ctxPendingConsumers) this._tryResolveContext(c.token, c.signal);
-      delete this._ctxPendingConsumers;
-    }
-
-    if (this._ctxConsumers && this._ctxConsumers.length > 0 && !this._ctxProviderAddedListener) {
-      const reresolveByToken = (e: Event) => {
-        const ev = e as CustomEvent<{ token: ContextToken<unknown> }>;
-        const tok = ev.detail.token;
-        for (const c of this._ctxConsumers!) {
-          if (c.token === tok) this._tryResolveContext(c.token, c.signal);
-        }
-      };
-      this._ctxProviderAddedListener = reresolveByToken;
-      document.addEventListener(CONTEXT_PROVIDER_ADDED_EVENT, reresolveByToken);
-      document.addEventListener(CONTEXT_PROVIDER_REMOVED_EVENT, reresolveByToken);
+      // Mount with this injector active so child elements created during
+      // render() resolve their inject() calls through this component.
+      const prev = setCurrentInjector(this._injector);
+      try {
+        this.mounted = mount(root, this.render());
+      } finally {
+        setCurrentInjector(prev);
+      }
     }
 
     if (typeof (this as unknown as Partial<OnMount>).onMount === 'function') {
@@ -161,19 +144,6 @@ export abstract class Component extends HTMLElement {
   }
 
   disconnectedCallback(): void {
-    if (this._ctxProviders) {
-      for (const token of this._ctxProviders.keys()) {
-        document.dispatchEvent(new CustomEvent<ContextProviderRemovedDetail>(CONTEXT_PROVIDER_REMOVED_EVENT, {
-          detail: { token },
-        }));
-      }
-    }
-    if (this._ctxConsumerDisposers) for (const d of this._ctxConsumerDisposers.splice(0)) d();
-    if (this._ctxProviderAddedListener) {
-      document.removeEventListener(CONTEXT_PROVIDER_ADDED_EVENT, this._ctxProviderAddedListener);
-      document.removeEventListener(CONTEXT_PROVIDER_REMOVED_EVENT, this._ctxProviderAddedListener);
-      delete this._ctxProviderAddedListener;
-    }
     for (const d of this.disposers.splice(0)) d();
     if (this.mounted) {
       for (const p of this.mounted.parts) disposePart(p);
@@ -187,106 +157,16 @@ export abstract class Component extends HTMLElement {
     if (typeof (this as unknown as Partial<OnUnmount>).onUnmount === 'function') {
       (this as unknown as OnUnmount).onUnmount();
     }
+    this._injector.dispose();
   }
 
   abstract render(): TemplateResult;
 
-  /**
-   * Subscribe to a context value provided by an ancestor. Returns a {@link Signal}
-   * initialised to the token's default; reactively updates when a provider
-   * registers, mutates the value, or unmounts.
-   *
-   * Consumer writes to `.value` propagate to the provider's signal — except when
-   * the provider supplied a derived/readonly signal, in which case writes are
-   * silently ignored (with a dev-mode warning).
-   */
-  protected useContext<T>(token: ContextToken<T>): Signal<T> {
-    const initial = (token._hasDefault ? token._default : undefined) as T;
-    const sig = signal<T>(initial);
-    (sig as unknown as Record<symbol, boolean>)[CTX_SIGNAL] = true;
-    (this._ctxPendingConsumers ??= []).push({
-      token: token as ContextToken<unknown>,
-      signal: sig as Signal<unknown>,
-    });
-    return sig;
-  }
-
-  /**
-   * Register a context value for descendants. Can be called from the constructor
-   * or any lifecycle method — consumers receive the value reactively when
-   * `provide` is called, even if they have already mounted.
-   */
-  protected provide<T>(token: ContextToken<T>, value: T | Signal<T>): void {
-    const sig: Signal<T> = isSignal(value) ? (value as Signal<T>) : signal(value as T);
-    if (!this._ctxProviders) {
-      this._ctxProviders = new Map();
-      this._ctxRequestHandler = (e) => this._handleContextRequest(e);
-      this.addEventListener(CONTEXT_REQUEST_EVENT, this._ctxRequestHandler);
-    }
-    this._ctxProviders.set(token as ContextToken<unknown>, sig as Signal<unknown>);
-    document.dispatchEvent(new CustomEvent<ContextProviderAddedDetail>(CONTEXT_PROVIDER_ADDED_EVENT, {
-      detail: { token: token as ContextToken<unknown> },
-    }));
-  }
-
-  private _handleContextRequest(e: Event): void {
-    const ev = e as CustomEvent<ContextRequestDetail<unknown>>;
-    const sig = this._ctxProviders?.get(ev.detail.token);
-    if (sig) {
-      e.stopPropagation();
-      ev.detail.respond(sig as { value: unknown; peek(): unknown; subscribe(cb: (v: unknown) => void): () => void });
-    }
-  }
-
-  // _tryResolveContext sets up bidirectional sync between the consumer's local
-  // signal and the provider's signal. Loop termination relies on Object.is
-  // reference equality:
-  //
-  //   1. Consumer write: sig.value = X → notifies sig.subscribers
-  //      → fromConsumer fires → providerSig.peek() !== X → providerSig.value = X
-  //   2. Provider notify: → fromProvider fires → sig.value = X
-  //      → sig's setter sees Object.is(current, X) === true → no-op
-  //
-  // This converges in one round. Safe under default Object.is equality.
-  private _tryResolveContext(token: ContextToken<unknown>, sig: Signal<unknown>): void {
-    const entry = this._ctxConsumers?.find((c) => c.signal === sig);
-    if (entry?.dispose) {
-      const oldDispose = entry.dispose;
-      entry.dispose();
-      delete entry.dispose;
-      const idx = this._ctxConsumerDisposers?.indexOf(oldDispose);
-      if (idx !== undefined && idx >= 0) this._ctxConsumerDisposers!.splice(idx, 1);
-    }
-    let resolved = false;
-    this.dispatchEvent(new CustomEvent<ContextRequestDetail<unknown>>(CONTEXT_REQUEST_EVENT, {
-      detail: {
-        token,
-        respond: (providerSig) => {
-          resolved = true;
-          sig.value = providerSig.peek();
-          const fromProvider = providerSig.subscribe((v) => { sig.value = v; });
-          const fromConsumer = sig.subscribe((v) => {
-            if (Object.is(providerSig.peek(), v)) return;
-            try { providerSig.value = v; }
-            catch (_e) {
-              warnOnce(
-                `ctx-readonly:${token._name}`,
-                `Flint: cannot write to context "${token._name}" — provider supplied a derived/readonly signal.`,
-              );
-            }
-          });
-          const dispose = () => { fromProvider(); fromConsumer(); };
-          if (entry) entry.dispose = dispose;
-          (this._ctxConsumerDisposers ??= []).push(dispose);
-        },
-      },
-      bubbles: true,
-      composed: true,
-    }));
-    if (!resolved && token._hasDefault) sig.value = token._default;
-  }
-
   protected effect(fn: () => void): void {
-    this.disposers.push(effect(fn));
+    const owner = this._injector;
+    this.disposers.push(effect(() => {
+      const prev = setCurrentInjector(owner);
+      try { fn(); } finally { setCurrentInjector(prev); }
+    }));
   }
 }
