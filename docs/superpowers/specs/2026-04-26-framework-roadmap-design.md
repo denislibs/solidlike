@@ -21,7 +21,7 @@ status: approved (high-level vision); per-stage specs to follow
 **Lit-вдохновлённая архитектура с тремя осознанными отличиями.** Внешне фреймворк выглядит как Lit (класс-компонент над Web Components, Shadow DOM, теговые литералы), что даёт быстрый онбординг для разработчиков из этой экосистемы. Уникальность — в трёх местах:
 
 - **#1. Сигналы как реактивная модель первого класса.** Не отдельный пакет (как `@lit-labs/signals`), а ядро. Шаблоны мелкозернисто реактивны, никаких ручных `requestUpdate()`.
-- **#2. Без декораторов.** Реактивные поля — это обычные свойства класса, инициализированные `signal(...)`. Работает в чистом JS без билда; в TypeScript без `experimentalDecorators` или Stage-3.
+- ~~**#2. Без декораторов.**~~ **Stage-3 decorators для component shell, без декораторов на поля.** `@Component({selector, ...})` декорирует класс, регистрируя Custom Element. Поля при этом — обычные свойства, инициализированные `signal()`/`input()`/`output()`/`inject()`. Этот differentiator переопределён в Stage 4 (2026-05-05) в пользу Angular-style DX. См. `docs/superpowers/specs/2026-05-05-stage-4-angular-syntax-design.md`. Без `experimentalDecorators` — используем нативные Stage-3 decorators (TypeScript ≥ 5.0).
 - **#4. Автоматический reflection без ручной конфигурации.** Public-поле = атрибут, private (`#`) = внутренний стейт. Имя property ↔ имя атрибута выводится по конвенции (camelCase ↔ kebab-case). Тип — из начального значения сигнала.
 
 Дополнительно (в более поздних этапах): встроенный `resource()` (Этап 5) и store-pattern (Этап 2) — без внешних пакетов.
@@ -99,7 +99,30 @@ status: approved (high-level vision); per-stage specs to follow
 
 **Статус:** ✅ Завершён 2026-04-27. См. `docs/superpowers/specs/2026-04-27-stage-3-router-design.md`. Бюджет обновлён с +3 КБ на ≤ 4 КБ для покрытия полного набора (view transitions, scroll restoration, guards, `<router-link>`, 404). Фактический размер: **2.71 КБ**.
 
-## Этап 4: SSR + гидрация
+## Этап 4: Angular-style component syntax
+
+**Цель:** привести внешний API компонента к Angular-19 по ощущению, сохранив реактивный движок Stage 1+2.
+
+**В составе:**
+- `@Component({ selector, styles, shadow })` — class decorator (Stage-3 native).
+- `input<T>()` / `input.required<T>()` — read-only сигналы для входящих props.
+- `output<T>()` — типизированные эмиттеры событий.
+- `inject<T>(token)` + `provideRoot()` — root-level DI.
+- `OnMount` / `OnUnmount` — interface-driven lifecycle.
+- Базовый класс `FlintElement` (был `Component` — переименован, чтобы `Component` стал именем декоратора).
+- `RouterService` через `inject()` вместо контекстных токенов.
+
+**Бюджет:** `@flint/core` ≤ 6.5 КБ (был 5.5 КБ из Stage 2); `@flint/router` ≤ 4 КБ (без изменений).
+**Фактически:** `@flint/core` 5.82 КБ, `@flint/router` 3.80 КБ.
+
+**Архитектурное замечание.** Этап **отменяет differentiator «без декораторов»** (см. выше). Сознательный компромисс в пользу Angular-style DX. Оставшиеся differentiator-ы:
+- Сигналы как реактивная модель первого класса (без отдельного пакета).
+- Автоматический reflection без ручной конфигурации (на основе `input()` декларации).
+
+**Пример приложения:** TodoMVC и Blog мигрированы на новый синтаксис.
+**Статус:** ✅ Завершён 2026-05-06. См. `docs/superpowers/specs/2026-05-05-stage-4-angular-syntax-design.md`.
+
+## Этап 5: SSR + гидрация
 
 **Цель:** серверный рендеринг и mount на готовый HTML.
 
@@ -118,7 +141,7 @@ status: approved (high-level vision); per-stage specs to follow
 **Пример приложения:** SSR-блог с гидрацией интерактивных элементов (поиск, лайки).
 **Критерий готовности:** SSR-страница становится интерактивной без визуального flicker и без двойного рендера.
 
-## Этап 5: Streaming + async data layer
+## Этап 6: Streaming + async data layer
 
 **Цель:** прогрессивный рендеринг и работа с асинхронными данными как с реактивными значениями.
 
@@ -127,17 +150,17 @@ status: approved (high-level vision); per-stage specs to follow
 - `renderToStream(component)` — потоковый SSR с поддержкой Suspense-границ.
 - Suspense-аналог — точка остановки, ниже которой стримится плейсхолдер.
 
-**Зависит от:** Этапа 4.
+**Зависит от:** Этапа 5 (SSR).
 **Пример приложения:** товарная страница с медленным API: шапка моментально, список рекомендаций по мере готовности.
 **Критерий готовности:** пример отдаётся пользователю как корректный HTTP-стрим, без race-conditions при гидрации поздних чанков.
 
-## Этап 6: Dev tooling
+## Этап 7: Dev tooling
 
 **Цель:** отладка не должна быть болезненнее, чем в зрелых фреймворках.
 
 **В составе:**
 - DevTools-расширение для браузера: дерево компонентов, граф сигналов, time-travel изменений.
-- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 4).
+- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 5).
 - Расширенные dev-only варнинги и трассировки.
 
 **Пример приложения:** показательное приложение с намеренно нетривиальным реактивным графом, на котором демонстрируется работа devtools.
@@ -146,14 +169,14 @@ status: approved (high-level vision); per-stage specs to follow
 ## Зависимости между этапами
 
 ```
-1 (Core) ──► 2 (stdlib) ──► 3 (Router)
+1 (Core) ──► 2 (stdlib) ──► 3 (Router) ──► 4 (Angular-style syntax)
               │
-              └──► 4 (SSR) ──► 5 (Streaming)
+              └──► 5 (SSR) ──► 6 (Streaming)
                        │
-                       └──► 6 (DevTools)
+                       └──► 7 (DevTools)
 ```
 
-Этапы 3 и 4 параллелизуемы после 2.
+Этапы 3 и 5 параллелизуемы после 2. Этап 4 переписывает component-facing API из 1+2+3.
 
 ## Открытые вопросы на уровне всего проекта
 
