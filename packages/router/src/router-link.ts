@@ -1,53 +1,38 @@
-import { Component, html, signal } from '@flint/core';
-import { RouterContext, RouteContext } from './contexts.js';
+import { Component, FlintElement, html, input, inject } from '@flint/core';
+import { RouterService } from './router-service.js';
 import type { RouteLocation } from './types.js';
 
-export class RouterLink extends Component {
-  static override tagName = 'router-link';
+@Component({ selector: 'router-link', shadow: 'none' })
+export class RouterLink extends FlintElement {
+  to          = input<string | RouteLocation>('');
+  replace     = input(false);
+  exact       = input(false);
+  activeClass = input('');
 
-  to = signal<string | RouteLocation>('');
-  replace = signal(false);
-  exact = signal(false);
-  activeClass = signal('');
+  #router = inject(RouterService);
 
-  router = this.useContext(RouterContext);
-  route = this.useContext(RouteContext);
-
-  protected override render() {
+  render() {
     const computeHref = () => {
-      const r = this.router.value;
-      if (!r) return '#';
-      const resolved = r.resolve(this.to.value);
+      const resolved = this.#router.resolve(this.to.value);
       return resolved?.fullPath ?? '#';
     };
-
     const computeClass = () => {
-      const r = this.router.value;
-      if (!r || !this.activeClass.value) return '';
-      const target = r.resolve(this.to.value);
+      const ac = this.activeClass.value;
+      if (!ac) return '';
+      const target = this.#router.resolve(this.to.value);
       if (!target) return '';
-      const current = this.route.value?.path ?? '';
-      const matches = this.exact.value
-        ? current === target.path
-        : current.startsWith(target.path);
-      return matches ? this.activeClass.value : '';
+      const current = this.#router.route.value?.path ?? '';
+      const matches = this.exact.value ? current === target.path : current.startsWith(target.path);
+      return matches ? ac : '';
     };
-
     const onClick = (e: MouseEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
-      const r = this.router.value;
-      if (!r) return;
-      if (this.replace.value) void r.replace(this.to.value);
-      else void r.push(this.to.value);
+      if (this.replace.value) void this.#router.replace(this.to.value);
+      else void this.#router.push(this.to.value);
     };
-
     return html`
-      <a
-        href=${computeHref}
-        class=${computeClass}
-        @click=${onClick}
-      ><slot></slot></a>
+      <a href=${computeHref} class=${computeClass} @click=${onClick}><slot></slot></a>
     `;
   }
 }

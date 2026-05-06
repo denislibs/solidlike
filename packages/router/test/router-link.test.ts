@@ -1,67 +1,121 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, html, define } from '@flint/core';
+import { Component, FlintElement, html, __resetInjectionRegistry } from '@flint/core';
 import { createRouter } from '../src/create-router.js';
-import { RouterContext, RouteContext } from '../src/contexts.js';
 import { RouterLink } from '../src/router-link.js';
 import type { RouteRecord } from '../src/types.js';
 
-const Stub = class extends Component {
-  static override tagName = 'stub-page';
-  protected override render() { return html`<span></span>`; }
-};
-define(Stub);
-define(RouterLink);
+// Wait for @Component queueMicrotask registrations to complete
+function flushMicrotasks(): Promise<void> {
+  return new Promise(r => queueMicrotask(() => r(undefined)));
+}
+
+@Component({ selector: 'stub-page-link', shadow: 'none' })
+class StubPage extends FlintElement {
+  render() { return html`<span></span>`; }
+}
+
+// Ensure router-link custom element is registered via its decorator
+void RouterLink;
 
 const routes: RouteRecord[] = [
-  { path: '/', name: 'home', component: Stub },
-  { path: '/about', name: 'about', component: Stub }
+  { path: '/', name: 'home', component: StubPage },
+  { path: '/about', name: 'about', component: StubPage },
 ];
 
-beforeEach(() => { history.replaceState({}, '', '/'); });
+beforeEach(() => {
+  __resetInjectionRegistry();
+  history.replaceState({}, '', '/');
+});
 
 describe('<router-link>', () => {
   it('renders <a> with proper href', async () => {
     const router = createRouter(routes);
-    class App extends Component {
-      static override tagName = 'app-root-link-1';
-      protected override onMount() {
-        this.provide(RouterContext, router);
-        this.provide(RouteContext, router.route);
-      }
-      protected override render() {
-        return html`<router-link to="/about">About</router-link>`;
-      }
+    await router.push('/');
+
+    await flushMicrotasks();
+
+    @Component({ selector: 'app-root-link-1', shadow: 'open' })
+    class App extends FlintElement {
+      render() { return html`<router-link to="/about">About</router-link>`; }
     }
-    define(App);
+
+    await flushMicrotasks();
+
     const el = new App();
     document.body.appendChild(el);
     await Promise.resolve();
+
     const link = el.shadowRoot!.querySelector('router-link');
-    const a = link!.shadowRoot!.querySelector('a');
+    const a = link!.querySelector('a');
     expect(a!.getAttribute('href')).toBe('/about');
     el.remove();
   });
 
   it('click triggers router.push', async () => {
     const router = createRouter(routes);
-    class App extends Component {
-      static override tagName = 'app-root-link-2';
-      protected override onMount() {
-        this.provide(RouterContext, router);
-        this.provide(RouteContext, router.route);
-      }
-      protected override render() {
-        return html`<router-link to="/about">About</router-link>`;
-      }
+    await router.push('/');
+
+    await flushMicrotasks();
+
+    @Component({ selector: 'app-root-link-2', shadow: 'open' })
+    class App extends FlintElement {
+      render() { return html`<router-link to="/about">About</router-link>`; }
     }
-    define(App);
+
+    await flushMicrotasks();
+
     const el = new App();
     document.body.appendChild(el);
     await Promise.resolve();
-    const a = el.shadowRoot!.querySelector('router-link')!.shadowRoot!.querySelector('a')!;
+
+    const a = el.shadowRoot!.querySelector('router-link')!.querySelector('a')!;
     a.click();
     await Promise.resolve();
     expect(router.route.peek().path).toBe('/about');
+    el.remove();
+  });
+
+  it('applies active-class when route matches', async () => {
+    const router = createRouter(routes);
+    await router.push('/about');
+
+    await flushMicrotasks();
+
+    @Component({ selector: 'app-root-link-3', shadow: 'open' })
+    class App extends FlintElement {
+      render() { return html`<router-link to="/about" active-class="active">About</router-link>`; }
+    }
+
+    await flushMicrotasks();
+
+    const el = new App();
+    document.body.appendChild(el);
+    await Promise.resolve();
+
+    const a = el.shadowRoot!.querySelector('router-link')!.querySelector('a')!;
+    expect(a.getAttribute('class')).toBe('active');
+    el.remove();
+  });
+
+  it('does not apply active-class when route does not match', async () => {
+    const router = createRouter(routes);
+    await router.push('/');
+
+    await flushMicrotasks();
+
+    @Component({ selector: 'app-root-link-4', shadow: 'open' })
+    class App extends FlintElement {
+      render() { return html`<router-link to="/about" active-class="active">About</router-link>`; }
+    }
+
+    await flushMicrotasks();
+
+    const el = new App();
+    document.body.appendChild(el);
+    await Promise.resolve();
+
+    const a = el.shadowRoot!.querySelector('router-link')!.querySelector('a')!;
+    expect(a.getAttribute('class') ?? '').toBe('');
     el.remove();
   });
 });
