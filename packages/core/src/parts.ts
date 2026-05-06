@@ -4,6 +4,7 @@ import { isTemplateResult, parseTemplate, createPartFromMeta } from './template.
 import type { TemplateResult } from './types.js';
 import { reconcile } from './reconciler.js';
 import type { MountedItem } from './reconciler.js';
+import { getCurrentInjector, setCurrentInjector } from './injector.js';
 
 export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
 
@@ -150,12 +151,19 @@ export function disposePart(part: Part): void {
 
 function reactive(part: { current: unknown; cleanup?: () => void }, value: unknown, write: (raw: unknown) => void): void {
   if (part.cleanup) { part.cleanup(); delete part.cleanup; }
+  const owner = getCurrentInjector(); // captured once at part-commit time
   if (isSignal(value)) {
-    part.cleanup = effect(() => write((value as { value: unknown }).value));
+    part.cleanup = effect(() => {
+      const prev = setCurrentInjector(owner);
+      try { write((value as { value: unknown }).value); } finally { setCurrentInjector(prev); }
+    });
     return;
   }
   if (typeof value === 'function') {
-    part.cleanup = effect(() => write((value as () => unknown)()));
+    part.cleanup = effect(() => {
+      const prev = setCurrentInjector(owner);
+      try { write((value as () => unknown)()); } finally { setCurrentInjector(prev); }
+    });
     return;
   }
   write(value);

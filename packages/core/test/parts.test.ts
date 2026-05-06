@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { signal } from '../src/signal.js';
 import { html, mount } from '../src/template.js';
 import { commitPart } from '../src/parts.js';
+import { Injector, parseProviders, setCurrentInjector, getRootInjector, getCurrentInjector } from '../src/injector.js';
 
 describe('child binding — reactive', () => {
   it('updates DOM when signal changes', async () => {
@@ -303,5 +304,40 @@ describe('reactive attribute bindings — rebinding', () => {
     btn.click();
     expect(aCount).toBe(1); // unchanged
     expect(bCount).toBe(1);
+  });
+});
+
+describe('parts: currentInjector capture in reactive()', () => {
+  it('function-thunk part runs in owner injector even after re-run', async () => {
+    const ownerInjector = new Injector(getRootInjector(), parseProviders([]));
+    const triggerSig = signal(0);
+
+    const seen: (Injector | null)[] = [];
+
+    // Set owner as current, then commit a property part with a function-thunk value.
+    // The thunk reads triggerSig (so re-runs on change) and records currentInjector.
+    const prev = setCurrentInjector(ownerInjector);
+    try {
+      const childEl = document.createElement('div') as HTMLDivElement & { value: unknown };
+      const part = { kind: 'property' as const, node: childEl, name: 'value', current: undefined };
+      // The thunk reads triggerSig.value to subscribe
+      commitPart(part, () => {
+        seen.push(getCurrentInjector());
+        return triggerSig.value;
+      });
+    } finally { setCurrentInjector(prev); }
+
+    // First commit should have run synchronously, capturing owner.
+    expect(seen.length).toBe(1);
+    expect(seen[0]).toBe(ownerInjector);
+
+    // Now switch currentInjector to root, then mutate the signal — re-run should still see owner.
+    setCurrentInjector(getRootInjector());
+    triggerSig.value = 1;
+    await Promise.resolve();
+    await Promise.resolve(); // microtask drain for batched effect
+
+    expect(seen.length).toBe(2);
+    expect(seen[1]).toBe(ownerInjector);
   });
 });
