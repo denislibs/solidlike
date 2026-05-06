@@ -9,7 +9,7 @@ export { input } from './input.js';
 export type { InputSignal } from './input.js';
 export { output } from './output.js';
 export type { OutputEmitter } from './output.js';
-export { inject, provideRoot, InjectionToken } from './inject.js';
+export { inject, provideRoot, InjectionToken, __resetInjectionRegistry, __pushInjectionFrame, __popInjectionFrame } from './inject.js';
 export type { ServiceToken } from './inject.js';
 export { ref } from './ref.js';
 export { context } from './context.js';

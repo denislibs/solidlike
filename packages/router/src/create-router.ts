@@ -1,4 +1,5 @@
-import { signal, type Signal } from '@flint/core';
+import { signal, provideRoot, type Signal } from '@flint/core';
+import { RouterService } from './router-service.js';
 import { matchRoute } from './match.js';
 import { getCurrentLocation } from './history.js';
 import { navigate, resolveLocation } from './navigation.js';
@@ -100,6 +101,9 @@ export class Router {
   go(delta: number): void { history.go(delta); }
 }
 
-export function createRouter(routes: RouteRecord[], options?: RouterOptions): Router {
-  return new Router(routes, options);
+export function createRouter(routes: RouteRecord[], options?: RouterOptions): RouterService {
+  const router = new Router(routes, options);
+  const service = new RouterService(router);
+  provideRoot(RouterService, service);
+  return service;
 }
