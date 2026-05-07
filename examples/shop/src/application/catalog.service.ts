@@ -15,9 +15,12 @@ export class CatalogService {
   sortBy = signal<SortBy>('popularity');
   inStockOnly = signal<boolean>(false);
 
-  all: Product[] = this.#repo.list();
+  isLoading = this.#repo.isLoading;
+  error = this.#repo.error;
 
   filtered: Signal<Product[]> = derived(() => {
+    if (!this.#repo.isReady.value) return [];
+
     const q = this.search.value.trim().toLowerCase();
     const cat = this.category.value;
     const min = this.minPrice.value;
@@ -25,7 +28,7 @@ export class CatalogService {
     const inStock = this.inStockOnly.value;
     const sort = this.sortBy.value;
 
-    let list = this.all.filter(p => {
+    let list = this.#repo.list().filter(p => {
       if (cat !== 'all' && p.category !== cat) return false;
       if (p.price < min || p.price > max) return false;
       if (inStock && !p.inStock) return false;

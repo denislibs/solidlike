@@ -1,5 +1,6 @@
 import { Component, FlintElement, html } from '@flint/core';
 import { Storage } from './infrastructure/storage.js';
+import { HttpService } from './infrastructure/http.service.js';
 import { ProductRepository } from './infrastructure/product-repository.js';
 import { CatalogService } from './application/catalog.service.js';
 import { CartService } from './application/cart.service.js';
@@ -16,6 +17,7 @@ import './ui/layout/footer.js';
   // resolves through this injector.
   providers: [
     Storage,
+    HttpService,
     ProductRepository,
     CatalogService,
     CartService,
