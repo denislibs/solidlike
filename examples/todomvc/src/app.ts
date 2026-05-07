@@ -1,10 +1,10 @@
-import { Component, FlintElement, signal, html, css } from '@flint/core';
+import { Component, FlintElement, signal, html, css, inject } from '@flint/core';
 import type { Todo, Filter } from './types.js';
 import './todo-input.js';
 import './todo-list.js';
 import './todo-filter.js';
 import './theme-toggle.js';
-import { ThemeContext, type Theme } from './contexts.js';
+import { ThemeService } from './services/theme.service.js';
 
 @Component({
   selector: 'todo-app',
@@ -16,16 +16,13 @@ import { ThemeContext, type Theme } from './contexts.js';
     h1 { font-size: 64px; color: #c00; opacity: 0.2; margin: 0 0 16px; }
     footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; gap: 8px; }
   `,
+  providers: [ThemeService],
 })
 export class TodoApp extends FlintElement {
   todos  = signal<Todo[]>([]);
   filter = signal<Filter>('all');
-  themeCtx = signal<Theme>({ theme: 'light' });
+  #theme = inject(ThemeService);
   #nextId = 1;
-
-  onMount(): void {
-    this.provide(ThemeContext, this.themeCtx);
-  }
 
   private add(text: string): void {
     this.todos.value = [...this.todos.peek(), { id: this.#nextId++, text, done: false }];
@@ -43,9 +40,9 @@ export class TodoApp extends FlintElement {
     return this.todos.value.filter(t => !t.done).length;
   }
 
-  protected override render() {
+  render() {
     return html`
-      <div data-theme=${() => this.themeCtx.value.theme}>
+      <div data-theme=${() => this.#theme.theme.value}>
         <h1>todos ${() => this.todos.value.length} items</h1>
 
         <todo-input

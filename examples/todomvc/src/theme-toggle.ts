@@ -1,5 +1,5 @@
-import { Component, FlintElement, html, css } from '@flint/core';
-import { ThemeContext } from './contexts.js';
+import { Component, FlintElement, html, css, inject } from '@flint/core';
+import { ThemeService } from './services/theme.service.js';
 
 @Component({
   selector: 'theme-toggle',
@@ -9,14 +9,9 @@ import { ThemeContext } from './contexts.js';
   `,
 })
 export class ThemeToggle extends FlintElement {
-  theme = this.useContext(ThemeContext);
-
-  private toggle(): void {
-    const next = this.theme.value.theme === 'light' ? 'dark' : 'light';
-    this.theme.value = { theme: next };
-  }
+  #theme = inject(ThemeService);
 
   protected override render() {
-    return html`<button @click=${() => this.toggle()}>${() => `theme: ${this.theme.value.theme}`}</button>`;
+    return html`<button @click=${() => this.#theme.toggle()}>${() => `theme: ${this.#theme.theme.value}`}</button>`;
   }
 }
