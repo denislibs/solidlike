@@ -147,7 +147,14 @@ export function mount(host: Node, result: TemplateResult): MountedTemplate {
   // to call constructors for each cloned custom element, leaving currentInjector
   // pointing at the clone's injector instead of the rendering component's injector.
   const prevInjectorMount = getCurrentInjector();
-  const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
+  // Use importNode (not cloneNode) to copy the parsed fragment into the main
+  // document. cloneNode keeps the clone in the <template>'s separate inert
+  // document where custom elements are NOT upgraded; importNode crosses the
+  // document boundary and upgrades any registered custom elements as a side
+  // effect. Without this, .prop=${...} bindings would write into pre-upgrade
+  // plain properties that get clobbered when fields initialise on first
+  // connection.
+  const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
   setCurrentInjector(prevInjectorMount);
   const parts: Part[] = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   host.appendChild(fragment);

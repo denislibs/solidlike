@@ -110,7 +110,10 @@ function insertBefore(part: ChildPart, what: Node): void {
 
 function renderToFragment(result: TemplateResult): { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } {
   const parsed = parseTemplate(result);
-  const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
+  // importNode (instead of cloneNode) crosses from the <template>'s inert
+  // document into the main one and upgrades registered custom elements as a
+  // side effect — see template.ts mount() for the full reasoning.
+  const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
   const nodes = [...fragment.childNodes];
   const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);

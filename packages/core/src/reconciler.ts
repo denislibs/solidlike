@@ -43,7 +43,10 @@ export function reconcileIndexed(
 
 export function createItem(result: TemplateResult): MountedItem {
   const parsed = parseTemplate(result);
-  const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
+  // importNode (not cloneNode) crosses from <template>'s inert document into
+  // the main document, upgrading any registered custom elements as a side
+  // effect. See template.ts mount() for the full reasoning.
+  const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
   const nodes = [...fragment.childNodes];
   const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
