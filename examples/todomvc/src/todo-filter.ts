@@ -17,7 +17,7 @@ export class TodoFilter extends FlintElement {
     this.change.emit(f);
   }
 
-  protected override render() {
+  render() {
     return html`
       <button
         aria-pressed=${() => String(this.current.value === 'all')}
