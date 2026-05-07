@@ -144,7 +144,28 @@ status: approved (high-level vision); per-stage specs to follow
 **Пример приложения:** TodoMVC (`ThemeContext` → `ThemeService` через `providers: [ThemeService]`); Blog (router `OutletDepthContext` → `OutletDepth` класс через `useFactory` + `skipSelf`).
 **Статус:** ✅ Завершён 2026-05-07. См. `docs/superpowers/specs/2026-05-06-stage-5-hierarchical-di-design.md`.
 
-## Этап 6: SSR + гидрация
+## Этап 6: Forms (`@flint/forms`)
+
+**Цель:** библиотека для форм уровня сложности `<checkout>` приложения — Angular-style FormControl/FormGroup/FormArray поверх Flint-сигналов с Valibot для валидации.
+
+**В составе:**
+- `FormControl<T>`, `FormGroup<T>`, `FormArray<T>` — иерархия классов с реактивным состоянием (value/error/touched/dirty/valid/pending).
+- Factories `createForm`, `control`, `group`, `array` — TS-friendly декларация.
+- Cross-field валидаторы на уровне группы (распределяют ошибки по child-контролам).
+- Async-валидаторы с debounce + token-cancellation для stale results.
+- `form.handleSubmit(handler)` — markAllTouched + await pending + run handler. `submitting` signal.
+- Опциональный `<form-field>` хелпер компонент: автоматический binding slotted `<input>` к `FormControl` через MutationObserver.
+- Valibot integration через `valibotToValidator(schema)` (Valibot — peer dep, не bundled).
+
+**Бюджет:** `@flint/forms` ≤ 6 КБ gzip. Фактически: **3.57 КБ**.
+
+**Не входит в v1:** `updateOn: 'blur'/'submit'` (только `'change'`), file-upload helpers, server-side ARIA wiring, async cross-field validators между FormGroup'ами.
+
+**Пример приложения:** `examples/shop/checkout-page.ts` мигрирован — 9 ручных signals + ручной `#validate` regex-метод стали одной декларацией `createForm({ customer: group({...}), delivery: group({...}) })` с per-field Valibot pipes. Pickup vs courier flow реализован через conditional `disable()`/`enable()` адресных контролов.
+
+**Статус:** ✅ Завершён 2026-05-07. См. `docs/superpowers/specs/2026-05-07-stage-6-forms-design.md`.
+
+## Этап 7: SSR + гидрация
 
 **Цель:** серверный рендеринг и mount на готовый HTML.
 
@@ -163,7 +184,7 @@ status: approved (high-level vision); per-stage specs to follow
 **Пример приложения:** SSR-блог с гидрацией интерактивных элементов (поиск, лайки).
 **Критерий готовности:** SSR-страница становится интерактивной без визуального flicker и без двойного рендера.
 
-## Этап 7: Streaming + async data layer
+## Этап 8: Streaming + async data layer
 
 **Цель:** прогрессивный рендеринг и работа с асинхронными данными как с реактивными значениями.
 
@@ -172,17 +193,17 @@ status: approved (high-level vision); per-stage specs to follow
 - `renderToStream(component)` — потоковый SSR с поддержкой Suspense-границ.
 - Suspense-аналог — точка остановки, ниже которой стримится плейсхолдер.
 
-**Зависит от:** Этапа 6 (SSR).
+**Зависит от:** Этапа 7 (SSR).
 **Пример приложения:** товарная страница с медленным API: шапка моментально, список рекомендаций по мере готовности.
 **Критерий готовности:** пример отдаётся пользователю как корректный HTTP-стрим, без race-conditions при гидрации поздних чанков.
 
-## Этап 8: Dev tooling
+## Этап 9: Dev tooling
 
 **Цель:** отладка не должна быть болезненнее, чем в зрелых фреймворках.
 
 **В составе:**
 - DevTools-расширение для браузера: дерево компонентов, граф сигналов, time-travel изменений.
-- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 6).
+- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 7).
 - Расширенные dev-only варнинги и трассировки.
 
 **Пример приложения:** показательное приложение с намеренно нетривиальным реактивным графом, на котором демонстрируется работа devtools.
@@ -191,14 +212,14 @@ status: approved (high-level vision); per-stage specs to follow
 ## Зависимости между этапами
 
 ```
-1 (Core) ──► 2 (stdlib) ──► 3 (Router) ──► 4 (Angular-syntax) ──► 5 (Hierarchical DI)
+1 (Core) ──► 2 (stdlib) ──► 3 (Router) ──► 4 (Angular-syntax) ──► 5 (Hierarchical DI) ──► 6 (Forms)
               │
-              └──► 6 (SSR) ──► 7 (Streaming)
+              └──► 7 (SSR) ──► 8 (Streaming)
                        │
-                       └──► 8 (DevTools)
+                       └──► 9 (DevTools)
 ```
 
-Этапы 3 и 6 параллелизуемы после 2. Этап 4 переписывает component-facing API из 1+2+3. Этап 5 заменяет context-механизм из этапа 2 на hierarchical DI.
+Этапы 3 и 7 параллелизуемы после 2. Этап 4 переписывает component-facing API из 1+2+3. Этап 5 заменяет context-механизм из этапа 2 на hierarchical DI. Этап 6 — отдельный stdlib-style пакет `@flint/forms`, не блокирует SSR.
 
 ## Открытые вопросы на уровне всего проекта
 
