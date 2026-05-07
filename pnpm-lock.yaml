@@ -53,9 +53,15 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/forms':
+        specifier: workspace:*
+        version: link:../../packages/forms
       '@flint/router':
         specifier: workspace:*
         version: link:../../packages/router
+      valibot:
+        specifier: ^1.0.0
+        version: 1.4.0(typescript@5.9.3)
 
   examples/todomvc:
     dependencies:
