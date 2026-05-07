@@ -1,18 +1,28 @@
 import { Component, FlintElement, html, untrack, inject, getComponentSelector } from '@flint/core';
 import type { OnMount } from '@flint/core';
-import { OutletDepthContext } from './contexts.js';
+import { OutletDepth } from './outlet-depth.js';
 import { RouterService } from './router-service.js';
 
-@Component({ selector: 'router-outlet', shadow: 'none' })
+@Component({
+  selector: 'router-outlet',
+  shadow: 'none',
+  providers: [
+    {
+      provide: OutletDepth,
+      useFactory: () => {
+        const parent = inject(OutletDepth, { optional: true, skipSelf: true });
+        return new OutletDepth((parent?.value ?? -1) + 1);
+      },
+    },
+  ],
+})
 export class RouterOutlet extends FlintElement implements OnMount {
   #router = inject(RouterService);
-  #parentDepth = this.useContext(OutletDepthContext);
+  #depth = inject(OutletDepth);
   #currentChild: Element | null = null;
 
   onMount(): void {
-    const d = this.#parentDepth.value;
-    this.provide(OutletDepthContext, d + 1);
-
+    const d = this.#depth.value;
     this.effect(() => {
       const route = this.#router.route.value;
       const record = route?.matched[d];
@@ -34,7 +44,5 @@ export class RouterOutlet extends FlintElement implements OnMount {
     });
   }
 
-  render() {
-    return html`<slot></slot>`;
-  }
+  render() { return html`<slot></slot>`; }
 }

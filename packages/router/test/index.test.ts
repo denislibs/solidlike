@@ -7,7 +7,7 @@ describe('public API', () => {
     expect(typeof Router.RouterService).toBe('function');
     expect(typeof Router.RouterOutlet).toBe('function');
     expect(typeof Router.RouterLink).toBe('function');
-    expect(typeof Router.OutletDepthContext).toBe('object'); // context tokens are objects
+    expect(typeof Router.OutletDepth).toBe('function'); // OutletDepth is a class
   });
 
   it('does not export removed contexts', () => {

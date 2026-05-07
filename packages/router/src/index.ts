@@ -1,5 +1,5 @@
 export { createRouter, Router, type RouterOptions } from './create-router.js';
-export { OutletDepthContext } from './contexts.js';
+export { OutletDepth } from './outlet-depth.js';
 export { RouterOutlet } from './router-outlet.js';
 export { RouterLink } from './router-link.js';
 export { RouterService } from './router-service.js';

@@ -45,11 +45,19 @@ export abstract class Component extends HTMLElement {
   }
 
   static get observedAttributes(): string[] {
+    // Save and restore currentInjector: discoverReflected creates a probe element
+    // whose constructor calls setCurrentInjector(probe._injector). Without this
+    // save/restore, happy-dom accessing observedAttributes during
+    // customElements.define() would leave currentInjector pointing at the probe's
+    // injector, corrupting the parent-injector chain for subsequently created elements.
+    const prevInjector = getCurrentInjector();
     try {
       const fields = discoverReflected(this as unknown as typeof HTMLElement);
       return fields.map(f => f.attr);
     } catch {
       return [];
+    } finally {
+      setCurrentInjector(prevInjector);
     }
   }
 

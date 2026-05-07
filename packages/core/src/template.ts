@@ -1,5 +1,6 @@
 import { TEMPLATE, type TemplateResult } from './types.js';
 import { commitPart, type Part } from './parts.js';
+import { getCurrentInjector, setCurrentInjector } from './injector.js';
 
 /**
  * Tagged template literal that returns a {@link TemplateResult}. Auto-detects
@@ -63,7 +64,12 @@ function compile(strings: TemplateStringsArray): ParsedTemplate {
     }
   }
   const tpl = document.createElement('template');
+  // Save/restore currentInjector: setting innerHTML causes happy-dom's XMLParser
+  // to call document.createElementNS for each custom element, running their
+  // constructors and leaving currentInjector pointing at the probe's injector.
+  const prevInjector = getCurrentInjector();
   tpl.innerHTML = raw;
+  setCurrentInjector(prevInjector);
   const fragment = tpl.content;
   const parts: PartMeta[] = [];
   walk(fragment, [], parts, strings);
@@ -137,7 +143,12 @@ export interface MountedTemplate {
 
 export function mount(host: Node, result: TemplateResult): MountedTemplate {
   const parsed = parseTemplate(result);
+  // Save/restore currentInjector: cloneNode(true) causes happy-dom's NodeFactory
+  // to call constructors for each cloned custom element, leaving currentInjector
+  // pointing at the clone's injector instead of the rendering component's injector.
+  const prevInjectorMount = getCurrentInjector();
   const fragment = parsed.fragment.cloneNode(true) as DocumentFragment;
+  setCurrentInjector(prevInjectorMount);
   const parts: Part[] = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   host.appendChild(fragment);
   for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
