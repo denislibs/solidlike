@@ -6,7 +6,7 @@ export class PriceTag extends FlintElement {
   amount = input<number>(0);
   size = input<'sm' | 'md' | 'lg'>('md');
 
-  protected render() {
+  render() {
     const klass = () => {
       const base = 'font-semibold text-slate-900';
       if (this.size.value === 'sm') return `${base} text-sm`;

@@ -74,7 +74,7 @@ export class CheckoutPage extends FlintElement {
     void this.#router.push(`/order/${order.id}`);
   };
 
-  protected render() {
+  render() {
     const inputCls = (errKey: string) => () => {
       const base = 'w-full px-3 py-2 border rounded-lg text-sm bg-white focus:outline-none focus:ring-2';
       const err = this.errors.value[errKey];

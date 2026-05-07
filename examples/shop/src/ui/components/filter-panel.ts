@@ -28,7 +28,7 @@ export class FilterPanel extends FlintElement {
   };
   #onReset = () => this.#catalog.resetFilters();
 
-  protected render() {
+  render() {
     const inputCls = 'w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20';
     const labelCls = 'block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2';
 

@@ -13,7 +13,7 @@ export class FavoriteButton extends FlintElement {
     this.#favorites.toggle(this.productId.value);
   };
 
-  protected render() {
+  render() {
     const isFav = () => this.#favorites.has(this.productId.value);
     const klass = () => {
       const base = 'w-9 h-9 flex items-center justify-center rounded-full bg-white/90 hover:bg-white shadow transition';

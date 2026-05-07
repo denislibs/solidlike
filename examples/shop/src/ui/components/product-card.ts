@@ -8,7 +8,7 @@ import './add-to-cart-button.js';
 export class ProductCard extends FlintElement {
   product = input<Product | null>(null);
 
-  protected render() {
+  render() {
     return html`${() => {
       const p = this.product.value;
       if (!p) return null;

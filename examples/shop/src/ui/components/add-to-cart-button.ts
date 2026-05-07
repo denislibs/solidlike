@@ -15,7 +15,7 @@ export class AddToCartButton extends FlintElement {
     this.#cart.add(this.productId.value);
   };
 
-  protected render() {
+  render() {
     const inCart = () => this.#cart.has(this.productId.value);
     const klass = () => {
       const sm = this.size.value === 'sm' ? 'px-3 py-1.5 text-sm' : 'px-4 py-2 text-base';

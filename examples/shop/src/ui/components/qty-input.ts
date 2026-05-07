@@ -17,7 +17,7 @@ export class QtyInput extends FlintElement {
     if (next !== this.value.value) this.changed.emit(next);
   };
 
-  protected render() {
+  render() {
     return html`
       <div class="inline-flex items-center border border-slate-300 rounded-lg overflow-hidden">
         <button

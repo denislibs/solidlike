@@ -14,7 +14,7 @@ const COLORS: Record<OrderStatus, string> = {
 export class OrderStatusBadge extends FlintElement {
   status = input<OrderStatus>('pending');
 
-  protected render() {
+  render() {
     const klass = () => {
       const c = COLORS[this.status.value];
       return `inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full ${c}`;

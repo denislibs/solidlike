@@ -12,7 +12,7 @@ export class OrdersPage extends FlintElement {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   });
 
-  protected render() {
+  render() {
     return html`
       <div class="max-w-5xl mx-auto px-4 py-6">
         <h1 class="text-2xl font-bold text-slate-900 mb-6">Мои заказы</h1>

@@ -14,7 +14,7 @@ export class CatalogPage extends FlintElement {
 
   #onRetry = () => { void this.#repo.load(); };
 
-  protected render() {
+  render() {
     return html`
       <div class="max-w-7xl mx-auto px-4 py-6">
         <div class="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6">

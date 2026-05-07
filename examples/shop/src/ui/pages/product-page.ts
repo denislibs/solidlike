@@ -52,7 +52,7 @@ export class ProductPage extends FlintElement implements OnMount {
     void this.#router.push('/cart');
   };
 
-  protected render() {
+  render() {
     return html`${() => {
       // Skeleton while products are still loading from the network.
       if (this.#repo.isLoading.value) {

@@ -2,7 +2,7 @@ import { Component, FlintElement, html } from '@flint/core';
 
 @Component({ selector: 'app-footer', shadow: 'none' })
 export class AppFooter extends FlintElement {
-  protected render() {
+  render() {
     return html`
       <footer class="bg-slate-900 text-slate-300 py-8 mt-12">
         <div class="max-w-7xl mx-auto px-4 text-sm">

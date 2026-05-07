@@ -15,7 +15,7 @@ const STATUS_DESCRIPTIONS: Record<OrderStatus, string> = {
 export class OrderTimeline extends FlintElement {
   order = input<Order | null>(null);
 
-  protected render() {
+  render() {
     return html`${() => {
       const o = this.order.value;
       if (!o) return null;

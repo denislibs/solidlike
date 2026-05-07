@@ -10,7 +10,7 @@ export class OrderCard extends FlintElement {
 
   #repo = inject(ProductRepository);
 
-  protected render() {
+  render() {
     return html`${() => {
       const o = this.order.value;
       if (!o) return null;

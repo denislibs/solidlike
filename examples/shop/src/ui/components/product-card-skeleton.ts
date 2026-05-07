@@ -2,7 +2,7 @@ import { Component, FlintElement, html } from '@flint/core';
 
 @Component({ selector: 'product-card-skeleton', shadow: 'none' })
 export class ProductCardSkeleton extends FlintElement {
-  protected render() {
+  render() {
     return html`
       <article class="bg-white rounded-xl shadow-sm overflow-hidden flex flex-col" aria-hidden="true">
         <div class="aspect-[4/3] bg-slate-200 animate-pulse"></div>

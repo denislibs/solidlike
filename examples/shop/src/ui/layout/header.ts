@@ -15,7 +15,7 @@ export class AppHeader extends FlintElement {
     this.#catalog.search.value = (e.target as HTMLInputElement).value;
   };
 
-  protected render() {
+  render() {
     return html`
       <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
         <div class="max-w-7xl mx-auto px-4 py-3 flex items-center gap-4">

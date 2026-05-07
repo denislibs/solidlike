@@ -33,7 +33,7 @@ export class OrderPage extends FlintElement {
     this.#orders.advanceStatus(o.id);
   };
 
-  protected render() {
+  render() {
     return html`${() => {
       const o = this.order.value;
       if (!o) {

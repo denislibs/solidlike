@@ -5,7 +5,7 @@ import type { Order } from '../../domain/order.js';
 export class DeliveryInfo extends FlintElement {
   order = input<Order | null>(null);
 
-  protected render() {
+  render() {
     return html`${() => {
       const o = this.order.value;
       if (!o) return null;

@@ -26,7 +26,7 @@ import './ui/layout/footer.js';
   ],
 })
 export class AppRoot extends FlintElement {
-  protected render() {
+  render() {
     return html`
       <div class="flex flex-col min-h-screen">
         <app-header></app-header>
