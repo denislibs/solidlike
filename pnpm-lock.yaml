@@ -45,6 +45,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/router
 
+  examples/shop:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@flint/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+
   examples/todomvc:
     dependencies:
       '@flint/core':

@@ -1,0 +1,14 @@
+{
+  "name": "@flint/example-shop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=esm --target=es2020 --outfile=dist/main.js --sourcemap --loader:.json=json",
+    "dev": "esbuild src/main.ts --bundle --format=esm --target=es2020 --outfile=dist/main.js --sourcemap --loader:.json=json --servedir=. --serve=0.0.0.0:5175"
+  },
+  "dependencies": {
+    "@flint/core": "workspace:*",
+    "@flint/router": "workspace:*"
+  }
+}

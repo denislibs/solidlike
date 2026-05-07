@@ -7,3 +7,5 @@ test-results/
 *.log
 .DS_Store
 .claude/
+.playwright-mcp/
+shop-*.png
