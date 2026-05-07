@@ -190,4 +190,28 @@ export class FormGroup<T extends Record<string, unknown>> {
   clearErrors(): void {
     if (this.#ownErrors.value.length > 0) this.#ownErrors.value = [];
   }
+
+  handleSubmit(handler: (values: T) => void | Promise<void>): (e: SubmitEvent) => void {
+    return async (e: SubmitEvent) => {
+      e.preventDefault();
+      this.markAllTouched();
+      if (!this.valid.value) return;
+      if (this.pending.value) {
+        await new Promise<void>((resolve) => {
+          const tick = () => {
+            if (!this.pending.value) resolve();
+            else setTimeout(tick, 30);
+          };
+          tick();
+        });
+        if (!this.valid.value) return;
+      }
+      this.#submitting.value = true;
+      try {
+        await handler(this.value.value);
+      } finally {
+        this.#submitting.value = false;
+      }
+    };
+  }
 }
