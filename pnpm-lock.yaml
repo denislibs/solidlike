@@ -32,6 +32,9 @@ importers:
       typescript:
         specifier: ^5.4.0
         version: 5.9.3
+      valibot:
+        specifier: ^1.0.0
+        version: 1.4.0(typescript@5.9.3)
       vitest:
         specifier: ^1.4.0
         version: 1.6.1(happy-dom@14.12.3)
@@ -61,6 +64,15 @@ importers:
         version: link:../../packages/core
 
   packages/core: {}
+
+  packages/forms:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../core
+      valibot:
+        specifier: ^1.0.0
+        version: 1.4.0(typescript@5.9.3)
 
   packages/router:
     dependencies:
@@ -1128,6 +1140,14 @@ packages:
   url-join@4.0.1:
     resolution: {integrity: sha512-jk1+QP6ZJqyOiuEI9AEWQfju/nB2Pw466kbA0LEZljHwKeMgd9WrAEgEGxjPDD2+TNbbb37rTyhEfrCXfuKXnA==}
 
+  valibot@1.4.0:
+    resolution: {integrity: sha512-iC/x7fVcSyOwlm/VSt7RlHnzNGLGvR9GnxdifUeWoCJo0q4ZZvrVkIHC6faTlkxG47I2Y4UrFquPuVHCrOnrLg==}
+    peerDependencies:
+      typescript: '>=5'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   vite-node@1.6.1:
     resolution: {integrity: sha512-YAXkfvGtuTzwWbDSACdJSg4A4DZiAqckWe90Zapc/sEX3XvHcw1NdurM/6od8J207tSDqNbSsgdCacBgvJKFuA==}
     engines: {node: ^18.0.0 || >=20.0.0}
@@ -2142,6 +2162,10 @@ snapshots:
       qs: 6.15.1
 
   url-join@4.0.1: {}
+
+  valibot@1.4.0(typescript@5.9.3):
+    optionalDependencies:
+      typescript: 5.9.3
 
   vite-node@1.6.1:
     dependencies:
