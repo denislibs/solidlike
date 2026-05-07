@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, effect, inject } from '@flint/core';
+import { Component, FlintElement, html, inject } from '@flint/core';
+import type { OnMount } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { OrderService } from '../../application/order.service.js';
 import { RouterService } from '@flint/router';
@@ -6,7 +7,8 @@ import { formatMoney, addMoney } from '../../domain/money.js';
 import { createForm, control, group, FormField } from '@flint/forms';
 import type { FormControl } from '@flint/forms';
 import type { FormGroup } from '@flint/forms';
-import * as v from 'valibot';
+// Named imports tree-shake — esbuild drops unused valibot exports.
+import { pipe, string, minLength, regex } from 'valibot';
 import '../components/price-tag.js';
 
 // Register form-field custom element
@@ -14,25 +16,25 @@ void FormField;
 
 // ── Valibot schemas ──────────────────────────────────────────────────────────
 
-const nameSchema = v.pipe(
-  v.string(),
-  v.minLength(1, 'Укажите имя'),
+const nameSchema = pipe(
+  string(),
+  minLength(1, 'Укажите имя'),
 );
 
-const emailSchema = v.pipe(
-  v.string(),
-  v.regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Некорректный email'),
+const emailSchema = pipe(
+  string(),
+  regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Некорректный email'),
 );
 
-const phoneSchema = v.pipe(
-  v.string(),
-  v.regex(/^[\d+\-\s()]{7,}$/, 'Некорректный телефон'),
+const phoneSchema = pipe(
+  string(),
+  regex(/^[\d+\-\s()]{7,}$/, 'Некорректный телефон'),
 );
 
-const citySchema = v.pipe(v.string(), v.minLength(1, 'Укажите город'));
-const streetSchema = v.pipe(v.string(), v.minLength(1, 'Укажите улицу'));
-const houseSchema = v.pipe(v.string(), v.minLength(1, 'Укажите дом'));
-const postalSchema = v.pipe(v.string(), v.regex(/^\d{6}$/, 'Индекс — 6 цифр'));
+const citySchema = pipe(string(), minLength(1, 'Укажите город'));
+const streetSchema = pipe(string(), minLength(1, 'Укажите улицу'));
+const houseSchema = pipe(string(), minLength(1, 'Укажите дом'));
+const postalSchema = pipe(string(), regex(/^\d{6}$/, 'Индекс — 6 цифр'));
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -61,7 +63,7 @@ type CheckoutControls = {
 // ── Component ────────────────────────────────────────────────────────────────
 
 @Component({ selector: 'checkout-page', shadow: 'none' })
-export class CheckoutPage extends FlintElement {
+export class CheckoutPage extends FlintElement implements OnMount {
   #cart = inject(CartService);
   #orders = inject(OrderService);
   #router = inject(RouterService);
@@ -107,9 +109,12 @@ export class CheckoutPage extends FlintElement {
     return this.#cart.subtotal.value >= 5_000_000 ? 0 : 50_000;
   }
 
-  // Toggle address control validation when method changes
-  #setupMethodEffect(): void {
-    effect(() => {
+  // Toggle address control validation when method changes.
+  // Use this.effect() (from FlintElement) so the effect is auto-disposed
+  // when the component unmounts. Hooked via OnMount lifecycle interface
+  // — preferred over overriding connectedCallback.
+  onMount(): void {
+    this.effect(() => {
       const isPickup = this.#methodCtrl.value.value === 'pickup';
       const addrControls: FormControl<string>[] = [
         this.#addrCity,
@@ -121,11 +126,6 @@ export class CheckoutPage extends FlintElement {
         if (isPickup) c.disable(); else c.enable();
       }
     });
-  }
-
-  connectedCallback(): void {
-    super.connectedCallback();
-    this.#setupMethodEffect();
   }
 
   // Submit handler
