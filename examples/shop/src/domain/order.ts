@@ -23,7 +23,10 @@ export interface Order {
   shipping: Money;
   total: Money;
   customer: Customer;
-  deliveryAddress: Address;
+  // For courier delivery — full address. For pickup — undefined.
+  deliveryAddress?: Address;
+  // For pickup delivery — id of the selected pickup point. For courier — undefined.
+  pickupPointId?: string;
   deliveryMethod: DeliveryMethod;
   status: OrderStatus;
   statusHistory: OrderStatusEntry[];

@@ -2,6 +2,7 @@ import { Component, FlintElement, html } from '@flint/core';
 import { Storage } from './infrastructure/storage.js';
 import { HttpService } from './infrastructure/http.service.js';
 import { ProductRepository } from './infrastructure/product-repository.js';
+import { PickupPointRepository } from './infrastructure/pickup-point-repository.js';
 import { CatalogService } from './application/catalog.service.js';
 import { CartService } from './application/cart.service.js';
 import { FavoritesService } from './application/favorites.service.js';
@@ -12,13 +13,11 @@ import './ui/layout/footer.js';
 @Component({
   selector: 'app-root',
   shadow: 'none',
-  // All app-wide services live here. Subtree-override via providers in
-  // individual components if you ever need it. inject(Service) anywhere
-  // resolves through this injector.
   providers: [
     Storage,
     HttpService,
     ProductRepository,
+    PickupPointRepository,
     CatalogService,
     CartService,
     FavoritesService,

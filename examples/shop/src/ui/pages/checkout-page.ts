@@ -2,39 +2,28 @@ import { Component, FlintElement, html, inject } from '@flint/core';
 import type { OnMount } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { OrderService } from '../../application/order.service.js';
+import { PickupPointRepository } from '../../infrastructure/pickup-point-repository.js';
 import { RouterService } from '@flint/router';
 import { formatMoney, addMoney } from '../../domain/money.js';
 import { createForm, control, group, FormField } from '@flint/forms';
 import type { FormControl } from '@flint/forms';
 import type { FormGroup } from '@flint/forms';
-// Named imports tree-shake — esbuild drops unused valibot exports.
 import { pipe, string, minLength, regex } from 'valibot';
 import '../components/price-tag.js';
+import '../components/pickup-point-selector.js';
 
-// Register form-field custom element
 void FormField;
 
 // ── Valibot schemas ──────────────────────────────────────────────────────────
 
-const nameSchema = pipe(
-  string(),
-  minLength(1, 'Укажите имя'),
-);
-
-const emailSchema = pipe(
-  string(),
-  regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Некорректный email'),
-);
-
-const phoneSchema = pipe(
-  string(),
-  regex(/^[\d+\-\s()]{7,}$/, 'Некорректный телефон'),
-);
-
+const nameSchema = pipe(string(), minLength(1, 'Укажите имя'));
+const emailSchema = pipe(string(), regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Некорректный email'));
+const phoneSchema = pipe(string(), regex(/^[\d+\-\s()]{7,}$/, 'Некорректный телефон'));
 const citySchema = pipe(string(), minLength(1, 'Укажите город'));
 const streetSchema = pipe(string(), minLength(1, 'Укажите улицу'));
 const houseSchema = pipe(string(), minLength(1, 'Укажите дом'));
 const postalSchema = pipe(string(), regex(/^\d{6}$/, 'Индекс — 6 цифр'));
+const pickupPointSchema = pipe(string(), minLength(1, 'Выберите пункт выдачи'));
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -48,16 +37,8 @@ type AddressControls = {
 
 type DeliveryControls = {
   method: FormControl<string>;
+  pickupPointId: FormControl<string>;
   address: FormGroup<AddressControls>;
-};
-
-type CheckoutControls = {
-  customer: FormGroup<{
-    name: FormControl<string>;
-    email: FormControl<string>;
-    phone: FormControl<string>;
-  }>;
-  delivery: FormGroup<DeliveryControls>;
 };
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -67,13 +48,15 @@ export class CheckoutPage extends FlintElement implements OnMount {
   #cart = inject(CartService);
   #orders = inject(OrderService);
   #router = inject(RouterService);
+  #pickupRepo = inject(PickupPointRepository);
 
   // Address controls held separately for easy disable/enable
-  readonly #addrCity    = control('', citySchema);
-  readonly #addrStreet  = control('', streetSchema);
-  readonly #addrHouse   = control('', houseSchema);
-  readonly #addrApt     = control('');
-  readonly #addrPostal  = control('', postalSchema);
+  readonly #addrCity   = control('', citySchema);
+  readonly #addrStreet = control('', streetSchema);
+  readonly #addrHouse  = control('', houseSchema);
+  readonly #addrApt    = control('');
+  readonly #addrPostal = control('', postalSchema);
+  readonly #pickupPoint = control('', pickupPointSchema);
 
   readonly form = createForm({
     customer: group({
@@ -83,6 +66,7 @@ export class CheckoutPage extends FlintElement implements OnMount {
     }),
     delivery: group({
       method:  control('courier'),
+      pickupPointId: this.#pickupPoint,
       address: group({
         city:       this.#addrCity,
         street:     this.#addrStreet,
@@ -93,7 +77,6 @@ export class CheckoutPage extends FlintElement implements OnMount {
     }),
   });
 
-  // Typed convenience getters
   get #methodCtrl(): FormControl<string> {
     return (this.form.controls.delivery as FormGroup<DeliveryControls>)
       .controls.method as FormControl<string>;
@@ -103,32 +86,36 @@ export class CheckoutPage extends FlintElement implements OnMount {
     return this.#methodCtrl.value.value === 'pickup';
   }
 
-  // Shipping cost reactive helper (derived from method signal)
   get shippingCost(): number {
     if (this.#isPickup) return 0;
     return this.#cart.subtotal.value >= 5_000_000 ? 0 : 50_000;
   }
 
-  // Toggle address control validation when method changes.
-  // Use this.effect() (from FlintElement) so the effect is auto-disposed
-  // when the component unmounts. Hooked via OnMount lifecycle interface
-  // — preferred over overriding connectedCallback.
+  // Conditional disable of irrelevant fields based on selected delivery method.
+  // Disabled controls don't contribute to form.valid, so unused branch never blocks.
   onMount(): void {
     this.effect(() => {
       const isPickup = this.#methodCtrl.value.value === 'pickup';
-      const addrControls: FormControl<string>[] = [
-        this.#addrCity,
-        this.#addrStreet,
-        this.#addrHouse,
-        this.#addrPostal,
+      const addrControls = [
+        this.#addrCity, this.#addrStreet, this.#addrHouse, this.#addrPostal,
       ];
       for (const c of addrControls) {
         if (isPickup) c.disable(); else c.enable();
       }
+      if (isPickup) this.#pickupPoint.enable();
+      else this.#pickupPoint.disable();
     });
+
+    // Kick off pickup-points fetch on mount so they're ready before user
+    // toggles to pickup. (Repository's load() is idempotent.)
+    void this.#pickupRepo.load();
   }
 
-  // Submit handler
+  #onPickupSelected = (e: CustomEvent<string>) => {
+    this.#pickupPoint.setValue(e.detail);
+    this.#pickupPoint.markTouched();
+  };
+
   #onSubmit = this.form.handleSubmit(async () => {
     if (this.#cart.isEmpty.value) {
       void this.#router.push('/cart');
@@ -140,25 +127,30 @@ export class CheckoutPage extends FlintElement implements OnMount {
       email: FormControl<string>;
       phone: FormControl<string>;
     }>;
-    const order = this.#orders.placeOrder({
-      customer: {
-        name:  (customerGroup.controls.name  as FormControl<string>).value.value.trim(),
-        email: (customerGroup.controls.email as FormControl<string>).value.value.trim(),
-        phone: (customerGroup.controls.phone as FormControl<string>).value.value.trim(),
-      },
-      deliveryAddress: {
-        city:       this.#addrCity.value.value.trim(),
-        street:     this.#addrStreet.value.value.trim(),
-        house:      this.#addrHouse.value.value.trim(),
-        apartment:  this.#addrApt.value.value.trim() || undefined,
-        postalCode: this.#addrPostal.value.value.trim(),
-      },
-      deliveryMethod: method,
-    });
+    const customer = {
+      name:  (customerGroup.controls.name  as FormControl<string>).value.value.trim(),
+      email: (customerGroup.controls.email as FormControl<string>).value.value.trim(),
+      phone: (customerGroup.controls.phone as FormControl<string>).value.value.trim(),
+    };
+    const order = method === 'courier'
+      ? this.#orders.placeOrder({
+          customer,
+          deliveryMethod: 'courier',
+          deliveryAddress: {
+            city:       this.#addrCity.value.value.trim(),
+            street:     this.#addrStreet.value.value.trim(),
+            house:      this.#addrHouse.value.value.trim(),
+            apartment:  this.#addrApt.value.value.trim() || undefined,
+            postalCode: this.#addrPostal.value.value.trim(),
+          },
+        })
+      : this.#orders.placeOrder({
+          customer,
+          deliveryMethod: 'pickup',
+          pickupPointId: this.#pickupPoint.value.value,
+        });
     void this.#router.push(`/order/${order.id}`);
   });
-
-  // ── Helpers ────────────────────────────────────────────────────────────────
 
   #inputCls(ctrl: FormControl<string>): () => string {
     return () => {
@@ -173,7 +165,6 @@ export class CheckoutPage extends FlintElement implements OnMount {
   render() {
     const labelCls = 'block text-sm font-medium text-slate-700 mb-1.5';
 
-    // Customer group controls
     const customerGroup = this.form.controls.customer as FormGroup<{
       name: FormControl<string>;
       email: FormControl<string>;
@@ -246,13 +237,13 @@ export class CheckoutPage extends FlintElement implements OnMount {
                       class="text-brand-600">
                     <div>
                       <div class="font-medium text-slate-900 text-sm">Самовывоз</div>
-                      <div class="text-xs text-slate-500">Бесплатно</div>
+                      <div class="text-xs text-slate-500">Бесплатно, из пункта выдачи</div>
                     </div>
                   </label>
                 </div>
               </section>
 
-              <!-- Адрес доставки (только для курьера) -->
+              <!-- Адрес ИЛИ Пункт выдачи в зависимости от метода -->
               ${() => this.#methodCtrl.value.value === 'courier' ? html`
                 <section class="bg-white rounded-xl shadow-sm p-6">
                   <h3 class="font-semibold text-slate-900 mb-4">Адрес доставки</h3>
@@ -290,7 +281,18 @@ export class CheckoutPage extends FlintElement implements OnMount {
                     </div>
                   </div>
                 </section>
-              ` : null}
+              ` : html`
+                <pickup-point-selector
+                  .selectedId=${() => this.#pickupPoint.value.value}
+                  @point-selected=${this.#onPickupSelected}>
+                </pickup-point-selector>
+                ${() => {
+                  const showError = this.#pickupPoint.touched.value && this.#pickupPoint.invalid.value;
+                  return showError
+                    ? html`<div class="px-1 text-sm text-rose-600">${this.#pickupPoint.error}</div>`
+                    : null;
+                }}
+              `}
 
             </div>
 
@@ -307,6 +309,21 @@ export class CheckoutPage extends FlintElement implements OnMount {
                   <span class="text-slate-600">Доставка</span>
                   <span class="text-slate-900">${() => this.shippingCost === 0 ? 'Бесплатно' : formatMoney(this.shippingCost)}</span>
                 </div>
+
+                ${() => {
+                  if (this.#methodCtrl.value.value !== 'pickup') return null;
+                  const id = this.#pickupPoint.value.value;
+                  if (!id) return null;
+                  const point = this.#pickupRepo.byId(id);
+                  if (!point) return null;
+                  return html`
+                    <div class="pt-2 border-t border-slate-100">
+                      <div class="text-xs text-slate-500 mb-1">Получение</div>
+                      <div class="text-sm font-medium text-slate-900">${point.name}</div>
+                      <div class="text-xs text-slate-600">${point.city}, ${point.address}</div>
+                    </div>
+                  `;
+                }}
               </div>
 
               <div class="pt-3 border-t border-slate-100 flex justify-between">
@@ -323,7 +340,7 @@ export class CheckoutPage extends FlintElement implements OnMount {
               </button>
 
               <p class="text-xs text-slate-500 text-center">
-                Это демо. Реальная оплата не происходит — заказ перейдёт в статус &laquo;оплачен&raquo; через 3 секунды.
+                Это демо. Реальная оплата не происходит — заказ перейдёт в статус «оплачен» через 3 секунды.
               </p>
             </aside>
           </form>

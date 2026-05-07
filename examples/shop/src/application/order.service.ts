@@ -21,11 +21,9 @@ const STATUS_DELAYS: Partial<Record<OrderStatus, number>> = {
   shipped:    15_000,   // → delivered
 };
 
-export interface PlaceOrderInput {
-  customer: Customer;
-  deliveryAddress: Address;
-  deliveryMethod: DeliveryMethod;
-}
+export type PlaceOrderInput =
+  | { customer: Customer; deliveryMethod: 'courier'; deliveryAddress: Address }
+  | { customer: Customer; deliveryMethod: 'pickup';  pickupPointId: string };
 
 export class OrderService {
   #storage = inject(Storage);
@@ -78,8 +76,10 @@ export class OrderService {
       shipping,
       total,
       customer: input.customer,
-      deliveryAddress: input.deliveryAddress,
       deliveryMethod: input.deliveryMethod,
+      ...(input.deliveryMethod === 'courier'
+        ? { deliveryAddress: input.deliveryAddress }
+        : { pickupPointId: input.pickupPointId }),
       status: 'pending',
       statusHistory: [{ status: 'pending', at: now }],
       createdAt: now,
