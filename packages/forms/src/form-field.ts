@@ -1,4 +1,4 @@
-import { Component, FlintElement, html, input } from '@flint/core';
+import { Component, FlintElement, html, input, untrack } from '@flint/core';
 import type { OnMount, OnUnmount } from '@flint/core';
 import type { FormControl } from './form-control.js';
 
@@ -14,10 +14,20 @@ export class FormField extends FlintElement implements OnMount, OnUnmount {
   #controlDispose: (() => void) | null = null;
 
   onMount(): void {
-    this.#bindSlottedInput();
+    // All bindSlottedInput() calls are wrapped in untrack() so that signal
+    // reads inside (this.control.value, ctrl.value.value, ctrl.disabled.value)
+    // do NOT register the caller's reactive scope as a tracker. Without this,
+    // when the parent's render runs and synchronously sets .control=
+    // (commitProperty → __setFromAttr → SignalImpl.set value → subs notify
+    // → THIS callback fires under the parent's activeTracker), the parent
+    // thunk would track every form-field's control InputSignal AND each
+    // FormControl's value signal — causing the entire parent template to
+    // re-mount on every keystroke. That destroys the focused <input> and
+    // forces the user to refocus per character.
+    untrack(() => this.#bindSlottedInput());
 
     // Re-bind when children change (e.g. slotted input added later)
-    this.#observer = new MutationObserver(() => this.#bindSlottedInput());
+    this.#observer = new MutationObserver(() => untrack(() => this.#bindSlottedInput()));
     this.#observer.observe(this, { childList: true, subtree: true });
 
     // Re-bind when the control input is (re-)set after onMount.
@@ -25,7 +35,7 @@ export class FormField extends FlintElement implements OnMount, OnUnmount {
     // connectedCallback → onMount (which is normal for children mounted
     // from a parent template: commitPart runs after mount() returns).
     this.#controlDispose = this.control.subscribe(() => {
-      this.#bindSlottedInput();
+      untrack(() => this.#bindSlottedInput());
     });
   }
 
