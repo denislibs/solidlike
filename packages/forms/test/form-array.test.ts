@@ -62,9 +62,9 @@ describe('FormArray', () => {
   });
 
   it('dirty=true if any item dirty', () => {
-    // Factory initial value must match pushed value so the item starts pristine.
-    // FormControl.dirty tracks changes relative to its constructor initial value.
-    const arr = new FormArray<string>(() => new FormControl<string>('a'), ['a']);
+    // reset(val) now shifts baseline so each item starts pristine regardless
+    // of the factory's own constructor initial value.
+    const arr = new FormArray<string>(() => new FormControl<string>(''), ['a']);
     expect(arr.dirty.value).toBe(false);
     arr.at(0)!.setValue('b');
     expect(arr.dirty.value).toBe(true);

@@ -27,6 +27,17 @@ describe('FormControl', () => {
     });
   });
 
+  describe('reset(value) baseline shift', () => {
+    it('reset(value) shifts baseline so dirty stays false', () => {
+      const c = new FormControl<string>('initial');
+      c.setValue('changed');
+      expect(c.dirty.value).toBe(true);
+      c.reset('newBaseline');
+      expect(c.value.value).toBe('newBaseline');
+      expect(c.dirty.value).toBe(false);  // ← key assertion
+    });
+  });
+
   describe('dirty/pristine', () => {
     it('starts pristine', () => {
       const c = new FormControl<string>('a');

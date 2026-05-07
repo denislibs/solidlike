@@ -5,7 +5,7 @@ import type { ControlOptions, SyncValidator, AsyncValidator } from './types.js';
 const DEFAULT_DEBOUNCE = 300;
 
 export class FormControl<T> {
-  readonly #initialValue: T;
+  #initialValue: T;
   readonly #valueSig = signal<T>(undefined as T);
   readonly #touchedSig = signal(false);
   readonly #disabledSig = signal(false);
@@ -82,8 +82,12 @@ export class FormControl<T> {
   patchValue(value: T): void { this.setValue(value); }
 
   reset(value?: T): void {
-    const v = value === undefined ? this.#initialValue : value;
-    this.#valueSig.value = v;
+    if (value !== undefined) {
+      this.#initialValue = value;  // shift baseline
+      this.#valueSig.value = value;
+    } else {
+      this.#valueSig.value = this.#initialValue;
+    }
     this.#touchedSig.value = false;
     this.#serverError.value = null;
     this.#asyncErrorSig.value = null;
