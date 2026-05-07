@@ -122,7 +122,29 @@ status: approved (high-level vision); per-stage specs to follow
 **Пример приложения:** TodoMVC и Blog мигрированы на новый синтаксис.
 **Статус:** ✅ Завершён 2026-05-06. См. `docs/superpowers/specs/2026-05-05-stage-4-angular-syntax-design.md`.
 
-## Этап 5: SSR + гидрация
+## Этап 5: Hierarchical DI (Angular 17+ style)
+
+**Цель:** заменить flat `inject()` на иерархический injector tree; убрать `context()/provide()/useContext()` в пользу единого механизма DI.
+
+**В составе:**
+- `@Component({ providers: [...] })` — provider override на уровне компонента/субдерева.
+- `inject<T>(token, options?)` — резолвит вверх по injector chain; поддерживает `optional`, `skipSelf`.
+- `InjectionToken<T>(name, { providedIn:'root', factory })` — root-default-factory токен.
+- Provider configs: shorthand `Class`, `useClass`, `useValue`, `useFactory`, `useExisting`.
+- Класс `Injector` (parent ref + cache + cycle detection); глобальный `currentInjector` стек.
+
+**Удалено:**
+- `context()`, `useContext()`, `provide()` — единый механизм DI.
+- `CTX_SIGNAL` symbol, `ContextToken` тип, файл `context.ts`.
+
+**Бюджет:** `@flint/core` ≤ 8 КБ (фактически 5.72 КБ — Stage 5 даже уменьшил размер за счёт удаления context-broadcast).
+
+**Не входит в v1:** multi-providers (`multi: true`), viewProviders, `forwardRef`, `@Inject` decorator, route-level providers. Все механически возможны позже при необходимости.
+
+**Пример приложения:** TodoMVC (`ThemeContext` → `ThemeService` через `providers: [ThemeService]`); Blog (router `OutletDepthContext` → `OutletDepth` класс через `useFactory` + `skipSelf`).
+**Статус:** ✅ Завершён 2026-05-07. См. `docs/superpowers/specs/2026-05-06-stage-5-hierarchical-di-design.md`.
+
+## Этап 6: SSR + гидрация
 
 **Цель:** серверный рендеринг и mount на готовый HTML.
 
@@ -141,7 +163,7 @@ status: approved (high-level vision); per-stage specs to follow
 **Пример приложения:** SSR-блог с гидрацией интерактивных элементов (поиск, лайки).
 **Критерий готовности:** SSR-страница становится интерактивной без визуального flicker и без двойного рендера.
 
-## Этап 6: Streaming + async data layer
+## Этап 7: Streaming + async data layer
 
 **Цель:** прогрессивный рендеринг и работа с асинхронными данными как с реактивными значениями.
 
@@ -150,17 +172,17 @@ status: approved (high-level vision); per-stage specs to follow
 - `renderToStream(component)` — потоковый SSR с поддержкой Suspense-границ.
 - Suspense-аналог — точка остановки, ниже которой стримится плейсхолдер.
 
-**Зависит от:** Этапа 5 (SSR).
+**Зависит от:** Этапа 6 (SSR).
 **Пример приложения:** товарная страница с медленным API: шапка моментально, список рекомендаций по мере готовности.
 **Критерий готовности:** пример отдаётся пользователю как корректный HTTP-стрим, без race-conditions при гидрации поздних чанков.
 
-## Этап 7: Dev tooling
+## Этап 8: Dev tooling
 
 **Цель:** отладка не должна быть болезненнее, чем в зрелых фреймворках.
 
 **В составе:**
 - DevTools-расширение для браузера: дерево компонентов, граф сигналов, time-travel изменений.
-- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 5).
+- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 6).
 - Расширенные dev-only варнинги и трассировки.
 
 **Пример приложения:** показательное приложение с намеренно нетривиальным реактивным графом, на котором демонстрируется работа devtools.
@@ -169,14 +191,14 @@ status: approved (high-level vision); per-stage specs to follow
 ## Зависимости между этапами
 
 ```
-1 (Core) ──► 2 (stdlib) ──► 3 (Router) ──► 4 (Angular-style syntax)
+1 (Core) ──► 2 (stdlib) ──► 3 (Router) ──► 4 (Angular-syntax) ──► 5 (Hierarchical DI)
               │
-              └──► 5 (SSR) ──► 6 (Streaming)
+              └──► 6 (SSR) ──► 7 (Streaming)
                        │
-                       └──► 7 (DevTools)
+                       └──► 8 (DevTools)
 ```
 
-Этапы 3 и 5 параллелизуемы после 2. Этап 4 переписывает component-facing API из 1+2+3.
+Этапы 3 и 6 параллелизуемы после 2. Этап 4 переписывает component-facing API из 1+2+3. Этап 5 заменяет context-механизм из этапа 2 на hierarchical DI.
 
 ## Открытые вопросы на уровне всего проекта
 
