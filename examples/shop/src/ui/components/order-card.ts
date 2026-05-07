@@ -1,23 +1,18 @@
-import { Component, FlintElement, html, input, inject } from '@flint/core';
+import { Component, FlintElement, html, input } from '@flint/core';
 import type { Order } from '../../domain/order.js';
-import { ProductRepository } from '../../infrastructure/product-repository.js';
 import { formatMoney } from '../../domain/money.js';
 import './order-status-badge.js';
 
 @Component({ selector: 'order-card', shadow: 'none' })
 export class OrderCard extends FlintElement {
-  order = input<Order | null>(null);
-
-  #repo = inject(ProductRepository);
+  order = input<Order | null>(null, { type: Object });
 
   render() {
     return html`${() => {
       const o = this.order.value;
       if (!o) return null;
       const date = new Date(o.createdAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
-      const itemsPreview = o.items.slice(0, 4)
-        .map(it => this.#repo.byId(it.productId))
-        .filter(p => p !== undefined);
+      const itemsPreview = o.items.slice(0, 4);
       const moreCount = Math.max(0, o.items.length - itemsPreview.length);
 
       return html`
@@ -31,9 +26,9 @@ export class OrderCard extends FlintElement {
           </div>
 
           <div class="flex gap-2">
-            ${itemsPreview.map(p => html`
-              <div class="w-14 h-14 rounded-lg bg-slate-100 overflow-hidden flex-shrink-0">
-                <img src=${p!.image} alt=${p!.name} class="w-full h-full object-cover">
+            ${itemsPreview.map(it => html`
+              <div class="w-14 h-14 rounded-lg bg-slate-50 overflow-hidden flex-shrink-0">
+                <img src=${it.image} alt=${it.name} class="w-full h-full object-contain p-1">
               </div>
             `)}
             ${moreCount > 0 ? html`

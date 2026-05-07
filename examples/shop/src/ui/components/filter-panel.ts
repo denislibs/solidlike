@@ -1,16 +1,17 @@
 import { Component, FlintElement, html, inject } from '@flint/core';
 import { CatalogService, type SortBy } from '../../application/catalog.service.js';
-import { CATEGORIES, type Category } from '../../domain/product.js';
+import { CategoryService } from '../../application/category.service.js';
 
 @Component({ selector: 'filter-panel', shadow: 'none' })
 export class FilterPanel extends FlintElement {
   #catalog = inject(CatalogService);
+  #categories = inject(CategoryService);
 
   #onSearch = (e: Event) => {
     this.#catalog.search.value = (e.target as HTMLInputElement).value;
   };
   #onCategory = (e: Event) => {
-    this.#catalog.category.value = (e.target as HTMLSelectElement).value as Category | 'all';
+    this.#catalog.categoryId.value = (e.target as HTMLSelectElement).value;
   };
   #onSort = (e: Event) => {
     this.#catalog.sortBy.value = (e.target as HTMLSelectElement).value as SortBy;
@@ -44,9 +45,9 @@ export class FilterPanel extends FlintElement {
 
         <div>
           <label for="f-cat" class=${labelCls}>Категория</label>
-          <select id="f-cat" class=${inputCls} .value=${this.#catalog.category} @change=${this.#onCategory}>
+          <select id="f-cat" class=${inputCls} .value=${this.#catalog.categoryId} @change=${this.#onCategory}>
             <option value="all">Все категории</option>
-            ${CATEGORIES.map(c => html`<option value=${c.id}>${c.label}</option>`)}
+            ${() => this.#categories.list.value.map(c => html`<option value=${c.id}>${c.name}</option>`)}
           </select>
         </div>
 

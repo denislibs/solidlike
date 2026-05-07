@@ -1,61 +1,73 @@
-import { signal, derived, effect, inject } from '@flint/core';
-import { Storage } from '../infrastructure/storage.js';
-import { ProductRepository } from '../infrastructure/product-repository.js';
+import { signal, derived, inject } from '@flint/core';
+import { HttpService } from '../infrastructure/http.service.js';
+import { AuthService } from './auth.service.js';
 import type { CartItem } from '../domain/cart.js';
 import { addMoney, multiplyMoney } from '../domain/money.js';
 
-const KEY = 'flint:shop:cart';
-
 export class CartService {
-  #storage = inject(Storage);
-  #repo = inject(ProductRepository);
+  #http = inject(HttpService);
+  #auth = inject(AuthService);
 
-  items = signal<CartItem[]>(this.#storage.read<CartItem[]>(KEY) ?? []);
+  items = signal<CartItem[]>([]);
+  #status = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
 
   count = derived(() => this.items.value.reduce((acc, it) => acc + it.quantity, 0));
-
-  subtotal = derived(() => {
-    return this.items.value.reduce((acc, it) => {
-      const p = this.#repo.byId(it.productId);
-      if (!p) return acc;
-      return addMoney(acc, multiplyMoney(p.price, it.quantity));
-    }, 0);
-  });
-
+  subtotal = derived(() => this.items.value.reduce((acc, it) => addMoney(acc, multiplyMoney(it.price, it.quantity)), 0));
   isEmpty = derived(() => this.items.value.length === 0);
+  isLoading = derived(() => this.#status.value === 'loading');
 
   constructor() {
-    // Persist to localStorage on every change.
-    effect(() => {
-      this.#storage.write(KEY, this.items.value);
-    });
+    let lastUserId: string | null | undefined;
+    const handle = (u: { id: string } | null) => {
+      const userId = u?.id ?? null;
+      if (userId === lastUserId) return;
+      lastUserId = userId;
+      if (userId) void this.refresh();
+      else this.items.value = [];
+    };
+    handle(this.#auth.user.peek());
+    this.#auth.user.subscribe(handle);
   }
 
-  add(productId: string, quantity: number = 1): void {
-    const cur = this.items.value;
-    const existing = cur.find(it => it.productId === productId);
-    if (existing) {
-      this.items.value = cur.map(it =>
-        it.productId === productId ? { ...it, quantity: it.quantity + quantity } : it,
-      );
-    } else {
-      this.items.value = [...cur, { productId, quantity }];
+  async refresh(): Promise<void> {
+    if (!this.#auth.isAuthenticated.peek()) { this.items.value = []; return; }
+    this.#status.value = 'loading';
+    try {
+      const { items } = await this.#http.getJson<{ items: CartItem[] }>('/api/cart');
+      this.items.value = items;
+      this.#status.value = 'ready';
+    } catch {
+      this.#status.value = 'error';
     }
   }
 
-  remove(productId: string): void {
-    this.items.value = this.items.value.filter(it => it.productId !== productId);
+  async add(productId: string, quantity: number = 1): Promise<void> {
+    if (!this.#auth.isAuthenticated.peek()) throw new Error('Sign in required');
+    const existing = this.items.peek().find(it => it.productId === productId);
+    const newQty = (existing?.quantity ?? 0) + quantity;
+    await this.#http.post('/api/cart/items', { productId, quantity: newQty });
+    await this.refresh();
   }
 
-  setQuantity(productId: string, quantity: number): void {
+  async remove(productId: string): Promise<void> {
+    if (!this.#auth.isAuthenticated.peek()) return;
+    this.items.value = this.items.peek().filter(it => it.productId !== productId);
+    await this.#http.delete(`/api/cart/items/${encodeURIComponent(productId)}`);
+  }
+
+  async setQuantity(productId: string, quantity: number): Promise<void> {
+    if (!this.#auth.isAuthenticated.peek()) return;
     if (quantity <= 0) return this.remove(productId);
-    this.items.value = this.items.value.map(it =>
+    this.items.value = this.items.peek().map(it =>
       it.productId === productId ? { ...it, quantity } : it,
     );
+    await this.#http.patch(`/api/cart/items/${encodeURIComponent(productId)}`, { quantity });
   }
 
-  clear(): void {
+  async clear(): Promise<void> {
+    if (!this.#auth.isAuthenticated.peek()) return;
     this.items.value = [];
+    await this.#http.delete('/api/cart');
   }
 
   has(productId: string): boolean {

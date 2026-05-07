@@ -132,23 +132,25 @@ export class CheckoutPage extends FlintElement implements OnMount {
       email: (customerGroup.controls.email as FormControl<string>).value.value.trim(),
       phone: (customerGroup.controls.phone as FormControl<string>).value.value.trim(),
     };
-    const order = method === 'courier'
-      ? this.#orders.placeOrder({
-          customer,
-          deliveryMethod: 'courier',
-          deliveryAddress: {
-            city:       this.#addrCity.value.value.trim(),
-            street:     this.#addrStreet.value.value.trim(),
-            house:      this.#addrHouse.value.value.trim(),
-            apartment:  this.#addrApt.value.value.trim() || undefined,
-            postalCode: this.#addrPostal.value.value.trim(),
-          },
-        })
-      : this.#orders.placeOrder({
-          customer,
-          deliveryMethod: 'pickup',
-          pickupPointId: this.#pickupPoint.value.value,
-        });
+    const apt = this.#addrApt.value.value.trim();
+    const formattedAddress = method === 'courier'
+      ? [
+          this.#addrCity.value.value.trim(),
+          this.#addrStreet.value.value.trim(),
+          this.#addrHouse.value.value.trim(),
+          apt ? `кв. ${apt}` : '',
+          `индекс ${this.#addrPostal.value.value.trim()}`,
+        ].filter(Boolean).join(', ')
+      : undefined;
+    const order = await this.#orders.placeOrder({
+      contactName: customer.name,
+      contactEmail: customer.email,
+      contactPhone: customer.phone,
+      deliveryMethod: method,
+      deliveryAddress: formattedAddress,
+      pickupPointId: method === 'pickup' ? this.#pickupPoint.value.value : undefined,
+      paymentMethod: 'card',
+    });
     void this.#router.push(`/order/${order.id}`);
   });
 

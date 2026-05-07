@@ -1,24 +1,27 @@
 import type { Money } from './money.js';
 
-export type Category = 'audio' | 'wearables' | 'photo' | 'home' | 'gaming' | 'accessories';
-
+// Product catalog entry — marketplace-style: multiple images, specs, brand, store, rating.
 export interface Product {
   id: string;
   name: string;
+  brand: string;
+  sku: string;
+  shortDescription: string;
   description: string;
   price: Money;
-  category: Category;
-  image: string;
-  popularity: number;     // 0..100
+  oldPrice?: Money;             // for discount display; undefined = no discount
+  categoryId: string;           // slug from Category
+  storeId: string;              // id from Store
+  images: string[];             // first is primary; cards use [0]
+  specs: Record<string, string>;
+  popularity: number;           // 0..100
+  rating: number;               // 0..5
+  reviewCount: number;
   inStock: boolean;
-  createdAt: string;      // ISO date
+  createdAt: string;            // ISO date
 }
 
-export const CATEGORIES: { id: Category; label: string }[] = [
-  { id: 'audio',       label: 'Аудио' },
-  { id: 'wearables',   label: 'Гаджеты' },
-  { id: 'photo',       label: 'Фото' },
-  { id: 'home',        label: 'Дом' },
-  { id: 'gaming',      label: 'Игры' },
-  { id: 'accessories', label: 'Аксессуары' },
-];
+export function discountPercent(p: Product): number {
+  if (!p.oldPrice || p.oldPrice <= p.price) return 0;
+  return Math.round(((p.oldPrice - p.price) / p.oldPrice) * 100);
+}

@@ -1,41 +1,62 @@
-import { signal, derived, effect, inject } from '@flint/core';
-import { Storage } from '../infrastructure/storage.js';
-
-const KEY = 'flint:shop:favorites';
+import { signal, derived, inject } from '@flint/core';
+import { HttpService } from '../infrastructure/http.service.js';
+import { AuthService } from './auth.service.js';
+import type { Product } from '../domain/product.js';
 
 export class FavoritesService {
-  #storage = inject(Storage);
+  #http = inject(HttpService);
+  #auth = inject(AuthService);
 
-  ids = signal<string[]>(this.#storage.read<string[]>(KEY) ?? []);
+  ids = signal<string[]>([]);
+  products = signal<Product[]>([]);
+  #status = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
 
   count = derived(() => this.ids.value.length);
+  isLoading = derived(() => this.#status.value === 'loading');
 
   constructor() {
-    effect(() => {
-      this.#storage.write(KEY, this.ids.value);
-    });
+    let lastUserId: string | null | undefined;
+    const handle = (u: { id: string } | null) => {
+      const userId = u?.id ?? null;
+      if (userId === lastUserId) return;
+      lastUserId = userId;
+      if (userId) void this.refresh();
+      else { this.ids.value = []; this.products.value = []; }
+    };
+    handle(this.#auth.user.peek());
+    this.#auth.user.subscribe(handle);
   }
 
   has(productId: string): boolean {
     return this.ids.value.includes(productId);
   }
 
-  toggle(productId: string): void {
-    const cur = this.ids.value;
-    this.ids.value = cur.includes(productId)
-      ? cur.filter(id => id !== productId)
-      : [...cur, productId];
+  async refresh(): Promise<void> {
+    if (!this.#auth.isAuthenticated.peek()) { this.ids.value = []; this.products.value = []; return; }
+    this.#status.value = 'loading';
+    try {
+      const [{ ids }, products] = await Promise.all([
+        this.#http.getJson<{ ids: string[] }>('/api/favorites'),
+        this.#http.getJson<Product[]>('/api/favorites/products'),
+      ]);
+      this.ids.value = ids;
+      this.products.value = products;
+      this.#status.value = 'ready';
+    } catch {
+      this.#status.value = 'error';
+    }
   }
 
-  add(productId: string): void {
-    if (!this.has(productId)) this.ids.value = [...this.ids.value, productId];
-  }
-
-  remove(productId: string): void {
-    this.ids.value = this.ids.value.filter(id => id !== productId);
-  }
-
-  clear(): void {
-    this.ids.value = [];
+  async toggle(productId: string): Promise<void> {
+    if (!this.#auth.isAuthenticated.peek()) throw new Error('Sign in required');
+    if (this.has(productId)) {
+      this.ids.value = this.ids.peek().filter(id => id !== productId);
+      this.products.value = this.products.peek().filter(p => p.id !== productId);
+      await this.#http.delete(`/api/favorites/${encodeURIComponent(productId)}`);
+    } else {
+      this.ids.value = [...this.ids.peek(), productId];
+      await this.#http.post('/api/favorites', { productId });
+      void this.refresh();
+    }
   }
 }

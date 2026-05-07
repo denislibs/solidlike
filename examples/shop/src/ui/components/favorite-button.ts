@@ -1,16 +1,24 @@
 import { Component, FlintElement, html, input, inject } from '@flint/core';
 import { FavoritesService } from '../../application/favorites.service.js';
+import { AuthService } from '../../application/auth.service.js';
+import { RouterService } from '@flint/router';
 
 @Component({ selector: 'favorite-button', shadow: 'none' })
 export class FavoriteButton extends FlintElement {
   productId = input<string>('');
 
   #favorites = inject(FavoritesService);
+  #auth = inject(AuthService);
+  #router = inject(RouterService);
 
   #onClick = (e: Event) => {
     e.stopPropagation();
     e.preventDefault();
-    this.#favorites.toggle(this.productId.value);
+    if (!this.#auth.isAuthenticated.peek()) {
+      void this.#router.push('/login');
+      return;
+    }
+    void this.#favorites.toggle(this.productId.value);
   };
 
   render() {

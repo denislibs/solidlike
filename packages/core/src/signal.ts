@@ -93,6 +93,10 @@ export class DerivedImpl<T> implements Signal<T>, Tracker {
   }
 
   subscribe(cb: (v: T) => void): () => void {
+    // Force first computation so this derived registers as a tracker of its
+    // sources — without this, source updates bypass `subs` if the derived
+    // has never been observed (subs would never fire).
+    if (this.dirty) this.recompute();
     this.subs.add(cb);
     return () => { this.subs.delete(cb); };
   }

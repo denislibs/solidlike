@@ -9,3 +9,10 @@ test-results/
 .claude/
 .playwright-mcp/
 shop-*.png
+
+# shop-api runtime data
+examples/shop-api/data/*.db
+examples/shop-api/data/*.db-shm
+examples/shop-api/data/*.db-wal
+examples/shop-api/uploads/*
+!examples/shop-api/uploads/.gitkeep

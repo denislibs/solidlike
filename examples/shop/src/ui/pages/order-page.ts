@@ -1,6 +1,5 @@
 import { Component, FlintElement, html, derived, inject } from '@flint/core';
 import { OrderService } from '../../application/order.service.js';
-import { CatalogService } from '../../application/catalog.service.js';
 import { RouterService } from '@flint/router';
 import { formatMoney, multiplyMoney } from '../../domain/money.js';
 import { canCancel, isFinalStatus } from '../../domain/order.js';
@@ -11,7 +10,6 @@ import '../components/delivery-info.js';
 @Component({ selector: 'order-page', shadow: 'none' })
 export class OrderPage extends FlintElement {
   #orders = inject(OrderService);
-  #catalog = inject(CatalogService);
   #router = inject(RouterService);
 
   order = derived(() => {
@@ -100,24 +98,20 @@ export class OrderPage extends FlintElement {
               <section class="bg-white rounded-xl shadow-sm">
                 <h3 class="font-semibold text-slate-900 px-6 py-4 border-b border-slate-100">Состав заказа</h3>
                 <div class="divide-y divide-slate-100">
-                  ${o.items.map(it => {
-                    const p = this.#catalog.byId(it.productId);
-                    if (!p) return null;
-                    return html`
-                      <div key=${it.productId} class="px-6 py-4 flex items-center gap-4">
-                        <router-link to=${`/product/${p.id}`} class="w-16 h-16 rounded-lg bg-slate-100 overflow-hidden flex-shrink-0">
-                          <img src=${p.image} alt=${p.name} class="w-full h-full object-cover">
+                  ${o.items.map(it => html`
+                    <div key=${it.productId} class="px-6 py-4 flex items-center gap-4">
+                      <router-link to=${`/product/${it.productId}`} class="w-16 h-16 rounded-lg bg-slate-50 overflow-hidden flex-shrink-0">
+                        <img src=${it.image} alt=${it.name} class="w-full h-full object-contain p-1">
+                      </router-link>
+                      <div class="flex-1 min-w-0">
+                        <router-link to=${`/product/${it.productId}`} class="block">
+                          <div class="font-medium text-slate-900 truncate hover:text-brand-600 transition">${it.name}</div>
                         </router-link>
-                        <div class="flex-1 min-w-0">
-                          <router-link to=${`/product/${p.id}`} class="block">
-                            <div class="font-medium text-slate-900 truncate hover:text-brand-600 transition">${p.name}</div>
-                          </router-link>
-                          <div class="text-sm text-slate-500 mt-0.5">${formatMoney(p.price)} × ${it.quantity}</div>
-                        </div>
-                        <div class="font-semibold text-slate-900 text-sm">${formatMoney(multiplyMoney(p.price, it.quantity))}</div>
+                        <div class="text-sm text-slate-500 mt-0.5">${formatMoney(it.price)} × ${it.quantity}</div>
                       </div>
-                    `;
-                  })}
+                      <div class="font-semibold text-slate-900 text-sm">${formatMoney(multiplyMoney(it.price, it.quantity))}</div>
+                    </div>
+                  `)}
                 </div>
                 <div class="px-6 py-4 border-t border-slate-100 space-y-2 text-sm">
                   <div class="flex justify-between">

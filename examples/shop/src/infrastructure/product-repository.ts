@@ -1,48 +1,96 @@
 import { signal, derived, inject } from '@flint/core';
-import type { Product, Category } from '../domain/product.js';
+import type { Product } from '../domain/product.js';
 import { HttpService } from './http.service.js';
 
-const PRODUCTS_URL = '/src/data/products.json';
-// Artificial delay so the skeleton state is clearly visible in the demo.
-// In a real app this would be 0 (no artificial delay).
-const DEMO_FETCH_DELAY_MS = 1500;
+export interface ProductListQuery {
+  categoryId?: string;
+  storeId?: string;
+  q?: string;
+  sort?: 'popularity' | 'price-asc' | 'price-desc' | 'name' | 'newest' | 'rating';
+  inStock?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ProductListResult {
+  items: Product[];
+  total: number;
+  limit: number;
+  offset: number;
+}
 
 export class ProductRepository {
   #http = inject(HttpService);
 
-  #products = signal<Product[]>([]);
-  #status = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  #error = signal<string | null>(null);
+  #byId = new Map<string, Product>();
+  #idsLoading = new Map<string, Promise<Product | undefined>>();
 
-  isLoading = derived(() => this.#status.value === 'loading' || this.#status.value === 'idle');
-  isReady = derived(() => this.#status.value === 'ready');
-  error = derived(() => this.#error.value);
+  // Last-result for category/store browse pages — used to satisfy `byId` lookups
+  // for products that have already appeared in some list view (avoids a round-trip
+  // when navigating from a list page into a product detail).
+  #lastList = signal<Product[]>([]);
+  #listStatus = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  #listError = signal<string | null>(null);
 
-  constructor() {
-    void this.load();
-  }
+  isLoading = derived(() => this.#listStatus.value === 'loading');
+  isReady = derived(() => this.#listStatus.value === 'ready');
+  error = derived(() => this.#listError.value);
 
-  list(): Product[] { return this.#products.value; }
+  list(): Product[] { return this.#lastList.value; }
 
   byId(id: string): Product | undefined {
-    return this.#products.value.find(p => p.id === id);
+    return this.#byId.get(id);
   }
 
-  byCategory(category: Category): Product[] {
-    return this.#products.value.filter(p => p.category === category);
+  /** Fetch a single product by id (cached after first fetch). */
+  async fetchById(id: string): Promise<Product | undefined> {
+    const cached = this.#byId.get(id);
+    if (cached) return cached;
+    const pending = this.#idsLoading.get(id);
+    if (pending) return pending;
+    const promise = (async () => {
+      try {
+        const p = await this.#http.getJson<Product>(`/api/products/${encodeURIComponent(id)}`);
+        this.#byId.set(p.id, p);
+        return p;
+      } catch (e) {
+        if (e instanceof Error && e.message.includes('404')) return undefined;
+        throw e;
+      } finally {
+        this.#idsLoading.delete(id);
+      }
+    })();
+    this.#idsLoading.set(id, promise);
+    return promise;
   }
 
-  async load(): Promise<void> {
-    if (this.#status.peek() === 'loading' || this.#status.peek() === 'ready') return;
-    this.#status.value = 'loading';
-    this.#error.value = null;
+  async query(q: ProductListQuery): Promise<ProductListResult> {
+    this.#listStatus.value = 'loading';
+    this.#listError.value = null;
     try {
-      const list = await this.#http.getJson<Product[]>(PRODUCTS_URL, { delayMs: DEMO_FETCH_DELAY_MS });
-      this.#products.value = list;
-      this.#status.value = 'ready';
+      const result = await this.#http.getJson<ProductListResult>('/api/products', {
+        query: {
+          categoryId: q.categoryId,
+          storeId: q.storeId,
+          q: q.q,
+          sort: q.sort,
+          inStock: q.inStock ? 'true' : undefined,
+          limit: q.limit,
+          offset: q.offset,
+        },
+      });
+      for (const p of result.items) this.#byId.set(p.id, p);
+      this.#lastList.value = result.items;
+      this.#listStatus.value = 'ready';
+      return result;
     } catch (e) {
-      this.#error.value = e instanceof Error ? e.message : String(e);
-      this.#status.value = 'error';
+      this.#listError.value = e instanceof Error ? e.message : String(e);
+      this.#listStatus.value = 'error';
+      throw e;
     }
   }
+
+  /** Insert/replace a product in cache (used after seller create/update). */
+  upsert(p: Product): void { this.#byId.set(p.id, p); }
+  removeFromCache(id: string): void { this.#byId.delete(id); }
 }

@@ -2,11 +2,19 @@ import { Component, FlintElement, html } from '@flint/core';
 import { Storage } from './infrastructure/storage.js';
 import { HttpService } from './infrastructure/http.service.js';
 import { ProductRepository } from './infrastructure/product-repository.js';
+import { CategoryRepository } from './infrastructure/category-repository.js';
+import { StoreRepository } from './infrastructure/store-repository.js';
+import { ReviewRepository } from './infrastructure/review-repository.js';
 import { PickupPointRepository } from './infrastructure/pickup-point-repository.js';
 import { CatalogService } from './application/catalog.service.js';
+import { CategoryService } from './application/category.service.js';
+import { StoreService } from './application/store.service.js';
+import { ReviewService } from './application/review.service.js';
 import { CartService } from './application/cart.service.js';
 import { FavoritesService } from './application/favorites.service.js';
 import { OrderService } from './application/order.service.js';
+import { AuthService } from './application/auth.service.js';
+import { SellerService } from './application/seller.service.js';
 import './ui/layout/header.js';
 import './ui/layout/footer.js';
 
@@ -16,12 +24,20 @@ import './ui/layout/footer.js';
   providers: [
     Storage,
     HttpService,
+    AuthService,
     ProductRepository,
+    CategoryRepository,
+    StoreRepository,
+    ReviewRepository,
     PickupPointRepository,
     CatalogService,
+    CategoryService,
+    StoreService,
+    ReviewService,
     CartService,
     FavoritesService,
     OrderService,
+    SellerService,
   ],
 })
 export class AppRoot extends FlintElement {

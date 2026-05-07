@@ -1,5 +1,7 @@
 import { Component, FlintElement, html, input, inject } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
+import { AuthService } from '../../application/auth.service.js';
+import { RouterService } from '@flint/router';
 
 @Component({ selector: 'add-to-cart-button', shadow: 'none' })
 export class AddToCartButton extends FlintElement {
@@ -8,11 +10,17 @@ export class AddToCartButton extends FlintElement {
   size = input<'sm' | 'md'>('md');
 
   #cart = inject(CartService);
+  #auth = inject(AuthService);
+  #router = inject(RouterService);
 
   #onClick = (e: Event) => {
     e.stopPropagation();
     e.preventDefault();
-    this.#cart.add(this.productId.value);
+    if (!this.#auth.isAuthenticated.peek()) {
+      void this.#router.push('/login');
+      return;
+    }
+    void this.#cart.add(this.productId.value);
   };
 
   render() {

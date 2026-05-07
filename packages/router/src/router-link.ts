@@ -2,7 +2,17 @@ import { Component, FlintElement, html, input, inject } from '@flint/core';
 import { RouterService } from './router-service.js';
 import type { RouteLocation } from './types.js';
 
-@Component({ selector: 'router-link' })
+const linkStyles = new CSSStyleSheet();
+linkStyles.replaceSync(`
+  :host { display: inline; }
+  a {
+    color: inherit;
+    text-decoration: inherit;
+    cursor: pointer;
+  }
+`);
+
+@Component({ selector: 'router-link', styles: linkStyles })
 export class RouterLink extends FlintElement {
   to          = input<string | RouteLocation>('');
   replace     = input(false);
