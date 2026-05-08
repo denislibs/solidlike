@@ -7,9 +7,10 @@ import { formatMoney } from '../../domain/money.js';
 import { ORDER_STATUS_LABELS } from '../../domain/order.js';
 import { SellerProductForm } from './seller-product-form.js';
 import { SellerStoreForm } from './seller-store-form.js';
+import { RouterLink } from '@flint/router';
 type Mode = 'idle' | 'add-product' | 'edit-store';
 
-@Component({ selector: 'store-owner-panel', shadow: 'none', imports: [SellerProductForm, SellerStoreForm] })
+@Component({ selector: 'store-owner-panel', shadow: 'none', imports: [SellerProductForm, SellerStoreForm, RouterLink] })
 export class StoreOwnerPanel extends FlintElement {
   #seller = inject(SellerService);
   #categories = inject(CategoryService);

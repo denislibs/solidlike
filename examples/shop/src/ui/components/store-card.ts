@@ -2,7 +2,10 @@ import { Component, FlintElement, html, input } from '@flint/core';
 import type { Store } from '../../domain/store.js';
 import { formatCount } from '../../domain/store.js';
 
-@Component({ selector: 'store-card', shadow: 'none' })
+import { RouterLink } from '@flint/router';
+@Component({ selector: 'store-card', shadow: 'none',
+  imports: [RouterLink],
+})
 export class StoreCard extends FlintElement {
   store = input<Store | null>(null, { type: Object });
 

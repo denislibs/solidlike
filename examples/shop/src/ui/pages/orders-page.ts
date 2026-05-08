@@ -1,7 +1,8 @@
 import { Component, FlintElement, html, derived, inject } from '@flint/core';
 import { OrderService } from '../../application/order.service.js';
 import { OrderCard } from '../components/order-card.js';
-@Component({ selector: 'orders-page', shadow: 'none', imports: [OrderCard] })
+import { RouterLink } from '@flint/router';
+@Component({ selector: 'orders-page', shadow: 'none', imports: [OrderCard, RouterLink] })
 export class OrdersPage extends FlintElement {
   #orders = inject(OrderService);
 

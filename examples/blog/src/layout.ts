@@ -1,5 +1,6 @@
 import { Component, FlintElement, html, css } from '@flint/core';
 
+import { RouterLink, RouterOutlet } from '@flint/router';
 @Component({
   selector: 'blog-layout',
   styles: css`
@@ -8,6 +9,7 @@ import { Component, FlintElement, html, css } from '@flint/core';
     nav router-link::part(link), nav a { text-decoration: none; color: #06c; }
     footer { padding: 16px; color: #888; border-top: 1px solid #eee; }
   `,
+  imports: [RouterLink, RouterOutlet],
 })
 export class BlogLayout extends FlintElement {
   protected override render() {

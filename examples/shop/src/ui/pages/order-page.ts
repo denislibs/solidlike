@@ -1,12 +1,12 @@
 import { Component, FlintElement, html, derived, inject } from '@flint/core';
 import { OrderService } from '../../application/order.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { formatMoney, multiplyMoney } from '../../domain/money.js';
 import { canCancel, isFinalStatus } from '../../domain/order.js';
 import { OrderStatusBadge } from '../components/order-status-badge.js';
 import { OrderTimeline } from '../components/order-timeline.js';
 import { DeliveryInfo } from '../components/delivery-info.js';
-@Component({ selector: 'order-page', shadow: 'none', imports: [OrderStatusBadge, OrderTimeline, DeliveryInfo] })
+@Component({ selector: 'order-page', shadow: 'none', imports: [OrderStatusBadge, OrderTimeline, DeliveryInfo, RouterLink] })
 export class OrderPage extends FlintElement {
   #orders = inject(OrderService);
   #router = inject(RouterService);

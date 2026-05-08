@@ -1,5 +1,6 @@
 import { Component, FlintElement, html, css } from '@flint/core';
 
+import { RouterLink } from '@flint/router';
 @Component({
   selector: 'home-page',
   styles: css`
@@ -7,6 +8,7 @@ import { Component, FlintElement, html, css } from '@flint/core';
     ul { list-style: none; padding: 0; }
     li { margin: 8px 0; }
   `,
+  imports: [RouterLink],
 })
 export class HomePage extends FlintElement {
   protected override render() {

@@ -1,7 +1,10 @@
 import { Component, FlintElement, html, input } from '@flint/core';
 import type { Category } from '../../domain/category.js';
 
-@Component({ selector: 'category-tile', shadow: 'none' })
+import { RouterLink } from '@flint/router';
+@Component({ selector: 'category-tile', shadow: 'none',
+  imports: [RouterLink],
+})
 export class CategoryTile extends FlintElement {
   category = input<Category | null>(null, { type: Object });
 

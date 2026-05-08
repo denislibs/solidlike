@@ -3,7 +3,7 @@ export { resource } from './resource.js';
 export type { Resource, ResourceOptions } from './resource.js';
 export { html } from './template.js';
 export { css } from './styles.js';
-export { Component as FlintElement } from './component.js';
+export { Component as FlintElement, bootstrap } from './component.js';
 export type { OnMount, OnUnmount } from './component.js';
 export { Component, getComponentConfig, getComponentSelector, ensureRegistered, ensureRegisteredDeep } from './decorator.js';
 export type { ComponentConfig } from './decorator.js';

@@ -3,7 +3,7 @@ import type { OnMount } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { OrderService } from '../../application/order.service.js';
 import { PickupPointRepository } from '../../infrastructure/pickup-point-repository.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { formatMoney, addMoney } from '../../domain/money.js';
 import { createForm, control, group, FormField } from '@flint/forms';
 import type { FormControl } from '@flint/forms';
@@ -42,7 +42,7 @@ type DeliveryControls = {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-@Component({ selector: 'checkout-page', shadow: 'none', imports: [PriceTag, PickupPointSelector] })
+@Component({ selector: 'checkout-page', shadow: 'none', imports: [PriceTag, PickupPointSelector, RouterLink, FormField] })
 export class CheckoutPage extends FlintElement implements OnMount {
   #cart = inject(CartService);
   #orders = inject(OrderService);

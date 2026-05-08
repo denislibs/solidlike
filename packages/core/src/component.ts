@@ -3,7 +3,7 @@ import { mount, html, type MountedTemplate } from './template.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
 import { camelToKebab } from './utils.js';
-import { getComponentConfig, ensureRegisteredDeep, collectImportSelectors } from './decorator.js';
+import { getComponentConfig, getComponentSelector, ensureRegisteredDeep, collectImportSelectors } from './decorator.js';
 import { validateRegisteredTags } from './dev.js';
 import { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 import type { ProviderEntry } from './injector.js';
@@ -280,4 +280,53 @@ function projectLightDomSlots(host: HTMLElement, captured: readonly Node[]): voi
     if (matched.has(node)) continue;
     if (node.parentNode === host) host.removeChild(node);
   }
+}
+
+/**
+ * Mount a Flint component as the root of an app. Force-registers the class
+ * and every component in its transitive `imports` graph, then creates the
+ * element and appends it to `host` (default `document.body`).
+ *
+ * This is the explicit replacement for the implicit "import = registered"
+ * side-effect — every Flint app calls `bootstrap()` exactly once at startup
+ * to anchor its component tree.
+ *
+ * @example
+ * ```ts
+ * import { createRouter } from '@flint/router';
+ * import { bootstrap } from '@flint/core';
+ * import { AppRoot } from './app-root.js';
+ *
+ * createRouter([...]);
+ * bootstrap(AppRoot);                    // → appends to document.body
+ * bootstrap(MyWidget, '#widget-host');   // → CSS-selector target
+ * bootstrap(MyWidget, someElement);      // → Element target
+ * ```
+ */
+export function bootstrap<E extends HTMLElement>(
+  RootClass: typeof Component,
+  host: Element | string = 'body',
+): E {
+  ensureRegisteredDeep(RootClass);
+
+  const selector = getComponentSelector(RootClass);
+  if (!selector) {
+    throw new Error(
+      'Flint: bootstrap() requires a class decorated with @Component({ selector: ... })',
+    );
+  }
+
+  const target =
+    typeof host === 'string'
+      ? (document.querySelector(host) ?? null)
+      : host;
+  if (!target) {
+    throw new Error(
+      `Flint: bootstrap() target ${typeof host === 'string' ? `"${host}"` : 'element'} not found`,
+    );
+  }
+
+  const el = document.createElement(selector) as E;
+  target.appendChild(el);
+  return el;
 }

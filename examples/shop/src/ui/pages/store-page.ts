@@ -5,7 +5,7 @@ import { CategoryService } from '../../application/category.service.js';
 import { SellerService } from '../../application/seller.service.js';
 import { ProductRepository } from '../../infrastructure/product-repository.js';
 import { StoreRepository } from '../../infrastructure/store-repository.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import type { Product } from '../../domain/product.js';
 import type { SortBy } from '../../application/catalog.service.js';
 import { formatCount } from '../../domain/store.js';
@@ -13,7 +13,7 @@ import { ProductCard } from '../components/product-card.js';
 import { ProductCardSkeleton } from '../components/product-card-skeleton.js';
 import { StoreFavoriteButton } from '../components/store-favorite-button.js';
 import { StoreOwnerPanel } from '../components/store-owner-panel.js';
-@Component({ selector: 'store-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton, StoreFavoriteButton, StoreOwnerPanel] })
+@Component({ selector: 'store-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton, StoreFavoriteButton, StoreOwnerPanel, RouterLink] })
 export class StorePage extends FlintElement implements OnMount {
   #stores = inject(StoreService);
   #categories = inject(CategoryService);

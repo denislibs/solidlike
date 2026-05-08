@@ -4,7 +4,10 @@ import { CategoryService } from '../../application/category.service.js';
 import { ProductRepository } from '../../infrastructure/product-repository.js';
 import type { Product } from '../../domain/product.js';
 
-@Component({ selector: 'category-menu', shadow: 'none' })
+import { RouterLink } from '@flint/router';
+@Component({ selector: 'category-menu', shadow: 'none',
+  imports: [RouterLink],
+})
 export class CategoryMenu extends FlintElement implements OnMount, OnUnmount {
   #categories = inject(CategoryService);
   #repo = inject(ProductRepository);

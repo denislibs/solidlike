@@ -2,12 +2,12 @@ import { Component, FlintElement, html, derived, inject, effect } from '@flint/c
 import type { OnMount, OnUnmount } from '@flint/core';
 import { CatalogService, type SortBy } from '../../application/catalog.service.js';
 import { CategoryService } from '../../application/category.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { ProductCard } from '../components/product-card.js';
 import { ProductCardSkeleton } from '../components/product-card-skeleton.js';
 const SKELETON_COUNT = 8;
 
-@Component({ selector: 'category-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton] })
+@Component({ selector: 'category-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton, RouterLink] })
 export class CategoryPage extends FlintElement implements OnMount, OnUnmount {
   #catalog = inject(CatalogService);
   #categories = inject(CategoryService);

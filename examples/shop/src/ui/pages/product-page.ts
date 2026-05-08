@@ -8,7 +8,7 @@ import { SellerService } from '../../application/seller.service.js';
 import { ReviewService } from '../../application/review.service.js';
 import { ProductRepository } from '../../infrastructure/product-repository.js';
 import { RecentService } from '../../application/recent.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import type { Product } from '../../domain/product.js';
 import type { Review } from '../../domain/review.js';
 import { PriceTag } from '../components/price-tag.js';
@@ -20,7 +20,7 @@ import { StoreMini } from '../components/store-mini.js';
 import { ReviewList } from '../components/review-list.js';
 import { ProductRow } from '../components/product-row.js';
 import { SellerProductForm } from '../components/seller-product-form.js';
-@Component({ selector: 'product-page', shadow: 'none', imports: [PriceTag, FavoriteButton, QtyInput, ProductGallery, ProductSpecs, StoreMini, ReviewList, ProductRow, SellerProductForm] })
+@Component({ selector: 'product-page', shadow: 'none', imports: [PriceTag, FavoriteButton, QtyInput, ProductGallery, ProductSpecs, StoreMini, ReviewList, ProductRow, SellerProductForm, RouterLink] })
 export class ProductPage extends FlintElement implements OnMount {
   #cart = inject(CartService);
   #auth = inject(AuthService);

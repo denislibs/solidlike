@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, FlintElement, html, setCurrentInjector, getRootInjector } from '@flint/core';
+import { Component, FlintElement, html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
 import { control } from '../src/factories.js';
 import { FormField } from '../src/form-field.js';
 
-void FormField;
+ensureRegistered(FormField);
 
 beforeEach(() => {
   (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
@@ -30,9 +30,7 @@ describe('<form-field>', () => {
         </form-field>`;
       }
     }
-    void Host;
-
-    await flush();
+    ensureRegistered(Host);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -68,9 +66,7 @@ describe('<form-field>', () => {
         </form-field>`;
       }
     }
-    void Host;
-
-    await flush();
+    ensureRegistered(Host);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -102,9 +98,7 @@ describe('<form-field>', () => {
         </form-field>`;
       }
     }
-    void Host;
-
-    await flush();
+    ensureRegistered(Host);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -133,9 +127,7 @@ describe('<form-field>', () => {
         </form-field>`;
       }
     }
-    void Host;
-
-    await flush();
+    ensureRegistered(Host);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -166,9 +158,7 @@ describe('<form-field>', () => {
         </form-field>`;
       }
     }
-    void Host;
-
-    await flush();
+    ensureRegistered(Host);
 
     const el = document.createElement(sel);
     document.body.append(el);

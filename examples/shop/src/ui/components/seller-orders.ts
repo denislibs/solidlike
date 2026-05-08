@@ -5,6 +5,7 @@ import { formatMoney, multiplyMoney } from '../../domain/money.js';
 import { ORDER_STATUS_LABELS, isFinalStatus, canCancel } from '../../domain/order.js';
 import type { OrderStatus } from '../../domain/order.js';
 
+import { RouterLink } from '@flint/router';
 const STATUS_BADGE: Record<OrderStatus, string> = {
   pending:    'bg-amber-100 text-amber-800',
   paid:       'bg-blue-100 text-blue-800',
@@ -23,7 +24,9 @@ const NEXT_LABEL: Partial<Record<OrderStatus, string>> = {
   shipped:    'Отметить как доставлен',
 };
 
-@Component({ selector: 'seller-orders', shadow: 'none' })
+@Component({ selector: 'seller-orders', shadow: 'none',
+  imports: [RouterLink],
+})
 export class SellerOrders extends FlintElement {
   #seller = inject(SellerService);
 

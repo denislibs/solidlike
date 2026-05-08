@@ -1,4 +1,4 @@
-import { Component, FlintElement, signal, html, css, inject } from '@flint/core';
+import { Component, FlintElement, signal, html, css, inject, bootstrap } from '@flint/core';
 import type { Todo, Filter } from './types.js';
 import { TodoInput } from './todo-input.js';
 import { TodoList } from './todo-list.js';
@@ -17,6 +17,7 @@ import { ThemeService } from './services/theme.service.js';
     footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; gap: 8px; }
   `,
   providers: [ThemeService],
+  imports: [TodoInput, TodoList, TodoFilter, ThemeToggle],
 })
 export class TodoApp extends FlintElement {
   todos  = signal<Todo[]>([]);
@@ -68,3 +69,5 @@ export class TodoApp extends FlintElement {
     `;
   }
 }
+
+bootstrap(TodoApp);

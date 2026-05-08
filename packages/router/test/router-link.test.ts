@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, FlintElement, html, setCurrentInjector, getRootInjector } from '@flint/core';
+import { Component, FlintElement, html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
 import { createRouter } from '../src/create-router.js';
 import { RouterLink } from '../src/router-link.js';
 import type { RouteRecord } from '../src/types.js';
 
-// Wait for @Component queueMicrotask registrations to complete
+// Microtask drain helper for any code that schedules via queueMicrotask
+// (e.g. derived effects).
 function flushMicrotasks(): Promise<void> {
   return new Promise(r => queueMicrotask(() => r(undefined)));
 }
@@ -14,8 +15,10 @@ class StubPage extends FlintElement {
   render() { return html`<span></span>`; }
 }
 
-// Ensure router-link custom element is registered via its decorator
-void RouterLink;
+// Explicit registration: no auto-define on import. Tests below construct
+// these classes via document.createElement(selector).
+ensureRegistered(RouterLink);
+ensureRegistered(StubPage);
 
 const routes: RouteRecord[] = [
   { path: '/', name: 'home', component: StubPage },
@@ -40,9 +43,7 @@ describe('<router-link>', () => {
     class App extends FlintElement {
       render() { return html`<router-link to="/about">About</router-link>`; }
     }
-
-    await flushMicrotasks();
-
+    ensureRegistered(App);
     const el = new App();
     document.body.appendChild(el);
     await Promise.resolve();
@@ -63,9 +64,7 @@ describe('<router-link>', () => {
     class App extends FlintElement {
       render() { return html`<router-link to="/about">About</router-link>`; }
     }
-
-    await flushMicrotasks();
-
+    ensureRegistered(App);
     const el = new App();
     document.body.appendChild(el);
     await Promise.resolve();
@@ -87,9 +86,7 @@ describe('<router-link>', () => {
     class App extends FlintElement {
       render() { return html`<router-link to="/about" active-class="active">About</router-link>`; }
     }
-
-    await flushMicrotasks();
-
+    ensureRegistered(App);
     const el = new App();
     document.body.appendChild(el);
     await Promise.resolve();
@@ -109,9 +106,7 @@ describe('<router-link>', () => {
     class App extends FlintElement {
       render() { return html`<router-link to="/about" active-class="active">About</router-link>`; }
     }
-
-    await flushMicrotasks();
-
+    ensureRegistered(App);
     const el = new App();
     document.body.appendChild(el);
     await Promise.resolve();

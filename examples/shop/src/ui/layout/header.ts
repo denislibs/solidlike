@@ -4,10 +4,10 @@ import { CartService } from '../../application/cart.service.js';
 import { FavoritesService } from '../../application/favorites.service.js';
 import { OrderService } from '../../application/order.service.js';
 import { CatalogService } from '../../application/catalog.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { CategoryMenu } from '../components/category-menu.js';
 import { UserMenu } from '../components/user-menu.js';
-@Component({ selector: 'app-header', shadow: 'none', imports: [CategoryMenu, UserMenu] })
+@Component({ selector: 'app-header', shadow: 'none', imports: [CategoryMenu, UserMenu, RouterLink] })
 export class AppHeader extends FlintElement implements OnMount, OnUnmount {
   #cart = inject(CartService);
   #favorites = inject(FavoritesService);

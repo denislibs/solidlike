@@ -1,10 +1,12 @@
 import { Component, FlintElement, html, signal, inject } from '@flint/core';
 import type { OnMount, OnUnmount } from '@flint/core';
 import { AuthService } from '../../application/auth.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { isSeller } from '../../domain/user.js';
 
-@Component({ selector: 'user-menu', shadow: 'none' })
+@Component({ selector: 'user-menu', shadow: 'none',
+  imports: [RouterLink],
+})
 export class UserMenu extends FlintElement implements OnMount, OnUnmount {
   #auth = inject(AuthService);
   #router = inject(RouterService);

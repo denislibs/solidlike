@@ -1,16 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { Component, getComponentConfig, getComponentSelector } from '../src/decorator.js';
+import { Component, getComponentConfig, getComponentSelector, ensureRegistered } from '../src/decorator.js';
 import { css } from '../src/styles.js';
 
 describe('Component decorator', () => {
   let counter = 0;
   const uniqueSelector = () => `x-deco-${++counter}`;
 
-  it('registers Custom Element with given selector', async () => {
+  it('registers Custom Element via ensureRegistered (no auto-define on import)', () => {
     const sel = uniqueSelector();
     @Component({ selector: sel })
     class TestEl extends HTMLElement {}
-    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+    // Importing the module no longer auto-defines — registration is explicit.
+    expect(customElements.get(sel)).toBeUndefined();
+    ensureRegistered(TestEl);
     expect(customElements.get(sel)).toBe(TestEl);
   });
 
@@ -42,23 +44,23 @@ describe('Component decorator', () => {
     }).toThrow(/selector/i);
   });
 
-  it('no-op when re-registering same class with same selector', async () => {
+  it('no-op when re-registering same class with same selector', () => {
     const sel = uniqueSelector();
     @Component({ selector: sel })
     class TestEl extends HTMLElement {}
-    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+    ensureRegistered(TestEl);
     expect(() => {
       Component({ selector: sel })(TestEl);
     }).not.toThrow();
-    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+    ensureRegistered(TestEl);
     expect(customElements.get(sel)).toBe(TestEl);
   });
 
-  it('throws when registering different class on same selector', async () => {
+  it('throws when registering different class on same selector', () => {
     const sel = uniqueSelector();
     @Component({ selector: sel })
     class TestEl extends HTMLElement {}
-    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+    ensureRegistered(TestEl);
 
     expect(() => {
       @Component({ selector: sel })

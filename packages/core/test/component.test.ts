@@ -29,8 +29,7 @@ describe('Component', () => {
     class Hello extends ComponentBase {
       render() { return html`<p>hi</p>`; }
     }
-    void Hello;
-    await flushMicrotasks();
+    ensureRegistered(Hello);
 
     const el = document.createElement(sel) as Hello;
     document.body.appendChild(el);
@@ -46,8 +45,7 @@ describe('Component', () => {
     class Styled extends ComponentBase {
       render() { return html`<p>x</p>`; }
     }
-    void Styled;
-    await flushMicrotasks();
+    ensureRegistered(Styled);
 
     const el = document.createElement(sel) as Styled;
     document.body.appendChild(el);
@@ -65,8 +63,7 @@ describe('Component lifecycle (Stage 4)', () => {
       onMount() { onMountSpy(); }
       render() { return html`<div></div>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -80,8 +77,7 @@ describe('Component lifecycle (Stage 4)', () => {
     class TestEl extends ComponentBase {
       render() { return html`<div></div>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -97,8 +93,7 @@ describe('Component lifecycle (Stage 4)', () => {
       onUnmount() { onUnmountSpy(); }
       render() { return html`<div></div>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -114,8 +109,7 @@ describe('Component lifecycle (Stage 4)', () => {
       onClick = () => this.changed.emit(42);
       render() { return html`<button @click=${this.onClick}>x</button>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel) as TestEl;
     document.body.append(el);
@@ -133,8 +127,7 @@ describe('Component lifecycle (Stage 4)', () => {
       count = input(0);
       render() { return html`<span>${this.count}</span>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel) as TestEl;
     document.body.append(el);
@@ -152,8 +145,7 @@ describe('Component lifecycle (Stage 4)', () => {
       onMount() { this.logger.log('hi'); }
       render() { return html`<div></div>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel) as TestEl;
     document.body.append(el);
@@ -170,8 +162,7 @@ describe('Component lifecycle (Stage 4)', () => {
       svc = inject(Service);
       render() { return html`<div></div>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
     const el = document.createElement(sel) as TestEl;
     document.body.append(el);
     expect(el.svc).toBeInstanceOf(Service);
@@ -189,7 +180,7 @@ describe('Component lifecycle (Stage 4)', () => {
       svc = inject(Service);
       render() { return html`<span>${() => this.svc.tag}</span>`; }
     }
-    void Child;
+    ensureRegistered(Child);
 
     // Build the parent's render() by interpolating the dynamic child selector
     // through innerHTML on a template element to avoid html-parser ambiguity
@@ -206,8 +197,7 @@ describe('Component lifecycle (Stage 4)', () => {
         return html`<div>${div}</div>`;
       }
     }
-    void Parent;
-    await flushMicrotasks();
+    ensureRegistered(Parent);
 
     const el = document.createElement(parentSel) as Parent;
     document.body.append(el);
@@ -228,7 +218,7 @@ describe('Component lifecycle (Stage 4)', () => {
       l = inject(L);
       render() { return html`<i>${() => this.l.id}</i>`; }
     }
-    void B;
+    ensureRegistered(B);
 
     @Component({ selector: ASel, providers: [{ provide: L, useFactory: () => ({ id: 42 } as L) }] })
     class A extends ComponentBase {
@@ -238,8 +228,7 @@ describe('Component lifecycle (Stage 4)', () => {
         return html`<div>${wrap}</div>`;
       }
     }
-    void A;
-    await flushMicrotasks();
+    ensureRegistered(A);
 
     const el = document.createElement(ASel) as A;
     document.body.append(el);
@@ -255,8 +244,7 @@ describe('Component lifecycle (Stage 4)', () => {
     class TestEl extends ComponentBase {
       render() { return html`<span class="light">x</span>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel);
     document.body.append(el);
@@ -272,8 +260,7 @@ describe('Component lifecycle (Stage 4)', () => {
       name = input.required<string>();
       render() { return html`<div></div>`; }
     }
-    void TestEl;
-    await flushMicrotasks();
+    ensureRegistered(TestEl);
 
     const el = document.createElement(sel);
     expect(() => document.body.append(el)).toThrow(/required/i);
@@ -293,8 +280,7 @@ describe('Component — lifecycle (legacy, migrated)', () => {
       onUnmount() { unmounts++; }
       render() { return html`<span>${this.count}</span>`; }
     }
-    void Lifed;
-    await flushMicrotasks();
+    ensureRegistered(Lifed);
 
     const el = document.createElement(sel) as Lifed;
     document.body.appendChild(el);
@@ -314,8 +300,7 @@ describe('Component — lifecycle (legacy, migrated)', () => {
       }
       render() { return html`<span></span>`; }
     }
-    void Watch;
-    await flushMicrotasks();
+    ensureRegistered(Watch);
 
     const el = document.createElement(sel) as Watch;
     document.body.appendChild(el);
@@ -339,8 +324,7 @@ describe('Component — lifecycle (legacy, migrated)', () => {
         return html`<span>${() => { renders++; return this.n.value; }}</span>`;
       }
     }
-    void Counter;
-    await flushMicrotasks();
+    ensureRegistered(Counter);
 
     const el = document.createElement(sel) as Counter;
     document.body.appendChild(el);
@@ -364,8 +348,7 @@ describe('Component — lifecycle (legacy, migrated)', () => {
         return html`<ul>${() => this.items.value.map(it => html`<li key=${it.id}>${() => { renders++; return it.txt.value; }}</li>`)}</ul>`;
       }
     }
-    void TodoApp;
-    await flushMicrotasks();
+    ensureRegistered(TodoApp);
 
     const el = document.createElement(sel) as TodoApp;
     document.body.appendChild(el);
@@ -397,8 +380,7 @@ describe('light-DOM slot projection (shadow:none polyfill)', () => {
     class Card extends ComponentBase {
       render() { return html`<div class="card"><slot></slot></div>`; }
     }
-    void Card;
-    await flushMicrotasks();
+    ensureRegistered(Card);
 
     const host = document.createElement(sel);
     const child = document.createElement('p');
@@ -424,8 +406,7 @@ describe('light-DOM slot projection (shadow:none polyfill)', () => {
         `;
       }
     }
-    void Card;
-    await flushMicrotasks();
+    ensureRegistered(Card);
 
     const host = document.createElement(sel);
     const title = document.createElement('h2'); title.setAttribute('slot', 'title'); title.textContent = 'T';
@@ -445,8 +426,7 @@ describe('light-DOM slot projection (shadow:none polyfill)', () => {
     class Card extends ComponentBase {
       render() { return html`<div><slot><span>fallback</span></slot></div>`; }
     }
-    void Card;
-    await flushMicrotasks();
+    ensureRegistered(Card);
 
     const host = document.createElement(sel);
     document.body.appendChild(host);
@@ -463,14 +443,13 @@ describe('light-DOM slot projection (shadow:none polyfill)', () => {
       onMount() { mounts++; }
       render() { return html`<span>inner</span>`; }
     }
-    void Inner;
+    ensureRegistered(Inner);
     const cardSel = uniqueSelector();
     @Component({ selector: cardSel, shadow: 'none' })
     class Card extends ComponentBase {
       render() { return html`<div><slot></slot></div>`; }
     }
-    void Card;
-    await flushMicrotasks();
+    ensureRegistered(Card);
 
     const host = document.createElement(cardSel);
     const inner = document.createElement(childSel);
@@ -486,8 +465,7 @@ describe('light-DOM slot projection (shadow:none polyfill)', () => {
     class Onlyheader extends ComponentBase {
       render() { return html`<div><slot name="header"></slot></div>`; }
     }
-    void Onlyheader;
-    await flushMicrotasks();
+    ensureRegistered(Onlyheader);
 
     const host = document.createElement(sel);
     const headerChild = document.createElement('h1'); headerChild.setAttribute('slot', 'header'); headerChild.textContent = 'H';
@@ -505,8 +483,7 @@ describe('light-DOM slot projection (shadow:none polyfill)', () => {
     class ShadowCard extends ComponentBase {
       render() { return html`<div class="card"><slot></slot></div>`; }
     }
-    void ShadowCard;
-    await flushMicrotasks();
+    ensureRegistered(ShadowCard);
 
     const host = document.createElement(sel);
     const child = document.createElement('p');
@@ -583,8 +560,7 @@ describe('imports + dev warning (registration)', () => {
     class Parent extends ComponentBase {
       render() { return html`<missing-component></missing-component>`; }
     }
-    void Parent;
-    await flushMicrotasks();
+    ensureRegistered(Parent);
 
     const el = document.createElement(parentSel);
     document.body.appendChild(el);
@@ -606,8 +582,7 @@ describe('imports + dev warning (registration)', () => {
     class Parent extends ComponentBase {
       render() { return html`<imp-child-c></imp-child-c>`; }
     }
-    void Parent;
-    await flushMicrotasks();
+    ensureRegistered(Parent);
 
     const el = document.createElement('imp-parent-c');
     document.body.appendChild(el);
@@ -637,8 +612,7 @@ describe('imports + dev warning (registration)', () => {
         `;
       }
     }
-    void Page;
-    await flushMicrotasks();
+    ensureRegistered(Page);
 
     const el = document.createElement('page-slot-1');
     document.body.appendChild(el);
@@ -670,8 +644,7 @@ describe('imports + dev warning (registration)', () => {
     class Page extends ComponentBase {
       render() { return html`<wrap-detail-1></wrap-detail-1>`; }
     }
-    void Page;
-    await flushMicrotasks();
+    ensureRegistered(Page);
 
     const el = document.createElement('page-detail-1');
     document.body.appendChild(el);
@@ -689,8 +662,7 @@ describe('imports + dev warning (registration)', () => {
     class Page extends ComponentBase {
       render() { return html`<missing-direct></missing-direct>`; }
     }
-    void Page;
-    await flushMicrotasks();
+    ensureRegistered(Page);
 
     const el = document.createElement('page-direct-1');
     document.body.appendChild(el);
@@ -714,8 +686,7 @@ describe('imports + dev warning (registration)', () => {
     class Parent extends ComponentBase {
       render() { return html`<also-missing></also-missing>`; }
     }
-    void Parent;
-    await flushMicrotasks();
+    ensureRegistered(Parent);
 
     const el = document.createElement(parentSel);
     document.body.appendChild(el);
@@ -735,8 +706,7 @@ describe('error boundary', () => {
         throw new Error('intentional');
       }
     }
-    void Boom;
-    await flushMicrotasks();
+    ensureRegistered(Boom);
 
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const el = document.createElement(sel) as Boom;
@@ -758,8 +728,7 @@ describe('error boundary', () => {
         return html`<p>custom fallback</p>`;
       }
     }
-    void CustomFallback;
-    await flushMicrotasks();
+    ensureRegistered(CustomFallback);
 
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const el = document.createElement(sel) as CustomFallback;
@@ -784,8 +753,7 @@ describe('error boundary', () => {
         `;
       }
     }
-    void Mixed;
-    await flushMicrotasks();
+    ensureRegistered(Mixed);
 
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const el = document.createElement(sel) as Mixed;

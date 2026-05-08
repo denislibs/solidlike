@@ -106,11 +106,15 @@ export function Component(
     selectorRegistry.set(config.selector, target);
     componentConfigs.set(target, config);
 
-    queueMicrotask(() => {
-      // Guard against the customElements registry as well (e.g. SSR or duplicate defines)
-      if (customElements.get(config.selector) == null) {
-        customElements.define(config.selector, target as CustomElementConstructor);
-      }
-    });
+    // Note: we deliberately do NOT call customElements.define() here.
+    // Importing a component module only stores its config; the element is
+    // registered with the browser only when:
+    //   - it appears in another component's `imports` and that component
+    //     mounts (transitive via `ensureRegisteredDeep`), OR
+    //   - it is the root passed to `bootstrap()`, OR
+    //   - the consumer calls `ensureRegistered(Class)` explicitly.
+    //
+    // This keeps registration fully explicit — no module-load side effects,
+    // no race conditions on microtask ordering.
   };
 }

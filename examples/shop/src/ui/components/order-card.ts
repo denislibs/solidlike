@@ -3,10 +3,12 @@ import type { Order } from "../../domain/order.js";
 import { formatMoney } from "../../domain/money.js";
 import { OrderStatusBadge } from "./order-status-badge.js";
 
+import { RouterLink } from '@flint/router';
+
 @Component({
   selector: "order-card",
   shadow: "none",
-  imports: [OrderStatusBadge],
+  imports: [OrderStatusBadge, RouterLink],
 })
 export class OrderCard extends FlintElement {
   order = input<Order | null>(null, { type: Object });

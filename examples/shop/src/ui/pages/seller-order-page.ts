@@ -1,6 +1,6 @@
 import { Component, FlintElement, html, derived, inject, resource } from '@flint/core';
 import type { OnMount } from '@flint/core';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { SellerService } from '../../application/seller.service.js';
 import type { SellerOrder, SellerOrderItem } from '../../application/seller.service.js';
 import { AuthService } from '../../application/auth.service.js';
@@ -43,7 +43,9 @@ const STATUS_BADGE: Record<OrderStatus, string> = {
   cancelled:  'bg-rose-100 text-rose-700',
 };
 
-@Component({ selector: 'seller-order-page', shadow: 'none' })
+@Component({ selector: 'seller-order-page', shadow: 'none',
+  imports: [RouterLink],
+})
 export class SellerOrderPage extends FlintElement implements OnMount {
   #router = inject(RouterService);
   #seller = inject(SellerService);

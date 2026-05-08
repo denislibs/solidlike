@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, FlintElement, html, setCurrentInjector, getRootInjector } from '@flint/core';
+import { Component, FlintElement, html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
 import { createRouter } from '../src/create-router.js';
 import { RouterOutlet } from '../src/router-outlet.js';
 import type { RouteRecord } from '../src/types.js';
 
-// Wait for @Component queueMicrotask registrations to complete
 function flushMicrotasks(): Promise<void> {
   return new Promise(r => queueMicrotask(() => r(undefined)));
 }
@@ -19,8 +18,9 @@ class AboutPage extends FlintElement {
   render() { return html`<h1>About</h1>`; }
 }
 
-// Ensure router-outlet custom element is registered via its decorator
-void RouterOutlet;
+ensureRegistered(RouterOutlet);
+ensureRegistered(HomePage);
+ensureRegistered(AboutPage);
 
 const routes: RouteRecord[] = [
   { path: '/', name: 'home', component: HomePage },
@@ -47,9 +47,7 @@ describe('<router-outlet>', () => {
     class App extends FlintElement {
       render() { return html`<router-outlet></router-outlet>`; }
     }
-
-    await flushMicrotasks();
-
+    ensureRegistered(App);
     const el = new App();
     document.body.appendChild(el);
     // Wait for connectedCallback + effect to run

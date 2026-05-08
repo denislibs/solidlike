@@ -7,10 +7,11 @@ import { CategoryGrid } from "../components/category-grid.js";
 import { ProductRow } from "../components/product-row.js";
 import { ProductCardSkeleton } from "../components/product-card-skeleton.js";
 
+import { RouterLink } from '@flint/router';
 @Component({
   selector: "home-page",
   shadow: "none",
-  imports: [CategoryGrid, ProductRow, ProductCardSkeleton],
+  imports: [CategoryGrid, ProductRow, ProductCardSkeleton, RouterLink],
 })
 export class HomePage extends FlintElement implements OnMount {
   #catalog = inject(CatalogService);

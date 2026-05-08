@@ -1,11 +1,11 @@
 import { Component, FlintElement, html, derived, inject } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { AuthService } from '../../application/auth.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { formatMoney, addMoney, multiplyMoney } from '../../domain/money.js';
 import { QtyInput } from '../components/qty-input.js';
 import { PriceTag } from '../components/price-tag.js';
-@Component({ selector: 'cart-page', shadow: 'none', imports: [QtyInput, PriceTag] })
+@Component({ selector: 'cart-page', shadow: 'none', imports: [QtyInput, PriceTag, RouterLink] })
 export class CartPage extends FlintElement {
   #cart = inject(CartService);
   #auth = inject(AuthService);

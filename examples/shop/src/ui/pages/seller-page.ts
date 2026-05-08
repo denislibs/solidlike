@@ -3,12 +3,12 @@ import type { OnMount } from '@flint/core';
 import { SellerService } from '../../application/seller.service.js';
 import { AuthService } from '../../application/auth.service.js';
 import { CategoryService } from '../../application/category.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 import { formatMoney } from '../../domain/money.js';
 import { SellerStoreForm } from '../components/seller-store-form.js';
 import { SellerProductForm } from '../components/seller-product-form.js';
 import { SellerOrders } from '../components/seller-orders.js';
-@Component({ selector: 'seller-page', shadow: 'none', imports: [SellerStoreForm, SellerProductForm, SellerOrders] })
+@Component({ selector: 'seller-page', shadow: 'none', imports: [SellerStoreForm, SellerProductForm, SellerOrders, RouterLink] })
 export class SellerPage extends FlintElement implements OnMount {
   #seller = inject(SellerService);
   #auth = inject(AuthService);

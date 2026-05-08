@@ -2,7 +2,8 @@ import { Component, FlintElement, html, derived, inject } from '@flint/core';
 import { FavoritesService } from '../../application/favorites.service.js';
 import { AuthService } from '../../application/auth.service.js';
 import { ProductCard } from '../components/product-card.js';
-@Component({ selector: 'favorites-page', shadow: 'none', imports: [ProductCard] })
+import { RouterLink } from '@flint/router';
+@Component({ selector: 'favorites-page', shadow: 'none', imports: [ProductCard, RouterLink] })
 export class FavoritesPage extends FlintElement {
   #favorites = inject(FavoritesService);
   #auth = inject(AuthService);

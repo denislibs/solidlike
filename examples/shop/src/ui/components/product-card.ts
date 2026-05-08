@@ -4,7 +4,8 @@ import { discountPercent } from '../../domain/product.js';
 import { PriceTag } from './price-tag.js';
 import { FavoriteButton } from './favorite-button.js';
 import { AddToCartButton } from './add-to-cart-button.js';
-@Component({ selector: 'product-card', shadow: 'none', imports: [PriceTag, FavoriteButton, AddToCartButton] })
+import { RouterLink } from '@flint/router';
+@Component({ selector: 'product-card', shadow: 'none', imports: [PriceTag, FavoriteButton, AddToCartButton, RouterLink] })
 export class ProductCard extends FlintElement {
   product = input<Product | null>(null);
 

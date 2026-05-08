@@ -1,7 +1,10 @@
 import { Component, FlintElement, html, input } from '@flint/core';
 import type { Store } from '../../domain/store.js';
 
-@Component({ selector: 'store-mini', shadow: 'none' })
+import { RouterLink } from '@flint/router';
+@Component({ selector: 'store-mini', shadow: 'none',
+  imports: [RouterLink],
+})
 export class StoreMini extends FlintElement {
   store = input<Store | null>(null, { type: Object });
 

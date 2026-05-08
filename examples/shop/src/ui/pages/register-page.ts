@@ -1,8 +1,10 @@
 import { Component, FlintElement, html, signal, inject } from '@flint/core';
 import { AuthService } from '../../application/auth.service.js';
-import { RouterService } from '@flint/router';
+import { RouterService, RouterLink } from '@flint/router';
 
-@Component({ selector: 'register-page', shadow: 'none' })
+@Component({ selector: 'register-page', shadow: 'none',
+  imports: [RouterLink],
+})
 export class RegisterPage extends FlintElement {
   #auth = inject(AuthService);
   #router = inject(RouterService);
