@@ -616,10 +616,11 @@ describe('imports + dev warning (registration)', () => {
     warnSpy.mockRestore();
   });
 
-  it('slot content does not trigger a warning on the parent', async () => {
-    // Wrapper with a default <slot>. Page puts an unknown tag inside it.
-    // The page should NOT warn — slot content is a black box from the
-    // page's POV (the wrapper owns what gets projected).
+  it('tag rendered inside a slot still belongs to the parent — must be in imports', async () => {
+    // The page wrote <unknown-passthrough> in its template — even though
+    // it ends up inside the wrapper's slot, the page is the one rendering
+    // it. Page must declare it. This is the strict semantic: imports
+    // describes WHAT YOU RENDER, not where it ends up after composition.
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     @Component({ selector: 'wrap-slot-1', shadow: 'none' })
@@ -642,12 +643,12 @@ describe('imports + dev warning (registration)', () => {
     const el = document.createElement('page-slot-1');
     document.body.appendChild(el);
 
-    // No warning even though <unknown-passthrough> is unregistered —
-    // it's slot content of <wrap-slot-1>, not page-slot-1's territory.
+    // Page rendered <unknown-passthrough> in its own template — even
+    // though it goes into a slot, the page is responsible.
     const calls = warnSpy.mock.calls.filter((c) =>
       String(c[0] ?? '').includes('unknown-passthrough'),
     );
-    expect(calls.length).toBe(0);
+    expect(calls.length).toBeGreaterThan(0);
     warnSpy.mockRestore();
   });
 

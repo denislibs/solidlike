@@ -192,6 +192,11 @@ export function resolvePath(root: Node, path: number[]): Node {
 export interface MountedTemplate {
   parts: Part[];
   values: unknown[];
+  /** Custom-element-named tags (containing a dash) found in the static
+   *  template. Used by the dev validator to attribute tags to the component
+   *  whose render() actually produced them — independently of where they
+   *  end up after slot projection or composition. */
+  customTags: ReadonlySet<string>;
 }
 
 export function mount(host: Node, result: TemplateResult): MountedTemplate {
@@ -208,11 +213,33 @@ export function mount(host: Node, result: TemplateResult): MountedTemplate {
   // plain properties that get clobbered when fields initialise on first
   // connection.
   const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
+  // Snapshot custom-element tags BEFORE appendChild — once appended the
+  // fragment is empty and child custom-elements may have started their own
+  // lifecycle, complicating the walk.
+  const customTags = collectCustomTags(fragment);
   setCurrentInjector(prevInjectorMount);
   const parts: Part[] = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   host.appendChild(fragment);
   for (const part of parts) commitFromValues(part, result.values);
-  return { parts, values: [...result.values] };
+  return { parts, values: [...result.values], customTags };
+}
+
+/** Collect every custom-element-named tag (contains `-`) in the fragment.
+ *  Returns a Set of lowercase tag names — these are the components this
+ *  template literal statically references. */
+function collectCustomTags(fragment: DocumentFragment): Set<string> {
+  const tags = new Set<string>();
+  const walker = (fragment.ownerDocument ?? document).createTreeWalker(
+    fragment,
+    1, // NodeFilter.SHOW_ELEMENT
+  );
+  let node = walker.nextNode() as Element | null;
+  while (node) {
+    const tag = node.tagName.toLowerCase();
+    if (tag.includes('-')) tags.add(tag);
+    node = walker.nextNode() as Element | null;
+  }
+  return tags;
 }
 
 export function getKey(result: TemplateResult): unknown | undefined {

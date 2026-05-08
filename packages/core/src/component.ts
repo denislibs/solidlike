@@ -3,7 +3,7 @@ import { mount, html, type MountedTemplate } from './template.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
 import { camelToKebab } from './utils.js';
-import { getComponentConfig, ensureRegisteredDeep } from './decorator.js';
+import { getComponentConfig, ensureRegisteredDeep, collectImportSelectors } from './decorator.js';
 import { validateRegisteredTags } from './dev.js';
 import { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 import type { ProviderEntry } from './injector.js';
@@ -162,17 +162,13 @@ export abstract class Component extends HTMLElement {
 
       if (lightChildren !== null) projectLightDomSlots(this, lightChildren);
 
-      // Dev-only: walk our rendered subtree and warn about custom-element
-      // tags that aren't registered. We exclude light-DOM children captured
-      // before mount — those came from the parent's render and are its
-      // responsibility, not ours. The walker also stops at custom elements
-      // (their own validator handles their template), so slot-projected
-      // content inside child components never triggers warnings here.
-      validateRegisteredTags(
-        useShadow ? this.shadowRoot! : this,
-        config.selector,
-        lightChildren !== null ? new Set<Node>(lightChildren) : undefined,
-      );
+      // Dev-only: every custom-element tag in our template literal must be
+      // declared in `imports`. Static analysis from the parsed fragment —
+      // tags rendered by child components are NOT in our fragment, so we
+      // never blame ourselves for their internals. Slot-content tags are
+      // in our fragment (we wrote them), so they correctly attribute here.
+      const allowedSelectors = collectImportSelectors(this.constructor);
+      validateRegisteredTags(this.mounted.customTags, config.selector, allowedSelectors);
     }
 
     if (typeof (this as unknown as Partial<OnMount>).onMount === 'function') {

@@ -71,6 +71,23 @@ export function ensureRegisteredDeep(target: Function): void {
   }
 }
 
+/**
+ * Return the set of selectors that this component's `imports` directly
+ * declares — used by the dev validator. Only direct imports count (not
+ * transitive): each component is responsible for declaring exactly the
+ * tags it renders in its own template, no leaking through child internals.
+ */
+export function collectImportSelectors(target: Function): Set<string> {
+  const selectors = new Set<string>();
+  const config = componentConfigs.get(target);
+  if (!config?.imports) return selectors;
+  for (const imported of config.imports) {
+    const cfg = componentConfigs.get(imported);
+    if (cfg?.selector) selectors.add(cfg.selector);
+  }
+  return selectors;
+}
+
 export function Component(
   config: ComponentConfig,
 ): (target: Function, context?: ClassDecoratorContext) => void {
