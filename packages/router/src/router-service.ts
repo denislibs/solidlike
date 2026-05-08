@@ -9,6 +9,11 @@ export class RouterService {
     return this._router.route;
   }
 
+  /** True while a navigation is in flight (lazy component load, async guard, etc.). */
+  get isPending(): Signal<boolean> {
+    return this._router.isPending;
+  }
+
   push(to: string | RouteLocation): Promise<NavigationResult> {
     return this._router.push(to);
   }

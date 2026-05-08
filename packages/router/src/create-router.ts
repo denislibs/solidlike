@@ -16,17 +16,30 @@ export interface RouterOptions {
 
 export class Router {
   readonly route: Signal<Route>;
+  /** True while one or more navigations are in flight (lazy load, async guard, etc.). */
+  readonly isPending: Signal<boolean>;
   readonly routes: RouteRecord[];
   readonly options: RouterOptions;
   readonly _beforeEachHooks: NavigationGuard[] = [];
   readonly _afterEachHooks: AfterNavigationHook[] = [];
   /** True until the first explicit push/replace call or the initial microtask fires. */
   _initialNavPending = true;
+  private _pendingCount = 0;
+
+  _pendingStart(): void {
+    this._pendingCount++;
+    if (this._pendingCount === 1) (this.isPending as Signal<boolean>).value = true;
+  }
+  _pendingEnd(): void {
+    this._pendingCount--;
+    if (this._pendingCount === 0) (this.isPending as Signal<boolean>).value = false;
+  }
 
   constructor(routes: RouteRecord[], options: RouterOptions = {}) {
     this.routes = routes;
     this.options = options;
     this.route = signal<Route>(this._buildInitial());
+    this.isPending = signal(false);
     // Kick off the initial navigation so lazy components are resolved.
     // Use queueMicrotask so the caller can finish setup (e.g. App.setRouter)
     // before the outlet effect runs and tries to render.

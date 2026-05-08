@@ -80,3 +80,34 @@ describe('lazy loading', () => {
     expect(r.route.peek().matched.at(-1)!._resolved).toBe(Stub);
   });
 });
+
+describe('isPending', () => {
+  it('starts false and is set true while a navigation is in flight', async () => {
+    let resolveImport: (mod: { default: typeof import('@flint/core').Component }) => void = () => {};
+    const lazy: () => Promise<{ default: typeof import('@flint/core').Component }> =
+      () => new Promise((resolve) => { resolveImport = resolve; });
+    const r = createRouter([
+      { path: '/', name: 'home', component: Stub },
+      { path: '/lazy', name: 'lazy', component: lazy },
+    ]);
+    expect(r.isPending.peek()).toBe(false);
+    const navP = r.push('/lazy');
+    expect(r.isPending.peek()).toBe(true);
+    resolveImport({ default: Stub });
+    await navP;
+    expect(r.isPending.peek()).toBe(false);
+  });
+
+  it('stays true across redirect chains', async () => {
+    const r = createRouter([
+      { path: '/', name: 'home', component: Stub },
+      { path: '/a', name: 'a', component: Stub, beforeEnter: () => '/b' },
+      { path: '/b', name: 'b', component: Stub },
+    ]);
+    const states: boolean[] = [];
+    r.isPending.subscribe(v => states.push(v));
+    await r.push('/a');
+    // Pending toggled true once at start, false once at end.
+    expect(states).toEqual([true, false]);
+  });
+});

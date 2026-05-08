@@ -11,17 +11,29 @@ export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | Even
 export interface ChildPart {
   kind: 'child';
   node: Comment | Text;
+  holeIndex: number;
   current: unknown;
   mounted: Node[];
   cleanup?: () => void;
   subParts?: Part[];   // child parts created when mounting a nested TemplateResult; disposed before next write
   items?: MountedItem[];
 }
-export interface AttributePart { kind: 'attribute'; node: Element; name: string; current: unknown; cleanup?: () => void; }
-export interface BooleanPart   { kind: 'boolean';   node: Element; name: string; current: unknown; cleanup?: () => void; }
-export interface PropertyPart  { kind: 'property';  node: Element; name: string; current: unknown; cleanup?: () => void; }
-export interface EventPart     { kind: 'event';     node: Element; name: string; current: unknown; }
+export interface AttributePart {
+  kind: 'attribute';
+  node: Element;
+  name: string;
+  holeIndex: number;
+  /** Multi-hole pattern: literal segments interleaved with hole indices. */
+  pattern?: (string | number)[];
+  current: unknown;
+  cleanup?: () => void;
+}
+export interface BooleanPart   { kind: 'boolean';   node: Element; name: string; holeIndex: number; current: unknown; cleanup?: () => void; }
+export interface PropertyPart  { kind: 'property';  node: Element; name: string; holeIndex: number; current: unknown; cleanup?: () => void; }
+export interface EventPart     { kind: 'event';     node: Element; name: string; holeIndex: number; current: unknown; }
 
+/** Commit a single-hole part with the given value. Used by tests and by
+ *  `commitFromValues` for non-pattern parts. */
 export function commitPart(part: Part, value: unknown): void {
   switch (part.kind) {
     case 'child':     return commitChild(part, value);
@@ -32,18 +44,46 @@ export function commitPart(part: Part, value: unknown): void {
   }
 }
 
+/** Commit a part by resolving its `holeIndex` (or `pattern`) against the
+ *  template's full `values` array. Used internally by mount/reconcile. */
+export function commitFromValues(part: Part, values: readonly unknown[]): void {
+  if (part.kind === 'attribute' && part.pattern) {
+    return commitMultiAttribute(part, values);
+  }
+  commitPart(part, values[part.holeIndex]);
+}
+
 function commitChild(part: ChildPart, value: unknown): void {
   // Effect lifecycle: this part's cleanup is disposed by Component on unmount via disposePart, or by the next commit.
+  // owned:false — registering with the injector would accumulate stale cleanup
+  // entries on every reconcile pass; parts already manage their own disposal.
   if (part.cleanup) { part.cleanup(); delete part.cleanup; }
   if (isSignal(value)) {
-    part.cleanup = effect(() => writeChild(part, (value as { value: unknown }).value));
+    part.cleanup = effect(() => {
+      try { writeChild(part, (value as { value: unknown }).value); }
+      catch (e) { writeRenderError(part, e); }
+    }, { owned: false });
     return;
   }
   if (typeof value === 'function') {
-    part.cleanup = effect(() => writeChild(part, (value as () => unknown)()));
+    part.cleanup = effect(() => {
+      try { writeChild(part, (value as () => unknown)()); }
+      catch (e) { writeRenderError(part, e); }
+    }, { owned: false });
     return;
   }
   writeChild(part, value);
+}
+
+function writeRenderError(part: ChildPart, err: unknown): void {
+  console.error('Flint: reactive render threw — replaced subtree with error placeholder', err);
+  const message = err instanceof Error ? err.message : String(err);
+  // Render an inline diagnostic node in the slot. Same `writeChild` path so
+  // tear-down semantics stay consistent.
+  const wrapper = document.createElement('span');
+  wrapper.style.cssText = 'display:inline-block;padding:2px 6px;background:#fee;color:#900;border:1px solid #f88;border-radius:4px;font:12px ui-monospace,monospace';
+  wrapper.textContent = `⚠️ render error: ${message}`;
+  writeChild(part, wrapper);
 }
 
 function writeChild(part: ChildPart, raw: unknown): void {
@@ -116,7 +156,7 @@ function renderToFragment(result: TemplateResult): { fragment: DocumentFragment;
   const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
   const nodes = [...fragment.childNodes];
   const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
-  for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
+  for (const part of parts) commitFromValues(part, result.values);
   return { fragment, nodes, parts };
 }
 
@@ -159,14 +199,14 @@ function reactive(part: { current: unknown; cleanup?: () => void }, value: unkno
     part.cleanup = effect(() => {
       const prev = setCurrentInjector(owner);
       try { write((value as { value: unknown }).value); } finally { setCurrentInjector(prev); }
-    });
+    }, { owned: false });
     return;
   }
   if (typeof value === 'function') {
     part.cleanup = effect(() => {
       const prev = setCurrentInjector(owner);
       try { write((value as () => unknown)()); } finally { setCurrentInjector(prev); }
-    });
+    }, { owned: false });
     return;
   }
   write(value);
@@ -181,6 +221,37 @@ function commitAttribute(part: AttributePart, value: unknown): void {
     else part.node.setAttribute(part.name, str);
     part.current = raw;
   });
+}
+
+function attrSegToString(v: unknown): string {
+  if (v == null || v === false || v === true) return '';
+  return String(v);
+}
+
+function commitMultiAttribute(part: AttributePart, values: readonly unknown[]): void {
+  if (part.cleanup) { part.cleanup(); delete part.cleanup; }
+  const owner = getCurrentInjector();
+  const pattern = part.pattern!;
+
+  // Single combined effect: reading every signal/function inside subscribes
+  // them all in one go. Whenever any updates, the whole attribute is rewritten.
+  part.cleanup = effect(() => {
+    const prev = setCurrentInjector(owner);
+    try {
+      let out = '';
+      for (const seg of pattern) {
+        if (typeof seg === 'string') { out += seg; continue; }
+        const v = values[seg];
+        if (isSignal(v))                  out += attrSegToString((v as { value: unknown }).value);
+        else if (typeof v === 'function') out += attrSegToString((v as () => unknown)());
+        else                              out += attrSegToString(v);
+      }
+      part.node.setAttribute(part.name, out);
+      part.current = out;
+    } finally {
+      setCurrentInjector(prev);
+    }
+  }, { owned: false });
 }
 
 function commitBoolean(part: BooleanPart, value: unknown): void {

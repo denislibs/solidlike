@@ -1,0 +1,71 @@
+---
+title: 'Рецепт: Счётчик'
+description: Минимальный реактивный компонент, разобранный по косточкам.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+«Hello world» реактивных фреймворков. Три строчки состояния, две UI — всё связано Flint'ом.
+
+<FlintIsland tag="demo-counter" label="Живой счётчик" />
+
+## Полный код
+
+```ts
+import { Component, FlintElement, html, signal } from '@flint/core';
+
+@Component({ selector: 'demo-counter', shadow: 'none' })
+export class DemoCounter extends FlintElement {
+  count = signal(0);
+
+  render() {
+    return html`
+      <div class="flex items-center gap-3">
+        <button @click=${() => this.count.value--}>−</button>
+        <span>${this.count}</span>
+        <button @click=${() => this.count.value++}>+</button>
+        <button @click=${() => { this.count.value = 0; }}>reset</button>
+      </div>
+    `;
+  }
+}
+```
+
+## Что вы узнаете
+
+- Как сигналы автоматически подписываются на текстовые узлы
+- Когда использовать сигнал напрямую, а когда `() => signal.value`
+- Почему `shadow: 'none'` — простой выбор для старта
+
+## Вариации
+
+### Ограниченный счётчик
+
+```ts
+inc = () => { this.count.value = Math.min(this.count.value + 1, 10); };
+dec = () => { this.count.value = Math.max(this.count.value - 1, 0); };
+```
+
+### С derived «чётно/нечётно»
+
+```ts
+isEven = derived(() => this.count.value % 2 === 0);
+
+render() {
+  return html`
+    <p>${this.count} — ${() => this.isEven.value ? 'чётное' : 'нечётное'}</p>
+  `;
+}
+```
+
+### Persisted между перезагрузками
+
+```ts
+import { persisted } from '@flint/store';
+
+@Component({ selector: 'sticky-counter', shadow: 'none' })
+export class StickyCounter extends FlintElement {
+  count = persisted('counter', 0);
+  // … тот же render
+}
+```

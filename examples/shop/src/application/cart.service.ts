@@ -25,8 +25,7 @@ export class CartService {
       if (userId) void this.refresh();
       else this.items.value = [];
     };
-    handle(this.#auth.user.peek());
-    this.#auth.user.subscribe(handle);
+    this.#auth.user.subscribe(handle, { immediate: true });
   }
 
   async refresh(): Promise<void> {

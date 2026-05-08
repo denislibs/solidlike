@@ -1,0 +1,87 @@
+---
+title: 'Recipe: Todo list'
+description: A keyed, derivable, persistable todo list.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+A small but realistic example: add/toggle/remove items, derived `remaining` count, keyed list rendering.
+
+<FlintIsland tag="demo-todo" label="Live todo list" />
+
+## Full code
+
+```ts
+import { Component, FlintElement, html, signal, derived } from '@flint/core';
+
+interface Todo { id: number; text: string; done: boolean; }
+
+@Component({ selector: 'demo-todo', shadow: 'none' })
+export class DemoTodo extends FlintElement {
+  todos = signal<Todo[]>([
+    { id: 1, text: 'Learn signals', done: true },
+    { id: 2, text: 'Build a component', done: false },
+  ]);
+  draft = signal('');
+  remaining = derived(() => this.todos.value.filter(t => !t.done).length);
+
+  #add = () => {
+    const t = this.draft.value.trim();
+    if (!t) return;
+    this.todos.value = [...this.todos.value, { id: Date.now(), text: t, done: false }];
+    this.draft.value = '';
+  };
+
+  #toggle = (id: number) => {
+    this.todos.value = this.todos.value.map(t =>
+      t.id === id ? { ...t, done: !t.done } : t
+    );
+  };
+
+  #remove = (id: number) => {
+    this.todos.value = this.todos.value.filter(t => t.id !== id);
+  };
+
+  render() {
+    return html`
+      <form @submit=${(e: Event) => { e.preventDefault(); this.#add(); }}>
+        <input
+          .value=${this.draft}
+          @input=${(e: Event) => { this.draft.value = (e.target as HTMLInputElement).value; }}
+        />
+        <button>Add</button>
+      </form>
+
+      <ul>
+        ${() => this.todos.value.map(t => html`
+          <li key=${t.id}>
+            <input type="checkbox" .checked=${t.done} @change=${() => this.#toggle(t.id)} />
+            <span>${t.text}</span>
+            <button @click=${() => this.#remove(t.id)}>✕</button>
+          </li>
+        `)}
+      </ul>
+
+      <div>${() => `${this.remaining.value} remaining`}</div>
+    `;
+  }
+}
+```
+
+## Why immutable updates
+
+Every state change assigns a **new array** (`[...]`, `.map`, `.filter`). Pushing into the existing array would not notify subscribers — the signal compares by `Object.is` and the reference is the same.
+
+## Why `key=…`
+
+When `todos` reorders or filters, `key=${t.id}` lets Flint reuse the same `<li>` element. Without keys, items would be matched by position — focus on a checkbox would be lost on every change.
+
+## Persisting
+
+```ts
+import { persisted } from '@flint/store';
+
+todos = persisted<Todo[]>('todos', []);
+```
+
+Reload the page — your todos are still there. `persisted` also syncs across tabs.

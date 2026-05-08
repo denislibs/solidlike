@@ -1,14 +1,17 @@
 import { Component, FlintElement, html, signal, inject, output } from '@flint/core';
 import type { OnMount, OnUnmount } from '@flint/core';
 import { CategoryService } from '../../application/category.service.js';
-import { CatalogService } from '../../application/catalog.service.js';
+import { ProductRepository } from '../../infrastructure/product-repository.js';
+import type { Product } from '../../domain/product.js';
 
 @Component({ selector: 'category-menu', shadow: 'none' })
 export class CategoryMenu extends FlintElement implements OnMount, OnUnmount {
   #categories = inject(CategoryService);
-  #catalog = inject(CatalogService);
+  #repo = inject(ProductRepository);
 
   #activeId = signal<string | null>(null);
+  #featured = signal<Product[]>([]);
+  #cache = new Map<string, Product[]>();
 
   closed = output<void>();
 
@@ -19,7 +22,10 @@ export class CategoryMenu extends FlintElement implements OnMount, OnUnmount {
   onMount() {
     document.addEventListener('keydown', this.#onKey);
     const first = this.#categories.list.value[0];
-    if (first) this.#activeId.value = first.id;
+    if (first) {
+      this.#activeId.value = first.id;
+      void this.#loadFeatured(first.id);
+    }
   }
 
   onUnmount() {
@@ -28,13 +34,31 @@ export class CategoryMenu extends FlintElement implements OnMount, OnUnmount {
 
   #close = () => this.closed.emit();
 
+  async #loadFeatured(categoryId: string): Promise<void> {
+    const cached = this.#cache.get(categoryId);
+    if (cached) {
+      this.#featured.value = cached;
+      return;
+    }
+    const result = await this.#repo.query({ categoryId, limit: 6, sort: 'popularity' });
+    this.#cache.set(categoryId, result.items);
+    if (this.#activeId.peek() === categoryId) {
+      this.#featured.value = result.items;
+    }
+  }
+
+  #setActive = (id: string) => () => {
+    this.#activeId.value = id;
+    const cached = this.#cache.get(id);
+    if (cached) this.#featured.value = cached;
+    else { this.#featured.value = []; void this.#loadFeatured(id); }
+  };
+
   render() {
     return html`${() => {
       const cats = this.#categories.list.value;
       const activeId = this.#activeId.value ?? cats[0]?.id ?? null;
-      const featured = activeId
-        ? this.#catalog.byCategoryId(activeId).slice(0, 6)
-        : [];
+      const featured = this.#featured.value;
       const activeCat = cats.find(c => c.id === activeId);
 
       return html`
@@ -50,7 +74,7 @@ export class CategoryMenu extends FlintElement implements OnMount, OnUnmount {
                   <li key=${c.id}>
                     <router-link
                       to=${`/category/${c.slug}`}
-                      @mouseenter=${() => { this.#activeId.value = c.id; }}
+                      @mouseenter=${this.#setActive(c.id)}
                       @click=${this.#close}
                       class=${cls}>
                       <span class="text-2xl">${c.icon}</span>
@@ -91,7 +115,15 @@ export class CategoryMenu extends FlintElement implements OnMount, OnUnmount {
                   `)}
                 </div>
               ` : html`
-                <div class="text-sm text-slate-500 py-6 text-center">Нет товаров в этой категории</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  ${Array.from({ length: 6 }).map((_, i) => html`
+                    <div key=${`sk-${i}`} class="flex flex-col gap-1.5 p-2">
+                      <div class="aspect-square bg-slate-100 rounded-lg animate-pulse"></div>
+                      <div class="h-3 bg-slate-100 rounded animate-pulse"></div>
+                      <div class="h-3 w-16 bg-slate-100 rounded animate-pulse"></div>
+                    </div>
+                  `)}
+                </div>
               `}
             </div>
           </div>

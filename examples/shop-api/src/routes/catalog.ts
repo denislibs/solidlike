@@ -5,7 +5,31 @@ import { categoryFromRow, storeFromRow, productFromRow, reviewFromRow } from '..
 export const catalogRouter = Router();
 
 const allCategories = db.prepare('SELECT * FROM categories ORDER BY name');
+const allStoresWithFav = db.prepare(`
+  SELECT s.*, CASE WHEN sf.user_id IS NULL THEN 0 ELSE 1 END AS is_favorited
+  FROM stores s
+  LEFT JOIN store_favorites sf ON sf.store_id = s.id AND sf.user_id = ?
+  ORDER BY s.name
+`);
+const searchStoresWithFav = db.prepare(`
+  SELECT s.*, CASE WHEN sf.user_id IS NULL THEN 0 ELSE 1 END AS is_favorited
+  FROM stores s
+  LEFT JOIN store_favorites sf ON sf.store_id = s.id AND sf.user_id = ?
+  WHERE lower_uni(s.name) LIKE ? OR lower_uni(s.description) LIKE ?
+  ORDER BY s.name
+`);
 const allStores = db.prepare('SELECT * FROM stores ORDER BY name');
+const searchStores = db.prepare(`
+  SELECT * FROM stores
+  WHERE lower_uni(name) LIKE ? OR lower_uni(description) LIKE ?
+  ORDER BY name
+`);
+const storeBySlugWithFav = db.prepare(`
+  SELECT s.*, CASE WHEN sf.user_id IS NULL THEN 0 ELSE 1 END AS is_favorited
+  FROM stores s
+  LEFT JOIN store_favorites sf ON sf.store_id = s.id AND sf.user_id = ?
+  WHERE s.slug = ?
+`);
 const storeBySlug = db.prepare('SELECT * FROM stores WHERE slug = ?');
 const storeById = db.prepare('SELECT * FROM stores WHERE id = ?');
 const productById = db.prepare('SELECT * FROM products WHERE id = ?');
@@ -16,13 +40,28 @@ catalogRouter.get('/categories', (_req, res) => {
   res.json(rows.map(categoryFromRow));
 });
 
-catalogRouter.get('/stores', (_req, res) => {
-  const rows = allStores.all() as Parameters<typeof storeFromRow>[0][];
+catalogRouter.get('/stores', (req, res) => {
+  const userId = req.session.userId;
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q) {
+    const like = `%${q.toLowerCase()}%`;
+    const rows = userId
+      ? searchStoresWithFav.all(userId, like, like) as Parameters<typeof storeFromRow>[0][]
+      : searchStores.all(like, like) as Parameters<typeof storeFromRow>[0][];
+    res.json(rows.map(storeFromRow));
+    return;
+  }
+  const rows = userId
+    ? allStoresWithFav.all(userId) as Parameters<typeof storeFromRow>[0][]
+    : allStores.all() as Parameters<typeof storeFromRow>[0][];
   res.json(rows.map(storeFromRow));
 });
 
 catalogRouter.get('/stores/:slug', (req, res) => {
-  const row = storeBySlug.get(req.params.slug) as Parameters<typeof storeFromRow>[0] | undefined;
+  const userId = req.session.userId;
+  const row = userId
+    ? storeBySlugWithFav.get(userId, req.params.slug) as Parameters<typeof storeFromRow>[0] | undefined
+    : storeBySlug.get(req.params.slug) as Parameters<typeof storeFromRow>[0] | undefined;
   if (!row) { res.status(404).json({ error: 'Store not found' }); return; }
   res.json(storeFromRow(row));
 });
@@ -41,7 +80,7 @@ catalogRouter.get('/products', (req, res) => {
     args.push(storeId);
   }
   if (typeof q === 'string' && q.trim()) {
-    filters.push('(LOWER(name) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(short_description) LIKE ?)');
+    filters.push('(lower_uni(name) LIKE ? OR lower_uni(brand) LIKE ? OR lower_uni(short_description) LIKE ?)');
     const like = `%${q.toLowerCase()}%`;
     args.push(like, like, like);
   }

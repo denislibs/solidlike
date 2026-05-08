@@ -1,0 +1,28 @@
+---
+/**
+ * Mounts a Flint Web Component as a hydrated island.
+ * Usage in MDX:
+ *   import FlintIsland from '~/components/FlintIsland.astro';
+ *   <FlintIsland tag="demo-counter" label="Counter" />
+ */
+interface Props {
+  tag: string;
+  label?: string;
+  attrs?: Record<string, string | number | boolean>;
+}
+const { tag, label, attrs = {} } = Astro.props;
+const attrString = Object.entries(attrs)
+  .map(([k, v]) => `${k}="${String(v).replace(/"/g, '&quot;')}"`)
+  .join(' ');
+---
+
+<div class="flint-demo not-content">
+  {label && <div class="flint-demo__label">{label}</div>}
+  <div set:html={`<${tag} ${attrString}></${tag}>`} />
+</div>
+
+<script>
+  // Single import registers every demo Web Component on first island load.
+  // Astro deduplicates the bundle across pages.
+  import '../components/islands/index.ts';
+</script>

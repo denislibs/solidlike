@@ -1,8 +1,7 @@
 import { Component, FlintElement, html, input } from '@flint/core';
 import type { Product } from '../../domain/product.js';
-import './product-card.js';
-
-@Component({ selector: 'product-row', shadow: 'none' })
+import { ProductCard } from './product-card.js';
+@Component({ selector: 'product-row', shadow: 'none', imports: [ProductCard] })
 export class ProductRow extends FlintElement {
   products = input<Product[]>([], { type: Array });
 

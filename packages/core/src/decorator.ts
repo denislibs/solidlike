@@ -5,6 +5,18 @@ export interface ComponentConfig {
   styles?: CSSStyleSheet | CSSStyleSheet[];
   shadow?: 'open' | 'closed' | 'none';
   providers?: Provider[];
+  /**
+   * Other Flint component classes used inside this component's template.
+   * Listing them here:
+   * 1. Forces a real ESM import (no side-effect-only imports needed)
+   * 2. Guarantees synchronous registration before this component renders, so
+   *    nested custom elements upgrade correctly on first mount
+   * 3. Makes the dependency graph explicit — the linter / dev warning can
+   *    catch unknown tags in templates against this list
+   *
+   * Recursive: imports of an imported component are also forced-registered.
+   */
+  imports?: ReadonlyArray<Function>;
 }
 
 const componentConfigs = new WeakMap<Function, ComponentConfig>();
@@ -28,6 +40,34 @@ function validateSelector(s: string): void {
   }
   if (!SELECTOR_RE.test(s)) {
     throw new Error(`Flint: @Component selector "${s}" must be lowercase kebab-case (e.g. "my-thing")`);
+  }
+}
+
+/**
+ * Force-register a single Flint component class with the browser's custom
+ * element registry. No-op if already registered or if the class wasn't
+ * decorated with `@Component`. Synchronous — safe to call right before
+ * mounting a parent that uses this component.
+ */
+export function ensureRegistered(target: Function): void {
+  const config = componentConfigs.get(target);
+  if (!config) return; // not a Flint component — silently ignore
+  if (customElements.get(config.selector) != null) return; // already registered
+  customElements.define(config.selector, target as CustomElementConstructor);
+}
+
+/**
+ * Force-register a class AND every component it lists in `imports`,
+ * recursively. Used by `connectedCallback` to walk the import graph of the
+ * component being mounted, so all nested tags are valid custom elements
+ * by the time the template engine touches them.
+ */
+export function ensureRegisteredDeep(target: Function): void {
+  ensureRegistered(target);
+  const config = componentConfigs.get(target);
+  if (!config?.imports) return;
+  for (const imported of config.imports) {
+    ensureRegisteredDeep(imported);
   }
 }
 

@@ -1,0 +1,269 @@
+---
+title: '@flint/animations'
+description: animate(), flipList() и компонент <flint-transition> — поверх Web Animations API.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/animations` — тонкий слой над [Web Animations API](https://developer.mozilla.org/ru/docs/Web/API/Web_Animations_API). Никаких keyframe-библиотек, никакого DSL — только разумные дефолты и три кирпичика.
+
+```bash
+pnpm add @flint/animations
+```
+
+| Экспорт | Назначение |
+|---|---|
+| [`animate()`](#animate) | Fire-and-forget WAAPI-хелпер с разумными дефолтами |
+| [`flipList()`](#fliplist) | Авто-анимация перестановок через FLIP |
+| [`<flint-transition>`](#flint-transition) | Декларативные enter/leave анимации компонентом |
+
+---
+
+## `animate()`
+
+Маленькая обёртка над `Element.animate()`. Добавляет два дефолта: `easing: 'ease-out'` и `fill: 'both'`. Возвращает живой `Animation` — можно `await .finished`, `.cancel()`, и т.д.
+
+<FlintIsland tag="demo-animate" label="Живое: pulse / shake запускают императивные анимации" />
+
+### Сигнатура
+
+```ts
+function animate(
+  el: Element,
+  keyframes: Keyframe[] | PropertyIndexedKeyframes,
+  options?: number | KeyframeAnimationOptions,
+): Animation;
+```
+
+Если `options` — число, это duration (мс). Иначе — полный `KeyframeAnimationOptions`.
+
+### Пример
+
+```ts
+import { animate } from '@flint/animations';
+import { ref } from '@flint/core';
+
+const boxRef = ref<HTMLElement>();
+
+const pulse = () => {
+  if (!boxRef.current) return;
+  animate(boxRef.current, {
+    transform: ['scale(1)', 'scale(1.15)', 'scale(1)'],
+  }, 350);
+};
+
+html`
+  <div ref=${boxRef}>...</div>
+  <button @click=${pulse}>pulse</button>
+`
+```
+
+### Ожидание завершения
+
+```ts
+async function fadeOutAndRemove(el: HTMLElement) {
+  await animate(el, { opacity: [1, 0] }, 200).finished;
+  el.remove();
+}
+```
+
+### Отмена
+
+```ts
+const a = animate(el, { transform: ['translateY(0)', 'translateY(100vh)'] }, 5000);
+button.addEventListener('click', () => a.cancel());
+```
+
+### Дефолты — почему так
+
+- **`easing: 'ease-out'`** — естественнее, чем WAAPI-дефолт `'linear'`
+- **`fill: 'both'`** — keyframes применяются до старта и после конца, элемент остаётся на финальном keyframe'е
+
+Переопределяется через полный options-объект:
+
+```ts
+animate(el, { opacity: [0, 1] }, { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
+```
+
+---
+
+## `flipList()`
+
+Анимации перестановки списка через [FLIP](https://aerotwist.com/blog/flip-your-animations/). При перетасовке сигнала элементы плавно «доезжают» до новых позиций — без ручной transform-математики.
+
+<FlintIsland tag="demo-flip-list" label="Живое: shuffle или sort — элементы доезжают до новых мест" />
+
+### Сигнатура
+
+```ts
+function flipList<T>(
+  container: Element,
+  list: Signal<T[]>,
+  keyFn: (item: T) => string,
+  options?: FlipListOptions,
+): () => void;     // возвращает disposer
+
+interface FlipListOptions {
+  /** Длительность в мс. По умолчанию 250. */
+  duration?: number;
+  /** CSS easing. По умолчанию 'ease-out'. */
+  easing?: string;
+  /** CSS-селектор детей. По умолчанию — все прямые дети. */
+  childSelector?: string;
+}
+```
+
+### Подключение
+
+Контейнер должен **оставаться смонтированным** между перестановками. Callback-ref:
+
+```ts
+import { flipList } from '@flint/animations';
+
+@Component({ selector: 'product-grid', shadow: 'none' })
+export class ProductGrid extends FlintElement {
+  products = signal<Product[]>([]);
+
+  #dispose: (() => void) | null = null;
+  #gridRef = (el: Element | null) => {
+    if (this.#dispose) { this.#dispose(); this.#dispose = null; }
+    if (el) this.#dispose = flipList(el, this.products, (p) => p.id, { duration: 300 });
+  };
+
+  render() {
+    return html`
+      <div ref=${this.#gridRef} class="grid">
+        ${() => this.products.value.map(p => html`
+          <product-card key=${p.id} .product=${p}></product-card>
+        `)}
+      </div>
+    `;
+  }
+}
+```
+
+### Как работает
+
+1. **Подписывается на сигнал синхронно.** При `products.value = newOrder` подписчики срабатывают *до* reconciler'а Flint — в этот момент DOM ещё в СТАРОМ порядке.
+2. **Захватывает `getBoundingClientRect()` каждого keyed-ребёнка.** Это «First» позиция.
+3. **Даёт Flint'у reconcile.** DOM перестраивается.
+4. **`requestAnimationFrame`** — ждём commit нового layout'а.
+5. **Захватывает новые позиции** («Last»).
+6. **Проигрывает `transform: translate(dx, dy)` анимацию** от старой к новой. Элемент кажется едущим.
+
+Работает, потому что `transform` — compositor-only свойство, не триггерит layout. 60 fps даже на 100+ элементах.
+
+### Подвох: контейнер исчезает
+
+Если контейнер внутри условного thunk'а (`${() => loading ? <a/> : <grid/>}`), каждый переход состояния разрушает и пересоздаёт его. Ref-колбэк сработает с `null`, потом с новым элементом — но захваченные FLIP-позиции потеряны.
+
+**Решение:** держите контейнер всегда смонтированным, возвращайте `[]` из thunk'а на время загрузки:
+
+```ts
+html`
+  ${() => this.loading.value ? html`<spinner></spinner>` : null}
+
+  <!-- Стабильный контейнер — flipList видит согласованные позиции -->
+  <div ref=${this.#gridRef} class="grid">
+    ${() => this.loading.value ? [] : this.items.value.map(/* ... */)}
+  </div>
+`
+```
+
+### Добавление/удаление элементов
+
+`flipList` анимирует только те элементы, что есть в **обоих** снапшотах (по ключу). Появление/исчезновение FLIP не анимирует — комбинируйте с `<flint-transition>` пер-элемент если нужны enter/leave.
+
+---
+
+## `<flint-transition>`
+
+Web Component, анимирующий появление и исчезновение хоста по boolean'у `show`.
+
+<FlintIsland tag="demo-flint-transition" label="Живое: кликните для переключения — fade и slide in/out" />
+
+### Inputs
+
+| Input | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `show` | `boolean` | `true` | Видим ли хост |
+| `enter` | `Keyframe[] \| PropertyIndexedKeyframes \| null` | `null` | Проигрывается при show false→true |
+| `leave` | `Keyframe[] \| PropertyIndexedKeyframes \| null` | `null` | Проигрывается при show true→false |
+| `duration` | `number` | `200` | Длительность в мс |
+| `easing` | `string` | `'ease-out'` | CSS easing |
+
+### Пример
+
+```ts
+import { FlintTransition } from '@flint/animations';   // side-effect: регистрирует <flint-transition>
+
+const open = signal(false);
+
+html`
+  <button @click=${() => { open.value = !open.value; }}>
+    Toggle
+  </button>
+
+  <flint-transition
+    .show=${open}
+    .enter=${{ opacity: [0, 1], transform: ['scale(0.95)', 'scale(1)'] }}
+    .leave=${{ opacity: [1, 0], transform: ['scale(1)', 'scale(0.95)'] }}
+    .duration=${150}
+  >
+    <div class="modal">
+      <h2>Hello</h2>
+    </div>
+  </flint-transition>
+`
+```
+
+### Поведение
+
+- При `show: false` изначально — хост рендерится с `display: none`. Дети ещё НЕ в потоке DOM — они в shadow tree, но не в layout.
+- При show false → true: `display:none` снимается, играют `enter` keyframes.
+- При show true → false: играют `leave` keyframes. Когда `.finished` резолвится — ставится `display:none`. Дети остаются в слоте на время leave-анимации — переходы могут читать DOM-размеры.
+- **Первый mount с `show: true` НЕ анимирует** — только последующие переходы. Это убирает «всё fade-in'ится при загрузке страницы».
+
+### Когда `enter` / `leave` это `null`
+
+Определили только `enter` — анимируется только появление; leave мгновенный. И наоборот.
+
+### Отмена
+
+Если `show` снова перевернулся посреди анимации — текущая отменяется и сразу запускается новая. Без мерцания.
+
+### Композиция с `flipList`
+
+Сортируемый список с per-item enter/leave **и** плавной перестановкой:
+
+```ts
+html`
+  <div ref=${this.#gridRef} class="grid">
+    ${() => this.items.value.map(item => html`
+      <flint-transition key=${item.id} .show=${true}
+        .enter=${{ opacity: [0, 1] }}>
+        <product-card .product=${item}></product-card>
+      </flint-transition>
+    `)}
+  </div>
+`
+```
+
+---
+
+## Заметки про производительность
+
+- **Используйте `transform` и `opacity`** — обе compositor-driven, не триггерят layout. Анимация `width`, `height`, `top`, `left` будет медленнее.
+- **`flipList` работает в microtask + RAF** — максимум один extra frame задержки.
+- **`fill: 'both'`** может держать элемент вне GPU-композитора дольше; при сотнях завершённых анимаций — явно отменяйте после `.finished`.
+- **Без оверхеда библиотек** — `@flint/animations` < 2 KB min+gzip.
+
+---
+
+## Когда брать что-то другое
+
+- **Spring-физика** (прерываемая, моментум) — `motion.dev` или `@react-spring/web` (тоже работает с Web Components).
+- **Сложные orchestrated timeline'ы** — GSAP если нужны его pro-фичи.
+- **Scroll-driven анимации** — нативный CSS `animation-timeline: scroll()` уже широко поддержан.
+
+Для 90% UI-motion (hover, pulse, slide, fade, list reorder) трёх примитивов хватает.

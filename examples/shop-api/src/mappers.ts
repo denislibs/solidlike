@@ -1,7 +1,7 @@
 import type { Category, Store, Product, Review } from './types.js';
 
 interface CategoryRow { id: string; slug: string; name: string; icon: string; description: string | null }
-interface StoreRow { id: string; slug: string; name: string; logo: string; banner: string; rating: number; review_count: number; description: string; city: string; year_founded: number; shipping_min: number; shipping_max: number }
+interface StoreRow { id: string; slug: string; name: string; subtitle: string; logo: string; banner: string; rating: number; review_count: number; description: string; city: string; year_founded: number; shipping_min: number; shipping_max: number; favorite_count: number; order_count: number; is_favorited?: number }
 interface ProductRow { id: string; category_id: string; store_id: string; name: string; brand: string; sku: string; short_description: string; description: string; price: number; old_price: number | null; images: string; specs: string; popularity: number; rating: number; review_count: number; in_stock: number; created_at: string }
 interface ReviewRow { id: string; product_id: string; author: string; rating: number; text: string; pros: string | null; cons: string | null; verified: number; created_at: string }
 
@@ -12,11 +12,15 @@ export function categoryFromRow(row: CategoryRow): Category {
 export function storeFromRow(row: StoreRow): Store {
   return {
     id: row.id, slug: row.slug, name: row.name,
+    subtitle: row.subtitle ?? 'Официальная витрина бренда',
     logo: row.logo, banner: row.banner,
     rating: row.rating, reviewCount: row.review_count,
     description: row.description, city: row.city,
     yearFounded: row.year_founded,
     shippingDays: { min: row.shipping_min, max: row.shipping_max },
+    favoriteCount: row.favorite_count ?? 0,
+    orderCount: row.order_count ?? 0,
+    ...(row.is_favorited !== undefined ? { isFavorited: row.is_favorited === 1 } : {}),
   };
 }
 

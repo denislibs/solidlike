@@ -6,7 +6,8 @@ import { output } from '../src/output.js';
 import { inject } from '../src/inject.js';
 import { setCurrentInjector, getRootInjector } from '../src/injector.js';
 import { html } from '../src/template.js';
-import { signal } from '../src/signal.js';
+import { signal, effect } from '../src/signal.js';
+import { ensureRegistered } from '../src/decorator.js';
 import { css } from '../src/styles.js';
 import type { OnMount, OnUnmount } from '../src/component.js';
 
@@ -302,14 +303,14 @@ describe('Component — lifecycle (legacy, migrated)', () => {
     expect(unmounts).toBe(1);
   });
 
-  it('this.effect is disposed on unmount', async () => {
+  it('effect() inside onMount is disposed on unmount', async () => {
     const sel = uniqueSelector();
     let runs = 0;
     @Component({ selector: sel })
     class Watch extends ComponentBase implements OnMount {
       n = signal(0);
       onMount() {
-        this.effect(() => { void this.n.value; runs++; });
+        effect(() => { void this.n.value; runs++; });
       }
       render() { return html`<span></span>`; }
     }
@@ -386,5 +387,328 @@ describe('Component — lifecycle (legacy, migrated)', () => {
     el.items.peek()[1]!.txt.value = 'b2';
     await Promise.resolve();
     expect(renders).toBe(afterMutate); // would increase if leak persists
+  });
+});
+
+describe('light-DOM slot projection (shadow:none polyfill)', () => {
+  it('projects default-slot children into <slot>', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel, shadow: 'none' })
+    class Card extends ComponentBase {
+      render() { return html`<div class="card"><slot></slot></div>`; }
+    }
+    void Card;
+    await flushMicrotasks();
+
+    const host = document.createElement(sel);
+    const child = document.createElement('p');
+    child.textContent = 'hello';
+    host.appendChild(child);
+    document.body.appendChild(host);
+
+    const card = host.querySelector('.card')!;
+    expect(card.children.length).toBe(1);
+    expect(card.firstElementChild).toBe(child);
+    expect(card.firstElementChild!.textContent).toBe('hello');
+  });
+
+  it('routes named-slot children to their <slot name="x">', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel, shadow: 'none' })
+    class Card extends ComponentBase {
+      render() {
+        return html`
+          <header><slot name="title"></slot></header>
+          <main><slot></slot></main>
+          <footer><slot name="actions"></slot></footer>
+        `;
+      }
+    }
+    void Card;
+    await flushMicrotasks();
+
+    const host = document.createElement(sel);
+    const title = document.createElement('h2'); title.setAttribute('slot', 'title'); title.textContent = 'T';
+    const body = document.createElement('p'); body.textContent = 'B';
+    const action = document.createElement('button'); action.setAttribute('slot', 'actions'); action.textContent = 'A';
+    host.append(title, body, action);
+    document.body.appendChild(host);
+
+    expect(host.querySelector('header')!.textContent).toBe('T');
+    expect(host.querySelector('main')!.textContent!.trim()).toBe('B');
+    expect(host.querySelector('footer')!.textContent).toBe('A');
+  });
+
+  it('uses <slot> fallback content when no matching children exist', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel, shadow: 'none' })
+    class Card extends ComponentBase {
+      render() { return html`<div><slot><span>fallback</span></slot></div>`; }
+    }
+    void Card;
+    await flushMicrotasks();
+
+    const host = document.createElement(sel);
+    document.body.appendChild(host);
+
+    expect(host.querySelector('div')!.textContent).toBe('fallback');
+    expect(host.querySelector('slot')).toBeNull();
+  });
+
+  it('does not double-mount slotted custom elements', async () => {
+    const childSel = uniqueSelector();
+    let mounts = 0;
+    @Component({ selector: childSel, shadow: 'none' })
+    class Inner extends ComponentBase implements OnMount {
+      onMount() { mounts++; }
+      render() { return html`<span>inner</span>`; }
+    }
+    void Inner;
+    const cardSel = uniqueSelector();
+    @Component({ selector: cardSel, shadow: 'none' })
+    class Card extends ComponentBase {
+      render() { return html`<div><slot></slot></div>`; }
+    }
+    void Card;
+    await flushMicrotasks();
+
+    const host = document.createElement(cardSel);
+    const inner = document.createElement(childSel);
+    host.appendChild(inner);
+    document.body.appendChild(host);
+
+    expect(mounts).toBe(1); // single connect, no flicker
+  });
+
+  it('drops light children that do not match any slot', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel, shadow: 'none' })
+    class Onlyheader extends ComponentBase {
+      render() { return html`<div><slot name="header"></slot></div>`; }
+    }
+    void Onlyheader;
+    await flushMicrotasks();
+
+    const host = document.createElement(sel);
+    const headerChild = document.createElement('h1'); headerChild.setAttribute('slot', 'header'); headerChild.textContent = 'H';
+    const orphan = document.createElement('p'); orphan.textContent = 'orphan';
+    host.append(headerChild, orphan);
+    document.body.appendChild(host);
+
+    expect(host.textContent!.trim()).toBe('H');
+    expect(host.querySelector('p')).toBeNull();
+  });
+
+  it('shadow:open continues to use native slot — polyfill stays out', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel })   // shadow:'open' default
+    class ShadowCard extends ComponentBase {
+      render() { return html`<div class="card"><slot></slot></div>`; }
+    }
+    void ShadowCard;
+    await flushMicrotasks();
+
+    const host = document.createElement(sel);
+    const child = document.createElement('p');
+    child.textContent = 'hi';
+    host.appendChild(child);
+    document.body.appendChild(host);
+
+    // With real shadow, the <slot> element stays in shadowRoot;
+    // light-DOM children are NOT moved into shadow.
+    expect(host.shadowRoot).not.toBeNull();
+    expect(host.firstElementChild).toBe(child);   // child still in light DOM
+    expect(host.shadowRoot!.querySelector('slot')).not.toBeNull(); // slot still there
+  });
+});
+
+describe('imports + dev warning (registration)', () => {
+  // Selectors are static per-test (html literals can't substitute tag names).
+  // We use unique-enough names with a clear prefix.
+
+  it('imports field force-registers child components synchronously before mount', () => {
+    @Component({ selector: 'imp-child-a', shadow: 'none' })
+    class Child extends ComponentBase {
+      render() { return html`<span class="child-a">child</span>`; }
+    }
+    @Component({ selector: 'imp-parent-a', shadow: 'none', imports: [Child] })
+    class Parent extends ComponentBase {
+      render() { return html`<imp-child-a></imp-child-a>`; }
+    }
+
+    // Force-register only the parent (so we can mount it) without flushing
+    // microtasks. The child's queueMicrotask define hasn't run yet —
+    // but imports should force registration synchronously when parent mounts.
+    ensureRegistered(Parent);
+    expect(customElements.get('imp-child-a')).toBeUndefined();
+
+    const el = document.createElement('imp-parent-a');
+    document.body.appendChild(el);
+
+    // Child was registered as a side effect of mounting parent (via imports).
+    expect(customElements.get('imp-child-a')).toBeDefined();
+    expect(el.querySelector('.child-a')?.textContent).toBe('child');
+  });
+
+  it('recursive imports — imports of imported components also register', () => {
+    @Component({ selector: 'imp-grand-b', shadow: 'none' })
+    class Grand extends ComponentBase {
+      render() { return html`<span class="grand-b">grand</span>`; }
+    }
+    @Component({ selector: 'imp-child-b', shadow: 'none', imports: [Grand] })
+    class Child extends ComponentBase {
+      render() { return html`<imp-grand-b></imp-grand-b>`; }
+    }
+    @Component({ selector: 'imp-parent-b', shadow: 'none', imports: [Child] })
+    class Parent extends ComponentBase {
+      render() { return html`<imp-child-b></imp-child-b>`; }
+    }
+
+    ensureRegistered(Parent);
+    expect(customElements.get('imp-child-b')).toBeUndefined();
+    expect(customElements.get('imp-grand-b')).toBeUndefined();
+
+    const el = document.createElement('imp-parent-b');
+    document.body.appendChild(el);
+
+    expect(customElements.get('imp-child-b')).toBeDefined();
+    expect(customElements.get('imp-grand-b')).toBeDefined();
+    expect(el.querySelector('.grand-b')?.textContent).toBe('grand');
+  });
+
+  it('warns once when an unknown custom-element tag appears in template', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const parentSel = uniqueSelector();
+    @Component({ selector: parentSel, shadow: 'none' })
+    class Parent extends ComponentBase {
+      render() { return html`<missing-component></missing-component>`; }
+    }
+    void Parent;
+    await flushMicrotasks();
+
+    const el = document.createElement(parentSel);
+    document.body.appendChild(el);
+
+    expect(warnSpy).toHaveBeenCalled();
+    const msg = String(warnSpy.mock.calls[0]?.[0] ?? '');
+    expect(msg).toContain('missing-component');
+    expect(msg).toContain('imports');
+    warnSpy.mockRestore();
+  });
+
+  it('does not warn when component is properly imported', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    @Component({ selector: 'imp-child-c', shadow: 'none' })
+    class Child extends ComponentBase {
+      render() { return html`<span>ok</span>`; }
+    }
+    @Component({ selector: 'imp-parent-c', shadow: 'none', imports: [Child] })
+    class Parent extends ComponentBase {
+      render() { return html`<imp-child-c></imp-child-c>`; }
+    }
+    void Parent;
+    await flushMicrotasks();
+
+    const el = document.createElement('imp-parent-c');
+    document.body.appendChild(el);
+
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it('setDevMode(false) silences the warning', async () => {
+    const { setDevMode } = await import('../src/dev.js');
+    const { _resetWarnings } = await import('../src/dev.js');
+    _resetWarnings();
+    setDevMode(false);
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const parentSel = uniqueSelector();
+    @Component({ selector: parentSel, shadow: 'none' })
+    class Parent extends ComponentBase {
+      render() { return html`<also-missing></also-missing>`; }
+    }
+    void Parent;
+    await flushMicrotasks();
+
+    const el = document.createElement(parentSel);
+    document.body.appendChild(el);
+
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+    setDevMode(true);   // restore for other tests
+  });
+});
+
+describe('error boundary', () => {
+  it('renders fallback when render() throws and logs the error', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class Boom extends ComponentBase {
+      render() {
+        throw new Error('intentional');
+      }
+    }
+    void Boom;
+    await flushMicrotasks();
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const el = document.createElement(sel) as Boom;
+    document.body.appendChild(el);
+    expect(el.shadowRoot!.textContent).toContain('intentional');
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+    el.remove();
+  });
+
+  it('uses onRenderError() override when present', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class CustomFallback extends ComponentBase {
+      render(): ReturnType<typeof html> {
+        throw new Error('boom');
+      }
+      onRenderError(_err: unknown) {
+        return html`<p>custom fallback</p>`;
+      }
+    }
+    void CustomFallback;
+    await flushMicrotasks();
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const el = document.createElement(sel) as CustomFallback;
+    document.body.appendChild(el);
+    expect(el.shadowRoot!.querySelector('p')!.textContent).toBe('custom fallback');
+    errSpy.mockRestore();
+    el.remove();
+  });
+
+  it('reactive thunk throw renders inline placeholder, does not break sibling parts', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class Mixed extends ComponentBase {
+      ok = signal('alive');
+      bad = () => { throw new Error('thunk failed'); };
+      render() {
+        return html`
+          <div>
+            <span class="a">${() => this.ok.value}</span>
+            <span class="b">${() => this.bad()}</span>
+          </div>
+        `;
+      }
+    }
+    void Mixed;
+    await flushMicrotasks();
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const el = document.createElement(sel) as Mixed;
+    document.body.appendChild(el);
+    const sr = el.shadowRoot!;
+    expect(sr.querySelector('span.a')!.textContent).toBe('alive');
+    expect(sr.querySelector('span.b')!.textContent).toContain('render error');
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+    el.remove();
   });
 });

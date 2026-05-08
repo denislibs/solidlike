@@ -1,38 +1,49 @@
-import { Component, FlintElement, html, derived, inject, signal } from '@flint/core';
+import { Component, FlintElement, html, derived, inject, signal, effect } from '@flint/core';
 import type { OnMount } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { AuthService } from '../../application/auth.service.js';
 import { CategoryService } from '../../application/category.service.js';
 import { StoreService } from '../../application/store.service.js';
+import { SellerService } from '../../application/seller.service.js';
 import { ReviewService } from '../../application/review.service.js';
 import { ProductRepository } from '../../infrastructure/product-repository.js';
+import { RecentService } from '../../application/recent.service.js';
 import { RouterService } from '@flint/router';
 import type { Product } from '../../domain/product.js';
 import type { Review } from '../../domain/review.js';
-import '../components/price-tag.js';
-import '../components/favorite-button.js';
-import '../components/qty-input.js';
-import '../components/product-gallery.js';
-import '../components/product-specs.js';
-import '../components/store-mini.js';
-import '../components/review-list.js';
-import '../components/product-row.js';
-
-@Component({ selector: 'product-page', shadow: 'none' })
+import { PriceTag } from '../components/price-tag.js';
+import { FavoriteButton } from '../components/favorite-button.js';
+import { QtyInput } from '../components/qty-input.js';
+import { ProductGallery } from '../components/product-gallery.js';
+import { ProductSpecs } from '../components/product-specs.js';
+import { StoreMini } from '../components/store-mini.js';
+import { ReviewList } from '../components/review-list.js';
+import { ProductRow } from '../components/product-row.js';
+import { SellerProductForm } from '../components/seller-product-form.js';
+@Component({ selector: 'product-page', shadow: 'none', imports: [PriceTag, FavoriteButton, QtyInput, ProductGallery, ProductSpecs, StoreMini, ReviewList, ProductRow, SellerProductForm] })
 export class ProductPage extends FlintElement implements OnMount {
   #cart = inject(CartService);
   #auth = inject(AuthService);
   #categories = inject(CategoryService);
   #stores = inject(StoreService);
+  #seller = inject(SellerService);
   #reviews = inject(ReviewService);
   #repo = inject(ProductRepository);
   #router = inject(RouterService);
+  #recent = inject(RecentService);
 
   #product = signal<Product | null>(null);
   #loading = signal<boolean>(true);
   #error = signal<string | null>(null);
   #similar = signal<Product[]>([]);
   #reviewList = signal<Review[]>([]);
+  #editing = signal<boolean>(false);
+
+  isOwner = derived(() => {
+    const p = this.#product.value;
+    if (!p) return false;
+    return this.#seller.stores.value.some(s => s.id === p.storeId);
+  });
 
   product = derived(() => this.#product.value);
 
@@ -45,7 +56,7 @@ export class ProductPage extends FlintElement implements OnMount {
 
   onMount() {
     window.scrollTo(0, 0);
-    this.effect(() => {
+    effect(() => {
       const id = this.#router.route.value?.params['id'];
       if (!id) return;
       void this.#loadProduct(id);
@@ -59,6 +70,7 @@ export class ProductPage extends FlintElement implements OnMount {
       const p = await this.#repo.fetchById(id);
       this.#product.value = p ?? null;
       if (p) {
+        this.#recent.record(p.id);
         const [similarRes, reviews] = await Promise.all([
           this.#repo.query({ categoryId: p.categoryId, limit: 12 }),
           this.#reviews.loadForProduct(p.id),
@@ -97,6 +109,26 @@ export class ProductPage extends FlintElement implements OnMount {
 
   #onCheckout = () => {
     void this.#router.push('/cart');
+  };
+
+  #toggleEdit = () => { this.#editing.value = !this.#editing.peek(); };
+
+  #onProductSaved = async () => {
+    this.#editing.value = false;
+    const id = this.#product.peek()?.id;
+    if (id) {
+      // Refetch to pick up updates from cache.
+      const p = await this.#repo.fetchById(id);
+      if (p) this.#product.value = p;
+    }
+  };
+
+  #onDeleteProduct = async () => {
+    const p = this.#product.peek();
+    if (!p) return;
+    if (!confirm(`Удалить товар «${p.name}»? Это действие необратимо.`)) return;
+    await this.#seller.deleteProduct(p.id);
+    void this.#router.push(`/store/${this.#stores.byId(p.storeId)?.slug ?? ''}`);
   };
 
   render() {
@@ -146,6 +178,38 @@ export class ProductPage extends FlintElement implements OnMount {
             <span class="text-slate-700 truncate">${p.name}</span>
           </nav>
 
+          ${this.isOwner.value ? html`
+            <div class="bg-gradient-to-br from-brand-50 to-violet-50 rounded-2xl border border-brand-100 px-4 py-3 flex items-center gap-3 flex-wrap">
+              <span class="inline-flex items-center px-2 py-0.5 text-xs font-semibold text-brand-700 bg-white rounded">
+                ⭐ Ваш товар
+              </span>
+              <span class="text-sm text-slate-600 flex-1">Редактируйте или удалите этот товар.</span>
+              <button @click=${this.#toggleEdit}
+                class=${this.#editing.value
+                  ? 'px-3 py-1.5 bg-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-300 transition'
+                  : 'px-3 py-1.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition'}>
+                ${this.#editing.value ? 'Отменить' : '✎ Редактировать'}
+              </button>
+              <button @click=${this.#onDeleteProduct}
+                class="px-3 py-1.5 border border-rose-200 text-rose-700 rounded-lg text-sm font-medium hover:bg-rose-50 transition">
+                Удалить
+              </button>
+            </div>
+          ` : null}
+
+          ${this.#editing.value ? html`
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+              <h2 class="text-lg font-bold text-slate-900 mb-4">Редактирование товара</h2>
+              <seller-product-form
+                .product=${p}
+                .stores=${this.#seller.stores.value}
+                .categories=${this.#categories.list.value}
+                @saved=${this.#onProductSaved}>
+              </seller-product-form>
+            </div>
+          ` : null}
+
+          ${this.#editing.value ? null : html`
           <div class="bg-white rounded-2xl shadow-sm p-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] gap-8">
             <div class="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] gap-6">
               <product-gallery .images=${p.images} .alt=${p.name}></product-gallery>
@@ -238,6 +302,7 @@ export class ProductPage extends FlintElement implements OnMount {
               <product-row .products=${similar}></product-row>
             </section>
           ` : null}
+          `}
         </div>
       `;
     }}`;

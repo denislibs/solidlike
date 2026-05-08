@@ -1,11 +1,10 @@
 import { Component, FlintElement, html, input } from '@flint/core';
 import type { Product } from '../../domain/product.js';
 import { discountPercent } from '../../domain/product.js';
-import './price-tag.js';
-import './favorite-button.js';
-import './add-to-cart-button.js';
-
-@Component({ selector: 'product-card', shadow: 'none' })
+import { PriceTag } from './price-tag.js';
+import { FavoriteButton } from './favorite-button.js';
+import { AddToCartButton } from './add-to-cart-button.js';
+@Component({ selector: 'product-card', shadow: 'none', imports: [PriceTag, FavoriteButton, AddToCartButton] })
 export class ProductCard extends FlintElement {
   product = input<Product | null>(null);
 

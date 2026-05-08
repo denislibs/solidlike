@@ -1,0 +1,100 @@
+---
+title: Быстрый старт
+description: Соберите первый реактивный компонент Flint за пять минут.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+Это руководство проведёт от нуля до рабочего реактивного компонента примерно за пять минут. Никакого билда — только HTML-файл и `<script type="module">`.
+
+## Вариант A — zero-config, один HTML-файл
+
+Сохраните как `index.html` и откройте в любом современном браузере.
+
+```html
+<!doctype html>
+<meta charset="utf-8" />
+<title>Моё первое Flint-приложение</title>
+
+<script type="module">
+  import { Component, FlintElement, html, signal } from 'https://esm.sh/@flint/core';
+
+  @Component({ selector: 'my-counter', shadow: 'none' })
+  class MyCounter extends FlintElement {
+    count = signal(0);
+    render() {
+      return html`
+        <button @click=${() => this.count.value--}>−</button>
+        <span>${this.count}</span>
+        <button @click=${() => this.count.value++}>+</button>
+      `;
+    }
+  }
+</script>
+
+<my-counter></my-counter>
+```
+
+Откройте файл. Кликните по кнопкам. Число меняется без rerender'а, mount/unmount, диффинга.
+
+<FlintIsland tag="demo-counter" label="Тот же компонент работает на этой странице" />
+
+## Вариант B — полноценный проект с pnpm + Vite
+
+Когда нужны HMR, type-check и routing — скаффолдите настоящий проект:
+
+```bash
+pnpm create flint-app my-app
+cd my-app
+pnpm dev
+```
+
+В стартере:
+- `@flint/core` — сигналы, компоненты, шаблоны, DI
+- `@flint/router` — клиентский роутинг
+- TypeScript с `verbatimModuleSyntax`
+- Vite для HMR
+
+:::note[Скоро]
+`create-flint-app` — в ближайшем роадмапе. Пока он не вышел, скопируйте папку `examples/shop/` из [моно-репо](https://github.com/flint-fw/flint) и переименуйте.
+:::
+
+## Что вы только что написали — построчно
+
+```ts
+import { Component, FlintElement, html, signal } from '@flint/core';
+```
+- `Component` — декоратор класса, регистрирующий его как custom element
+- `FlintElement` — базовый класс, расширяющий `HTMLElement`
+- `html` — tagged template literal, возвращающий `TemplateResult`
+- `signal` — реактивный контейнер; `.value` читает/пишет
+
+```ts
+@Component({ selector: 'my-counter', shadow: 'none' })
+```
+Селектор обязан содержать дефис (требование Custom Elements). `shadow: 'none'` отключает Shadow DOM, чтобы глобальный CSS типа Tailwind работал напрямую.
+
+```ts
+count = signal(0);
+```
+Поле класса. У каждого экземпляра `<my-counter>` свой собственный сигнал.
+
+```ts
+render() {
+  return html`
+    <button @click=${() => this.count.value--}>−</button>
+    <span>${this.count}</span>
+    <button @click=${() => this.count.value++}>+</button>
+  `;
+}
+```
+- `@click=${fn}` — обработчик события
+- `${this.count}` — передача сигнала напрямую подписывает текстовый узел на него
+- Результат — *шаблон*, а не дерево DOM. Flint монтирует его один раз и обновляет только меняющиеся части.
+
+## Куда дальше
+
+- **[Сигналы](/ru/core/signals/)** — `signal`, `derived`, `effect`, `untrack`
+- **[Компоненты](/ru/core/components/)** — lifecycle, props, события, refs
+- **[Шаблоны](/ru/core/templates/)** — биндинги, свойства, refs детально
+- **[Рецепт «счётчик»](/ru/recipes/counter/)** — тот же пример полностью разобранный

@@ -1,0 +1,339 @@
+---
+title: '@flint/store'
+description: Три расширения сигналов — persisted, derivedAsync, history.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/store` — маленький набор из трёх композируемых расширений `signal`:
+
+| Функция | Назначение |
+|---|---|
+| [`persisted()`](#persisted) | Синхронизация сигнала с `localStorage` / `sessionStorage` |
+| [`derivedAsync()`](#derivedasync) | Сигнал со значением, вычисляемым асинхронно |
+| [`history()`](#history) | Обернуть значение стеком undo/redo |
+
+```bash
+pnpm add @flint/store
+```
+
+Глобального «store» нет — приложения Flint используют **dependency injection** для общего состояния. Эти примитивы решают конкретные задачи, которые DI один не закрывает.
+
+---
+
+## `persisted()`
+
+Синхронизирует существующий сигнал с браузерным storage. При создании пытается hydrated значение из storage. Дальше каждая запись в сигнал зеркалится назад.
+
+<FlintIsland tag="demo-persisted" label="Живое: увеличьте счётчик и перезагрузите страницу — значение сохранится" />
+
+### Сигнатура
+
+```ts
+function persisted<T>(
+  signal: Signal<T>,
+  options: PersistedOptions<T>,
+): Signal<T>;
+
+interface PersistedOptions<T> {
+  /** Ключ storage (рядом пишется `<key>__v` для версии). */
+  key: string;
+  /** `'local'` (между вкладками) или `'session'` (на вкладку). По умолчанию: `'local'`. */
+  storage?: 'local' | 'session';
+  /** Бампайте чтобы инвалидировать сохранённое при смене shape'а. */
+  version?: number;
+  /** Кастомный сериализатор; по умолчанию `JSON.stringify`. */
+  serialize?: (v: T) => string;
+  /** Кастомный десериализатор; по умолчанию `JSON.parse`. */
+  deserialize?: (s: string) => T;
+}
+```
+
+**Функция возвращает тот же сигнал, который ей передали** — можно чейнить или присваивать:
+
+```ts
+import { signal } from '@flint/core';
+import { persisted } from '@flint/store';
+
+const cart = persisted(signal<CartItem[]>([]), { key: 'cart', version: 1 });
+
+cart.value = [...cart.value, { id: 1, qty: 2 }];
+// Storage пишется немедленно.
+
+// Перезагрузка → cart восстановлен из storage.
+```
+
+### Версионирование
+
+При смене shape (добавили поле, переименовали) — бампайте `version`:
+
+```ts
+// v1
+const settings = persisted(signal({ theme: 'light' }), { key: 'settings', version: 1 });
+
+// v2 — добавили `density`
+const settings = persisted(
+  signal({ theme: 'light', density: 'comfortable' }),
+  { key: 'settings', version: 2 },
+);
+```
+
+Если сохранённая версия не совпадает с ожидаемой — запись **выкидывается**, сигнал остаётся со своим (дефолтным) значением. Функции `migrate` нет — если нужна миграция, делайте сами до вызова `persisted`:
+
+```ts
+function migrate(): Settings {
+  const raw = localStorage.getItem('settings');
+  if (!raw) return DEFAULTS;
+  const ver = Number(localStorage.getItem('settings__v') ?? 0);
+  if (ver === 1) {
+    const v1 = JSON.parse(raw) as { theme: string };
+    return { ...v1, density: 'comfortable' };
+  }
+  return JSON.parse(raw);
+}
+
+const settings = persisted(signal(migrate()), { key: 'settings', version: 2 });
+```
+
+### `sessionStorage`
+
+Состояние на вкладку, исчезающее при её закрытии:
+
+```ts
+const draft = persisted(signal(''), {
+  key: 'compose-draft',
+  storage: 'session',
+});
+```
+
+### Кастомные сериализаторы
+
+Дефолтный `JSON.stringify` не справляется с `Map`, `Set`, `Date`, сжатыми payload'ами. Override:
+
+```ts
+const m = persisted(signal(new Map<string, number>()), {
+  key: 'counters',
+  serialize: (v) => JSON.stringify([...v.entries()]),
+  deserialize: (s) => new Map(JSON.parse(s)),
+});
+```
+
+### Failure-режимы
+
+`persisted` **защитный**:
+- Storage недоступен (private mode, SSR) → молча no-op; сигнал работает без persistence
+- Битый JSON → игнорируется; первая запись перетрёт
+- `QuotaExceededError` при записи → молча проглочен (приложение не падает)
+
+Это намеренно: persistence — «было бы хорошо», не требование к корректности. Если нужна жёсткая гарантия — IndexedDB.
+
+### Cross-tab синхронизация
+
+Сейчас **не** встроена — `persisted` не слушает событие `storage`. При необходимости добавьте вручную:
+
+```ts
+window.addEventListener('storage', (e) => {
+  if (e.key === 'cart' && e.newValue) {
+    cart.value = JSON.parse(e.newValue);
+  }
+});
+```
+
+---
+
+## `derivedAsync()`
+
+Лёгкий async-сигнал: только `value` + `loading`. Используйте когда есть async-источник, и не нужны `error` / `AbortSignal` / явный `dispose()`.
+
+<FlintIsland tag="demo-derived-async" label="Живое: выберите имя → 400мс фейк-fetch → результат" />
+
+### Сигнатура
+
+```ts
+function derivedAsync<T>(
+  fetcher: () => Promise<T>,
+  initial?: T,
+): DerivedAsync<T>;
+
+interface DerivedAsync<T> {
+  readonly value: Signal<T | undefined>;
+  readonly loading: Signal<boolean>;
+  refetch(): void;
+}
+```
+
+### Реактивный fetcher
+
+Если `fetcher` читает сигналы — результат пересчитывается при их изменении. Race-safe через внутренний токен:
+
+```ts
+import { signal } from '@flint/core';
+import { derivedAsync } from '@flint/store';
+
+const id = signal('alice');
+
+const profile = derivedAsync(async () => {
+  const r = await fetch(`/u/${id.value}`);
+  return r.json() as Promise<Profile>;
+});
+
+profile.value.value;     // Profile | undefined
+profile.loading.value;   // boolean
+profile.refetch();       // перезапустить с текущими значениями сигналов
+```
+
+### Когда что использовать
+
+|  | `derivedAsync` | `resource` (из `@flint/core`) |
+|---|---|---|
+| Сигнал `error` | ❌ | ✔ |
+| `AbortSignal` для fetcher | ❌ | ✔ |
+| Метод `dispose()` | ❌ (авто при unmount) | ✔ |
+| Поверхность API | крошечная | богаче |
+
+`derivedAsync` — для дешёвых идемпотентных fetch'ей, когда транзитный фейл можно проигнорировать (предыдущее значение остаётся). `resource` — для production fetching'а с отменой и error UI.
+
+### Важно: ошибки молча проглатываются
+
+```ts
+const data = derivedAsync(async () => {
+  throw new Error('boom');
+});
+// data.value.value === undefined (или initial)
+// data.loading.value === false
+// сигнала ошибки нет — логируйте внутри fetcher'а если нужно
+```
+
+Если глотать ошибки не подходит — берите `resource`.
+
+---
+
+## `history()`
+
+Undo/redo для значения. Полезно для редакторов, инструментов рисования — везде где пользователь жмёт Cmd-Z.
+
+<FlintIsland tag="demo-history" label="Живое: печатайте, потом Undo/Redo (каждое нажатие — шаг истории)" />
+
+### Сигнатура
+
+```ts
+function history<T>(initial: T, options?: HistoryOptions): HistorySignal<T>;
+
+interface HistoryOptions {
+  /** Максимум записей в undo-стеке. По умолчанию 100. */
+  limit?: number;
+}
+
+interface HistorySignal<T> {
+  readonly value: Signal<T>;          // read-only — пишите через `set()`
+  readonly canUndo: Signal<boolean>;
+  readonly canRedo: Signal<boolean>;
+  set(next: T): void;                 // запушить текущее в undo, очистить redo
+  undo(): void;
+  redo(): void;
+  reset(next: T): void;               // очистить оба стека, поставить значение
+}
+```
+
+### Использование
+
+```ts
+import { history } from '@flint/store';
+
+const filters = history({ q: '', sort: 'popularity' as const });
+
+filters.set({ q: 'phone', sort: 'price-asc' });
+filters.undo();           // обратно к { q: '', sort: 'popularity' }
+filters.canRedo.value;    // true
+filters.redo();           // вперёд к { q: 'phone', ... }
+filters.reset({ q: '' }); // очистить стеки, поставить {q: ''}
+```
+
+### Подвох: не пишите в `value`
+
+```ts
+const text = history('');
+
+text.value = 'hello';   // ❌ TS-ошибка — value read-only
+text.set('hello');      // ✔
+```
+
+Прямые записи обходили бы стек истории, теряя смысл. Сигнал read-only специально, чтобы композировать с derived/effect/шаблонами.
+
+### Грубо vs точно зернённая история
+
+`history()` снапшотит **всё значение** на каждый `set()`. Для текстовых редакторов история на keystroke быстро забивается. Стратегии:
+
+```ts
+// Debounced commits — копим keystroke'и, пушим в историю каждые 500мс
+const draft = signal('');
+const text = history('');
+
+let timer: ReturnType<typeof setTimeout> | null = null;
+effect(() => {
+  const v = draft.value;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => text.set(v), 500);
+});
+```
+
+Или иммутабельный structural sharing (immer-патчи) — каждая запись маленькая.
+
+### Ограничения
+
+- Дедуплицирует ли `set()` одинаковые записи? **Нет** — `set(x)` потом `set(x)` создаёт две записи. Дедуп — на вашей стороне.
+- Стеки undo/redo **на инстанс** — каждый `history()` свой.
+- `limit` — для undo-стека; redo-стек ограничен только числом `set()` между undo и следующим forward'ом.
+
+---
+
+## Паттерны
+
+### Persisted + history
+
+Сохраняем текущее значение, но не undo-стек:
+
+```ts
+const text = history('');
+const persistedText = persisted(text.value, { key: 'draft' });
+// `text.set(...)` обновляет историю; persisted-слой зеркалит `text.value` в storage.
+```
+
+Сохранять стек истории — нужен кастомный сериализатор, обычно overkill.
+
+### Список «недавних»
+
+```ts
+import { signal } from '@flint/core';
+import { persisted } from '@flint/store';
+
+class RecentProducts {
+  ids = persisted(signal<number[]>([]), { key: 'recent', version: 1 });
+
+  add(id: number) {
+    const current = this.ids.value.filter(x => x !== id);
+    this.ids.value = [id, ...current].slice(0, 10);
+  }
+}
+```
+
+### Живые данные с refresh
+
+```ts
+const news = derivedAsync(() =>
+  fetch('/api/news').then(r => r.json()),
+);
+
+// Каждую минуту
+effect(() => {
+  const id = setInterval(() => news.refetch(), 60_000);
+  return () => clearInterval(id);
+});
+
+html`
+  <div>
+    ${() => news.loading.value ? html`<spinner></spinner>` : null}
+    ${() => news.value.value?.map(item => html`<news-item .item=${item}></news-item>`)}
+  </div>
+`
+```

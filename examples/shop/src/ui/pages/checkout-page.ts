@@ -1,4 +1,4 @@
-import { Component, FlintElement, html, inject } from '@flint/core';
+import { Component, FlintElement, html, inject, effect } from '@flint/core';
 import type { OnMount } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { OrderService } from '../../application/order.service.js';
@@ -9,9 +9,8 @@ import { createForm, control, group, FormField } from '@flint/forms';
 import type { FormControl } from '@flint/forms';
 import type { FormGroup } from '@flint/forms';
 import { pipe, string, minLength, regex } from 'valibot';
-import '../components/price-tag.js';
-import '../components/pickup-point-selector.js';
-
+import { PriceTag } from '../components/price-tag.js';
+import { PickupPointSelector } from '../components/pickup-point-selector.js';
 void FormField;
 
 // ── Valibot schemas ──────────────────────────────────────────────────────────
@@ -43,7 +42,7 @@ type DeliveryControls = {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-@Component({ selector: 'checkout-page', shadow: 'none' })
+@Component({ selector: 'checkout-page', shadow: 'none', imports: [PriceTag, PickupPointSelector] })
 export class CheckoutPage extends FlintElement implements OnMount {
   #cart = inject(CartService);
   #orders = inject(OrderService);
@@ -94,7 +93,7 @@ export class CheckoutPage extends FlintElement implements OnMount {
   // Conditional disable of irrelevant fields based on selected delivery method.
   // Disabled controls don't contribute to form.valid, so unused branch never blocks.
   onMount(): void {
-    this.effect(() => {
+    effect(() => {
       const isPickup = this.#methodCtrl.value.value === 'pickup';
       const addrControls = [
         this.#addrCity, this.#addrStreet, this.#addrHouse, this.#addrPostal,

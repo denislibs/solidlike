@@ -21,4 +21,5 @@ export const routes: RouteRecord[] = [
   { path: '/login',            name: 'login',    component: () => import('./ui/pages/login-page.js') },
   { path: '/register',         name: 'register', component: () => import('./ui/pages/register-page.js') },
   { path: '/seller',           name: 'seller',   component: () => import('./ui/pages/seller-page.js') },
+  { path: '/seller/order/:id', name: 'seller-order', component: () => import('./ui/pages/seller-order-page.js') },
 ];

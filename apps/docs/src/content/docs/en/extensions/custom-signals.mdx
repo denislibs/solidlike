@@ -1,0 +1,1058 @@
+---
+title: Custom signal primitives
+description: A cookbook of reusable signal patterns — time, browser APIs, transforms, collections, async, composition.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+The core gives you `signal`, `derived`, `effect`, `untrack`. With these four primitives you can build dozens of domain-specific reactive shapes. This page is a cookbook — copy what fits, adapt the rest.
+
+All examples follow the same pattern:
+
+```ts
+export function myKind<T>(/* args */): SomeShape<T> {
+  const out = signal<T>(initial);
+
+  effect(() => {
+    // subscribe to inputs, schedule work, attach listeners
+    return () => { /* cleanup per re-run AND on owner unmount */ };
+  });
+
+  return out;
+}
+```
+
+The `effect` runs in the **caller's** ownership context — when the calling component unmounts, the effect (and any timers/listeners it owns) is disposed automatically. **You don't need to expose a `dispose()` method.**
+
+## Categories
+
+- [Time-based](#time-based) — debounce, throttle, delay, interval, countdown, clock
+- [Browser APIs](#browser-apis) — online status, window size, media query, scroll, mouse, page visibility, intersection
+- [Storage & URL](#storage--url) — localStorage, sessionStorage, URL params, hash, cookies
+- [Transforms](#transforms) — clamped, validated, mapped, filtered, distinctUntilChanged
+- [Collections](#collections) — toggle, counter, stack, queue, set, map
+- [Async patterns](#async-patterns) — polled, retried, cached, mutex
+- [Composition](#composition) — combineLatest, pairwise, take, derivedWritable
+- [State machines](#state-machines) — finite state machine, loadable
+
+---
+
+## Time-based
+
+### `debounced(source, ms)`
+
+A read-only signal that follows `source` after a delay. Resets on every change. The classic search-as-you-type pattern.
+
+<FlintIsland tag="demo-debounced-search" label="Live: type quickly — right side lags by 400ms" />
+
+```ts
+import { signal, effect } from '@flint/core';
+import type { Signal } from '@flint/core';
+
+export function debounced<T>(source: Signal<T>, ms: number): Signal<T> {
+  const out = signal(source.peek());
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  effect(() => {
+    const v = source.value;          // subscribe to source
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { out.value = v; }, ms);
+  });
+
+  return out;
+}
+
+// Usage:
+const search = signal('');
+const debouncedSearch = debounced(search, 300);
+// → fetch on debouncedSearch changes, not search
+```
+
+### `throttled(source, ms)`
+
+Emit at most once per `ms`. Trailing edge included so the last value is never lost.
+
+```ts
+export function throttled<T>(source: Signal<T>, ms: number): Signal<T> {
+  const out = signal(source.peek());
+  let last = 0;
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingValue: T | undefined;
+
+  effect(() => {
+    const v = source.value;
+    const now = Date.now();
+    const elapsed = now - last;
+
+    if (elapsed >= ms) {
+      out.value = v;
+      last = now;
+    } else {
+      pendingValue = v;
+      if (!pendingTimer) {
+        pendingTimer = setTimeout(() => {
+          out.value = pendingValue!;
+          last = Date.now();
+          pendingTimer = undefined;
+        }, ms - elapsed);
+      }
+    }
+  });
+
+  return out;
+}
+```
+
+### `delayed(source, ms)`
+
+A read-only signal that lags `source` by exactly `ms`. Useful for "skeleton loaders that only appear if loading takes more than 200ms":
+
+```ts
+export function delayed<T>(source: Signal<T>, ms: number): Signal<T> {
+  const out = signal(source.peek());
+  effect(() => {
+    const v = source.value;
+    const id = setTimeout(() => { out.value = v; }, ms);
+    return () => clearTimeout(id);
+  });
+  return out;
+}
+
+// Show spinner only if loading > 200ms
+const loading = signal(false);
+const showSpinner = delayed(loading, 200);
+// → if loading flips back false within 200ms, showSpinner stays false
+```
+
+### `interval(ms)`
+
+A counter that ticks every `ms`. Useful for "refresh every minute":
+
+```ts
+export function interval(ms: number): Signal<number> {
+  const out = signal(0);
+  effect(() => {
+    const id = setInterval(() => { out.value = out.peek() + 1; }, ms);
+    return () => clearInterval(id);
+  });
+  return out;
+}
+
+// Force a re-fetch every minute
+const tick = interval(60_000);
+const news = derivedAsync(() => {
+  void tick.value;       // depend on the tick
+  return fetch('/api/news').then(r => r.json());
+});
+```
+
+### `now(updateMs)`
+
+Reactive `Date.now()` that ticks at the desired resolution.
+
+```ts
+export function now(updateMs = 1000): Signal<number> {
+  const out = signal(Date.now());
+  effect(() => {
+    const id = setInterval(() => { out.value = Date.now(); }, updateMs);
+    return () => clearInterval(id);
+  });
+  return out;
+}
+
+// Live "5 minutes ago"
+const t = now(60_000);
+const ago = derived(() => formatDistance(post.createdAt, t.value));
+```
+
+### `countdown()` — controllable timer
+
+A timer with `start`, `pause`, `resume`, `reset`. The effect *only* runs while `running` is true, so the interval auto-cleans on pause.
+
+<FlintIsland tag="demo-countdown" label="Live: start, pause, reset" />
+
+```ts
+interface Countdown {
+  remaining: Signal<number>;
+  running: Signal<boolean>;
+  start(seconds: number): void;
+  pause(): void;
+  resume(): void;
+  reset(): void;
+}
+
+export function countdown(): Countdown {
+  const remaining = signal(0);
+  const running = signal(false);
+
+  effect(() => {
+    if (!running.value) return;            // no interval while paused
+    const id = setInterval(() => {
+      const r = remaining.peek();
+      if (r <= 0) { running.value = false; return; }
+      remaining.value = r - 1;
+    }, 1000);
+    return () => clearInterval(id);
+  });
+
+  return {
+    remaining, running,
+    start(seconds) { remaining.value = seconds; running.value = true; },
+    pause()   { running.value = false; },
+    resume()  { if (remaining.peek() > 0) running.value = true; },
+    reset()   { running.value = false; remaining.value = 0; },
+  };
+}
+```
+
+### `clock(format)` — formatted live time
+
+```ts
+export function clock(format: (d: Date) => string): Signal<string> {
+  const t = now(1000);
+  return derived(() => format(new Date(t.value)));
+}
+
+const time = clock(d => d.toLocaleTimeString());
+html`<div>${time}</div>`
+```
+
+---
+
+## Browser APIs
+
+### `onlineStatus()`
+
+<FlintIsland tag="demo-online-status" label="Live: toggle DevTools → Network → Offline" />
+
+```ts
+export function onlineStatus(): Signal<boolean> {
+  const out = signal(typeof navigator !== 'undefined' ? navigator.onLine : true);
+
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const onOnline  = () => { out.value = true;  };
+    const onOffline = () => { out.value = false; };
+    window.addEventListener('online',  onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online',  onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  });
+
+  return out;
+}
+```
+
+### `windowSize()` and `mediaQuery(query)`
+
+<FlintIsland tag="demo-window-size" label="Live: resize the browser window" />
+
+```ts
+export function windowSize(): { width: Signal<number>; height: Signal<number> } {
+  const width  = signal(typeof window === 'undefined' ? 0 : window.innerWidth);
+  const height = signal(typeof window === 'undefined' ? 0 : window.innerHeight);
+
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      width.value  = window.innerWidth;
+      height.value = window.innerHeight;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  });
+
+  return { width, height };
+}
+
+export function mediaQuery(query: string): Signal<boolean> {
+  if (typeof window === 'undefined') return signal(false);
+  const mql = window.matchMedia(query);
+  const out = signal(mql.matches);
+
+  effect(() => {
+    const onChange = (e: MediaQueryListEvent) => { out.value = e.matches; };
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  });
+
+  return out;
+}
+
+// Examples
+const isMobile      = mediaQuery('(max-width: 640px)');
+const prefersDark   = mediaQuery('(prefers-color-scheme: dark)');
+const reducedMotion = mediaQuery('(prefers-reduced-motion: reduce)');
+```
+
+### `scrollY()`
+
+```ts
+export function scrollY(): Signal<number> {
+  const out = signal(typeof window === 'undefined' ? 0 : window.scrollY);
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => { out.value = window.scrollY; };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  });
+  return out;
+}
+
+// "Show back-to-top button after 400px scroll"
+const showBackToTop = derived(() => scrollY().value > 400);
+```
+
+### `mousePosition(target?)` — bound to an element
+
+<FlintIsland tag="demo-mouse-tracker" label="Live: move mouse over the box" />
+
+```ts
+export function mousePosition(target?: HTMLElement) {
+  const x = signal(0);
+  const y = signal(0);
+  const inside = signal(false);
+
+  effect(() => {
+    const el = target ?? (typeof window !== 'undefined' ? window : null);
+    if (!el) return;
+    const onMove = (e: MouseEvent) => {
+      if (target) {
+        const rect = target.getBoundingClientRect();
+        x.value = e.clientX - rect.left;
+        y.value = e.clientY - rect.top;
+      } else {
+        x.value = e.clientX;
+        y.value = e.clientY;
+      }
+    };
+    const onEnter = () => { inside.value = true; };
+    const onLeave = () => { inside.value = false; };
+    el.addEventListener('mousemove', onMove);
+    el.addEventListener('mouseenter', onEnter);
+    el.addEventListener('mouseleave', onLeave);
+    return () => {
+      el.removeEventListener('mousemove', onMove);
+      el.removeEventListener('mouseenter', onEnter);
+      el.removeEventListener('mouseleave', onLeave);
+    };
+  });
+
+  return { x, y, inside };
+}
+```
+
+### `pageVisibility()`
+
+```ts
+export function pageVisibility(): Signal<DocumentVisibilityState> {
+  const out = signal<DocumentVisibilityState>(
+    typeof document === 'undefined' ? 'visible' : document.visibilityState,
+  );
+  effect(() => {
+    if (typeof document === 'undefined') return;
+    const onChange = () => { out.value = document.visibilityState; };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  });
+  return out;
+}
+
+// Pause expensive work when tab is hidden
+effect(() => {
+  if (pageVisibility().value === 'hidden') return;
+  // run animations / polling only when visible
+});
+```
+
+### `intersection(target)`
+
+Wraps `IntersectionObserver`. Useful for lazy-loading, analytics, infinite scroll.
+
+```ts
+export function intersection(
+  target: Element,
+  options?: IntersectionObserverInit,
+): Signal<boolean> {
+  const out = signal(false);
+  effect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      ([entry]) => { out.value = entry?.isIntersecting ?? false; },
+      options,
+    );
+    obs.observe(target);
+    return () => obs.disconnect();
+  });
+  return out;
+}
+
+// Lazy-load heavy content when visible
+const visible = intersection(this.boxRef.current!);
+const data = derivedAsync(() => visible.value ? fetchHeavy() : Promise.resolve(undefined));
+```
+
+### `keyPressed(key)` — global key listener
+
+```ts
+export function keyPressed(key: string): Signal<boolean> {
+  const out = signal(false);
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const onDown = (e: KeyboardEvent) => { if (e.key === key) out.value = true;  };
+    const onUp   = (e: KeyboardEvent) => { if (e.key === key) out.value = false; };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup',   onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup',   onUp);
+    };
+  });
+  return out;
+}
+
+const shiftHeld = keyPressed('Shift');
+```
+
+---
+
+## Storage & URL
+
+### `lsSignal(key, initial)` — simple localStorage backing
+
+For production with versioning, use [`persisted` from `@flint/store`](/en/packages/store/#persisted). This is the bare-bones version:
+
+```ts
+export function lsSignal<T>(key: string, initial: T): Signal<T> {
+  const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  const inner = signal<T>(stored !== null ? JSON.parse(stored) : initial);
+  effect(() => {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(key, JSON.stringify(inner.value));
+  });
+  return inner;
+}
+```
+
+### `urlParam(name)` — bidirectional URL query param
+
+Reads from URL on init, listens for popstate, writes back via History API.
+
+```ts
+export function urlParam(name: string): Signal<string | null> {
+  const read = () => typeof window === 'undefined'
+    ? null
+    : new URLSearchParams(window.location.search).get(name);
+
+  const out = signal<string | null>(read());
+
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const onPop = () => { out.value = read(); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  });
+
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const v = out.value;
+    if (v === null) params.delete(name);
+    else            params.set(name, v);
+    const next = `${window.location.pathname}?${params.toString()}`;
+    if (window.location.search !== `?${params.toString()}`) {
+      window.history.replaceState(null, '', next);
+    }
+  });
+
+  return out;
+}
+
+// Bookmarkable filter
+const sort = urlParam('sort');   // /?sort=price-asc
+sort.value = 'newest';            // → /?sort=newest, no full reload
+```
+
+### `hashSignal()` — bound to `location.hash`
+
+```ts
+export function hashSignal(): Signal<string> {
+  const read = () => typeof window === 'undefined' ? '' : window.location.hash;
+  const out = signal(read());
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const onChange = () => { out.value = read(); };
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
+  });
+  return out;
+}
+```
+
+### `cookieSignal(name)`
+
+```ts
+export function cookieSignal(name: string, defaultValue = ''): Signal<string> {
+  const read = () => {
+    if (typeof document === 'undefined') return defaultValue;
+    const m = document.cookie.match(new RegExp(`(^| )${name}=([^;]+)`));
+    return m ? decodeURIComponent(m[2]!) : defaultValue;
+  };
+  const inner = signal(read());
+
+  effect(() => {
+    if (typeof document === 'undefined') return;
+    const v = inner.value;
+    document.cookie = `${name}=${encodeURIComponent(v)};path=/;max-age=31536000`;
+  });
+
+  return inner;
+}
+```
+
+---
+
+## Transforms
+
+### `clamped(initial, min, max)`
+
+Writes that exceed the range are clamped:
+
+```ts
+export function clamped(initial: number, min: number, max: number): Signal<number> {
+  const inner = signal(Math.min(Math.max(initial, min), max));
+  return {
+    get value() { return inner.value; },
+    set value(v) { inner.value = Math.min(Math.max(v, min), max); },
+    peek: inner.peek.bind(inner),
+    subscribe: inner.subscribe.bind(inner),
+  } as Signal<number>;
+}
+
+const volume = clamped(50, 0, 100);
+volume.value = 200;     // becomes 100
+volume.value = -10;     // becomes 0
+```
+
+### `validated(initial, isValid)`
+
+Writes that fail validation are silently dropped:
+
+```ts
+export function validated<T>(initial: T, isValid: (v: T) => boolean): Signal<T> {
+  const inner = signal(initial);
+  return {
+    get value() { return inner.value; },
+    set value(next: T) { if (isValid(next)) inner.value = next; },
+    peek: inner.peek.bind(inner),
+    subscribe: inner.subscribe.bind(inner),
+  } as Signal<T>;
+}
+
+const positive = validated(1, n => n > 0);
+positive.value = -5;    // ignored
+positive.value;          // still 1
+```
+
+### `filtered(source, predicate, initial)`
+
+A read-only signal that only updates when the source's new value passes the predicate:
+
+```ts
+export function filtered<T>(
+  source: Signal<T>,
+  predicate: (v: T) => boolean,
+  initial: T,
+): Signal<T> {
+  const out = signal(initial);
+  effect(() => {
+    const v = source.value;
+    if (predicate(v)) out.value = v;
+  });
+  return out;
+}
+
+// Only emit non-empty values
+const lastNonEmpty = filtered(query, q => q.trim() !== '', '');
+```
+
+### `distinctUntilChanged(source, equals)`
+
+Skip "writes" that didn't actually change. `signal` does this with `Object.is`, but for deep equality:
+
+```ts
+export function distinctUntilChanged<T>(
+  source: Signal<T>,
+  equals: (a: T, b: T) => boolean,
+): Signal<T> {
+  const out = signal(source.peek());
+  effect(() => {
+    const v = source.value;
+    if (!equals(out.peek(), v)) out.value = v;
+  });
+  return out;
+}
+```
+
+---
+
+## Collections
+
+### `toggle(initial)`
+
+A boolean with named methods:
+
+<FlintIsland tag="demo-toggle" label="Live: toggle the boolean and use on()/off() to set" />
+
+```ts
+interface Toggle {
+  value: Signal<boolean>;
+  toggle(): void;
+  on(): void;
+  off(): void;
+}
+
+export function toggle(initial = false): Toggle {
+  const v = signal(initial);
+  return {
+    value: v,
+    toggle() { v.value = !v.value; },
+    on()     { v.value = true;  },
+    off()    { v.value = false; },
+  };
+}
+
+const modal = toggle();
+modal.toggle();
+modal.value.value === true;
+```
+
+### `counter(initial, step)`
+
+```ts
+interface Counter {
+  value: Signal<number>;
+  inc(by?: number): void;
+  dec(by?: number): void;
+  reset(): void;
+}
+
+export function counter(initial = 0, step = 1): Counter {
+  const v = signal(initial);
+  return {
+    value: v,
+    inc(by = step) { v.value += by; },
+    dec(by = step) { v.value -= by; },
+    reset()        { v.value = initial; },
+  };
+}
+```
+
+### `stack(initial)` and `queue(initial)`
+
+```ts
+interface Stack<T> {
+  values: Signal<readonly T[]>;
+  size: Signal<number>;
+  push(v: T): void;
+  pop(): T | undefined;
+  peek(): T | undefined;
+  clear(): void;
+}
+
+export function stack<T>(initial: readonly T[] = []): Stack<T> {
+  const values = signal<readonly T[]>(initial);
+  const size = derived(() => values.value.length);
+  return {
+    values, size,
+    push(v) { values.value = [...values.value, v]; },
+    pop()   {
+      const arr = values.peek();
+      if (arr.length === 0) return undefined;
+      const top = arr[arr.length - 1];
+      values.value = arr.slice(0, -1);
+      return top;
+    },
+    peek()  { const a = values.peek(); return a[a.length - 1]; },
+    clear() { values.value = []; },
+  };
+}
+
+// queue is the same with shift() instead of pop()
+```
+
+### `setSignal()` — reactive Set
+
+```ts
+interface SetSignal<T> {
+  values: Signal<ReadonlySet<T>>;
+  size: Signal<number>;
+  has(v: T): boolean;
+  add(v: T): void;
+  delete(v: T): void;
+  toggle(v: T): void;
+  clear(): void;
+}
+
+export function setSignal<T>(initial: Iterable<T> = []): SetSignal<T> {
+  const values = signal<ReadonlySet<T>>(new Set(initial));
+  const size = derived(() => values.value.size);
+  const replace = (mutator: (s: Set<T>) => void) => {
+    const next = new Set(values.peek());
+    mutator(next);
+    values.value = next;
+  };
+  return {
+    values, size,
+    has(v)    { return values.value.has(v); },
+    add(v)    { replace(s => { s.add(v);    }); },
+    delete(v) { replace(s => { s.delete(v); }); },
+    toggle(v) { replace(s => { s.has(v) ? s.delete(v) : s.add(v); }); },
+    clear()   { values.value = new Set(); },
+  };
+}
+
+// Selected items in a list
+const selectedIds = setSignal<number>();
+selectedIds.toggle(42);
+```
+
+### `mapSignal()` — reactive Map
+
+```ts
+interface MapSignal<K, V> {
+  values: Signal<ReadonlyMap<K, V>>;
+  size: Signal<number>;
+  get(k: K): V | undefined;
+  set(k: K, v: V): void;
+  delete(k: K): void;
+  clear(): void;
+}
+
+export function mapSignal<K, V>(initial?: Iterable<[K, V]>): MapSignal<K, V> {
+  const values = signal<ReadonlyMap<K, V>>(new Map(initial));
+  const size = derived(() => values.value.size);
+  const replace = (mutator: (m: Map<K, V>) => void) => {
+    const next = new Map(values.peek());
+    mutator(next);
+    values.value = next;
+  };
+  return {
+    values, size,
+    get(k)    { return values.value.get(k); },
+    set(k, v) { replace(m => { m.set(k, v); }); },
+    delete(k) { replace(m => { m.delete(k); }); },
+    clear()   { values.value = new Map(); },
+  };
+}
+```
+
+---
+
+## Async patterns
+
+For most async needs, prefer [`resource`](/en/core/resources/) from `@flint/core` or [`derivedAsync`](/en/packages/store/#derivedasync) from `@flint/store`. These patterns build on top.
+
+### `polled(fetcher, intervalMs)`
+
+Auto-refresh on a schedule:
+
+```ts
+import { resource } from '@flint/core';
+
+export function polled<T>(
+  fetcher: (signal: AbortSignal) => Promise<T>,
+  intervalMs: number,
+) {
+  const r = resource(fetcher);
+  effect(() => {
+    const id = setInterval(() => r.refetch(), intervalMs);
+    return () => clearInterval(id);
+  });
+  return r;
+}
+
+// Server status every 10 seconds
+const status = polled(s => fetch('/api/status', { signal: s }).then(r => r.json()), 10_000);
+```
+
+### `retried(fetcher, options)`
+
+Exponential backoff retries:
+
+```ts
+interface RetryOptions {
+  retries?: number;        // default 3
+  baseDelayMs?: number;    // default 200
+}
+
+export async function retried<T>(
+  fetcher: () => Promise<T>,
+  { retries = 3, baseDelayMs = 200 }: RetryOptions = {},
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < retries; attempt++) {
+    try { return await fetcher(); }
+    catch (err) {
+      lastErr = err;
+      if (attempt === retries - 1) break;
+      await new Promise(r => setTimeout(r, baseDelayMs * Math.pow(2, attempt)));
+    }
+  }
+  throw lastErr;
+}
+
+// Wrap a resource fetcher
+const items = resource(s => retried(() => fetch('/api/items', { signal: s }).then(r => r.json())));
+```
+
+### `cached(fetcher, ttlMs)` — TTL cache
+
+Cache the last result for `ttlMs`. Calling again within the TTL returns the cached value:
+
+```ts
+export function cached<Args extends unknown[], T>(
+  fetcher: (...args: Args) => Promise<T>,
+  ttlMs: number,
+) {
+  const cache = new Map<string, { at: number; value: T }>();
+  return async (...args: Args): Promise<T> => {
+    const key = JSON.stringify(args);
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+    const value = await fetcher(...args);
+    cache.set(key, { at: Date.now(), value });
+    return value;
+  };
+}
+
+// 5-minute cache for user lookups
+const fetchUser = cached(async (id: string) => {
+  const r = await fetch(`/api/users/${id}`);
+  return r.json() as Promise<User>;
+}, 5 * 60 * 1000);
+```
+
+### `mutex` — serialise async writes
+
+Prevent concurrent in-flight writes. Useful for "save draft" style auto-saves:
+
+```ts
+export function mutex() {
+  let chain: Promise<void> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = chain.then(fn);
+    chain = next.then(() => undefined, () => undefined);   // swallow errors for chaining
+    return next;
+  };
+}
+
+const lock = mutex();
+async function save() {
+  await lock(() => api.save(form.value.value));
+}
+```
+
+---
+
+## Composition
+
+### `combineLatest([s1, s2, s3])`
+
+Emit a tuple whenever any input changes. Already trivial with `derived`:
+
+```ts
+const a = signal(1);
+const b = signal('x');
+
+const ab = derived<[number, string]>(() => [a.value, b.value]);
+```
+
+For **multiple** inputs of the same type, a generic helper:
+
+```ts
+export function combineLatest<T extends readonly Signal<unknown>[]>(
+  signals: T,
+): Signal<{ [K in keyof T]: T[K] extends Signal<infer V> ? V : never }> {
+  return derived(() => signals.map(s => s.value)) as never;
+}
+```
+
+### `pairwise(source)` — emits `[prev, curr]`
+
+```ts
+export function pairwise<T>(source: Signal<T>): Signal<readonly [T | undefined, T]> {
+  const out = signal<[T | undefined, T]>([undefined, source.peek()]);
+  let prev: T | undefined = undefined;
+  effect(() => {
+    const v = source.value;
+    out.value = [prev, v];
+    prev = v;
+  });
+  return out;
+}
+
+// "Direction of change"
+const score = signal(0);
+const trend = derived(() => {
+  const [p, c] = pairwise(score).value;
+  if (p === undefined) return 'flat';
+  return c > p ? 'up' : c < p ? 'down' : 'flat';
+});
+```
+
+### `take(source, n)`
+
+Stop updating after the Nth change. Often useful for "fire once":
+
+```ts
+export function take<T>(source: Signal<T>, n: number): Signal<T> {
+  const out = signal(source.peek());
+  let count = 0;
+  effect(() => {
+    if (count >= n) return;
+    out.value = source.value;
+    count++;
+  });
+  return out;
+}
+```
+
+### `derivedWritable` — bidirectional derivation
+
+A signal that reads through a transform and writes through the inverse:
+
+```ts
+export function derivedWritable<S, T>(
+  source: Signal<S>,
+  read: (s: S) => T,
+  write: (t: T) => S,
+): Signal<T> {
+  return {
+    get value() { return read(source.value); },
+    set value(t: T) { source.value = write(t); },
+    peek: () => read(source.peek()),
+    subscribe: (cb, opts) => source.subscribe(s => cb(read(s)), opts),
+  } as Signal<T>;
+}
+
+// Cents ↔ Dollars
+const priceCents = signal(2599);
+const priceDollars = derivedWritable(
+  priceCents,
+  c => c / 100,
+  d => Math.round(d * 100),
+);
+
+priceDollars.value;        // 25.99
+priceDollars.value = 30;   // priceCents.value === 3000
+```
+
+### `bridge(getter, setter)` — wrap a non-signal source
+
+When integrating with an external library that has its own state:
+
+```ts
+export function bridge<T>(
+  getter: () => T,
+  setter: (v: T) => void,
+  subscribe: (cb: (v: T) => void) => () => void,
+): Signal<T> {
+  const out = signal(getter());
+  effect(() => subscribe(v => { out.value = v; }));
+  return {
+    get value() { return out.value; },
+    set value(v) { setter(v); out.value = v; },
+    peek: out.peek.bind(out),
+    subscribe: out.subscribe.bind(out),
+  } as Signal<T>;
+}
+
+// Wrap a Pinia store, a Redux store, anything with subscribe
+```
+
+---
+
+## State machines
+
+### Finite state machine
+
+A signal whose state transitions are described declaratively. No external library needed.
+
+```ts
+type Transitions<S extends string, E extends string> = {
+  [from in S]?: { [evt in E]?: S };
+};
+
+export function machine<S extends string, E extends string>(
+  initial: S,
+  transitions: Transitions<S, E>,
+) {
+  const state = signal<S>(initial);
+  return {
+    state: state as Signal<S>,
+    send(event: E): boolean {
+      const next = transitions[state.peek()]?.[event];
+      if (next === undefined) return false;
+      state.value = next;
+      return true;
+    },
+    matches(s: S): boolean { return state.value === s; },
+  };
+}
+
+// Traffic light
+const light = machine<'red' | 'yellow' | 'green', 'next'>('red', {
+  red:    { next: 'green'  },
+  green:  { next: 'yellow' },
+  yellow: { next: 'red'    },
+});
+
+light.state.value;       // 'red'
+light.send('next');      // → 'green'
+```
+
+### `loadable(promise)` — turn a Promise into states
+
+```ts
+type Loadable<T> =
+  | { state: 'idle' }
+  | { state: 'loading' }
+  | { state: 'success'; value: T }
+  | { state: 'error'; error: unknown };
+
+export function loadable<T>(promise: Promise<T>): Signal<Loadable<T>> {
+  const out = signal<Loadable<T>>({ state: 'loading' });
+  promise.then(
+    value => { out.value = { state: 'success', value }; },
+    error => { out.value = { state: 'error', error }; },
+  );
+  return out;
+}
+
+// In a template, exhaustive switch:
+${() => {
+  const l = loadable(api.fetch()).value;
+  switch (l.state) {
+    case 'loading': return html`<spinner></spinner>`;
+    case 'success': return html`<view .data=${l.value}></view>`;
+    case 'error':   return html`<error .err=${l.error}></error>`;
+    case 'idle':    return null;
+  }
+}}
+```
+
+---
+
+## Naming convention
+
+A consistent shape makes these primitives easy to remember:
+
+- **`xxxSignal()`** — returns a `Signal<T>`. Read/write directly. (e.g. `lsSignal`, `cookieSignal`)
+- **`xxxStatus()`** — returns a `Signal<T>` from a browser API. Read-only by convention. (`onlineStatus`, `pageVisibility`)
+- **Verb factories** (`debounced`, `throttled`, `delayed`) — wrap an existing signal, return a transformed read-only signal.
+- **Object factories** (`countdown`, `toggle`, `counter`, `stack`) — return an object with a `value` signal AND control methods.
+
+The choice between "return a signal" and "return an object" is whether your primitive needs methods. If the signal alone is enough, return a signal.

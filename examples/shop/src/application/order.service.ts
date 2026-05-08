@@ -35,8 +35,7 @@ export class OrderService {
       if (userId) void this.refresh();
       else this.orders.value = [];
     };
-    handle(this.#auth.user.peek());
-    this.#auth.user.subscribe(handle);
+    this.#auth.user.subscribe(handle, { immediate: true });
   }
 
   byId(id: string): Order | undefined {

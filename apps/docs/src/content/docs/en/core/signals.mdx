@@ -1,0 +1,197 @@
+---
+title: Signals
+description: The reactive primitive at the heart of Flint.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+A **signal** is a reactive container. You read its value with `.value` and write the same way. Anything that reads a signal during render or inside an effect is automatically subscribed.
+
+```ts
+import { signal } from '@flint/core';
+
+const count = signal(0);
+console.log(count.value);  // 0
+count.value = 5;
+console.log(count.value);  // 5
+```
+
+That's it. The whole reactive system in two lines.
+
+<FlintIsland tag="demo-signal-playground" label="Try it: change either input → derived updates instantly" />
+
+## `signal(initial)`
+
+Creates a writable signal with the given initial value.
+
+```ts
+const name = signal('Ada');
+const items = signal<string[]>([]);
+const user = signal<User | null>(null);
+```
+
+The signal type is inferred from the initial value. Pass an explicit generic when you want a wider type than the initial.
+
+### Equality
+
+By default, signals use `Object.is` for equality. Setting `.value` to the *same* value (`5 === 5`, same object reference) is a no-op — subscribers don't fire.
+
+For deep equality you usually want a new reference (immutable updates):
+
+```ts
+items.value = [...items.value, newItem];        // ✅ subscribers fire
+items.value.push(newItem);                       // ❌ same reference, no fire
+items.value = items.value;                       // ❌ Object.is — no fire
+```
+
+### Custom equality
+
+```ts
+const x = signal({ a: 1, b: 2 }, { equals: deepEqual });
+```
+
+## `derived(() => …)`
+
+A **derived** signal computes its value from other signals. It re-runs lazily when read, and only when its dependencies change.
+
+```ts
+import { signal, derived } from '@flint/core';
+
+const first = signal('Ada');
+const last  = signal('Lovelace');
+const full  = derived(() => `${first.value} ${last.value}`);
+
+console.log(full.value);  // "Ada Lovelace"
+last.value = 'Byron';
+console.log(full.value);  // "Ada Byron"
+```
+
+A `derived` is a read-only signal — `.value` is a getter, no setter.
+
+### Glitch-free
+
+If you read `full.value` immediately after setting `first.value`, the derivation runs synchronously and you see the up-to-date result. No "stale render" surprises.
+
+## `effect(() => …)`
+
+An **effect** runs once immediately, then re-runs whenever any signal it read during execution changes. Returns a disposer.
+
+```ts
+import { signal, effect } from '@flint/core';
+
+const count = signal(0);
+
+const dispose = effect(() => {
+  console.log('count is', count.value);
+});
+// logs: "count is 0"
+
+count.value = 1;
+// logs: "count is 1"
+
+dispose();
+count.value = 2;
+// (nothing)
+```
+
+### Cleanup callbacks
+
+Pass a function to register a cleanup that runs *before the next execution* and on disposal:
+
+```ts
+effect(() => {
+  const t = setInterval(() => count.value++, 1000);
+  return () => clearInterval(t);
+});
+```
+
+### Inside components
+
+Inside a Flint component, `effect(...)` is auto-disposed on unmount and pinned to the component's injector — so `inject()` calls inside the body resolve through the right injector even when the effect re-fires asynchronously:
+
+```ts
+class Clock extends FlintElement {
+  now = signal(new Date());
+  onMount() {
+    effect(() => {
+      const id = setInterval(() => { this.now.value = new Date(); }, 1000);
+      return () => clearInterval(id);
+    });
+  }
+  // …
+}
+```
+
+## `untrack(() => …)`
+
+Read signals **without** subscribing to them.
+
+```ts
+import { signal, derived, untrack } from '@flint/core';
+
+const a = signal(1);
+const b = signal(10);
+
+const result = derived(() => {
+  // depends only on `a`, not `b`
+  return a.value + untrack(() => b.value);
+});
+```
+
+Useful for "look up the current value but don't re-run when it changes" cases — analytics, logging, computing one-shot keys, sampling.
+
+## `signal.peek()` and `signal.subscribe()`
+
+Two lower-level methods on every signal:
+
+```ts
+const x = signal(0);
+
+x.peek();                                  // read without subscribing
+const dispose = x.subscribe((v) => {       // imperative subscription
+  console.log('x =', v);
+});
+
+// fire immediately with current value
+x.subscribe(v => console.log(v), { immediate: true });
+
+dispose();
+```
+
+`subscribe` is rarely needed in component code — use `effect` or templates. It exists for **integration with non-Flint code** (third-party libraries, observers).
+
+## Patterns
+
+### Toggling a boolean
+
+```ts
+const open = signal(false);
+const toggle = () => { open.value = !open.value; };
+```
+
+### Counter with bounds
+
+```ts
+const count = signal(0);
+const inc = () => { count.value = Math.min(count.value + 1, 100); };
+const dec = () => { count.value = Math.max(count.value - 1, 0); };
+```
+
+### Derived list
+
+```ts
+const todos = signal<Todo[]>([]);
+const completed = derived(() => todos.value.filter(t => t.done));
+const remaining = derived(() => todos.value.length - completed.value.length);
+```
+
+### Async with `derived` (use `resource` for proper lifecycle)
+
+For async work, prefer **[`resource`](/en/core/resources/)** — it handles AbortController, race-safety, and cleanup. `derived` with promises has footguns.
+
+## Common mistakes
+
+- **Reading `.value` outside a tracking context** doesn't subscribe. `effect`, `derived`, and template thunks all track. Code at the top of a function does not.
+- **Mutating arrays/objects in place** doesn't notify subscribers. Always assign a new value.
+- **Wrapping signals in objects** loses tracking — pass the signal itself, don't `{ count: count.value }`.
+- **Using `effect` to compute a value** — that's what `derived` is for. Use `effect` for side effects (DOM, network, timers).

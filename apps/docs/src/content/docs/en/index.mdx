@@ -1,0 +1,78 @@
+---
+title: Flint
+description: Lightweight frontend framework on Web Components, fine-grained signals, and zero-config dev.
+template: splash
+hero:
+  tagline: A modern frontend framework that fits in your head.<br/>Web Components. Fine-grained signals. No build step required.
+  image:
+    file: ../../../assets/logo.svg
+  actions:
+    - text: Quickstart
+      link: /en/introduction/quickstart/
+      icon: right-arrow
+      variant: primary
+    - text: View on GitHub
+      link: https://github.com/flint-fw/flint
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import FlintIsland from '../../../components/FlintIsland.astro';
+
+## Try it now
+
+<FlintIsland tag="demo-counter" label="Live counter — fully reactive Web Component" />
+
+```ts
+import { Component, FlintElement, html, signal } from '@flint/core';
+
+@Component({ selector: 'demo-counter', shadow: 'none' })
+export class DemoCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return html`
+      <button @click=${() => this.count.value--}>−</button>
+      <span>${this.count}</span>
+      <button @click=${() => this.count.value++}>+</button>
+    `;
+  }
+}
+```
+
+## Why Flint
+
+<CardGrid>
+  <Card title="Tiny core" icon="rocket">
+    The whole core fits under 5 KB min+gzip. No virtual DOM, no scheduler magic.
+  </Card>
+  <Card title="Fine-grained reactivity" icon="approve-check">
+    Signals + derived + effect. Updates only what changed — no diffing trees.
+  </Card>
+  <Card title="Web Components first" icon="puzzle">
+    Components ARE custom elements. Interop with anything. Hot-swap into any existing app.
+  </Card>
+  <Card title="Zero build (optional)" icon="setting">
+    Tagged template literals — works straight from a `<script type="module">`. Add Vite when you need HMR.
+  </Card>
+  <Card title="Batteries included" icon="open-book">
+    Router, forms, store, animations, testing — six small packages, one mental model.
+  </Card>
+  <Card title="Honest types" icon="seti:typescript">
+    First-class TypeScript. `verbatimModuleSyntax`, `exactOptionalPropertyTypes`, the works.
+  </Card>
+</CardGrid>
+
+## What's inside
+
+- **`@flint/core`** — signals, components, templates, DI, resources
+- **`@flint/router`** — routing with lazy loading, `isPending`, view-transitions
+- **`@flint/forms`** — typed form controls, groups, arrays + valibot integration
+- **`@flint/store`** — async-derived, history, persisted-with-migrations
+- **`@flint/animations`** — `animate`, `flipList`, `<flint-transition>`
+- **`@flint/testing`** — `mount`, `flushEffects`, `mockSignal`
+
+## Next
+
+[Read the philosophy →](/en/introduction/philosophy/)<br/>
+[5-minute quickstart →](/en/introduction/quickstart/)<br/>
+[Compare to React/Vue/Solid →](/en/introduction/comparison/)

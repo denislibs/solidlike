@@ -1,9 +1,11 @@
 import { signal, derived, inject } from '@flint/core';
 import type { Store } from '../domain/store.js';
 import { HttpService } from './http.service.js';
+import { AuthService } from '../application/auth.service.js';
 
 export class StoreRepository {
   #http = inject(HttpService);
+  #auth = inject(AuthService);
   #items = signal<Store[]>([]);
   #status = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
   #error = signal<string | null>(null);
@@ -12,7 +14,16 @@ export class StoreRepository {
   isReady = derived(() => this.#status.value === 'ready');
   error = derived(() => this.#error.value);
 
-  constructor() { void this.load(); }
+  constructor() {
+    // Initial load + reload on auth changes so isFavorited gets populated/reset.
+    let lastUserId: string | null | undefined;
+    this.#auth.user.subscribe((u) => {
+      const id = u?.id ?? null;
+      if (id === lastUserId) return;
+      lastUserId = id;
+      void this.refresh();
+    }, { immediate: true });
+  }
 
   list(): Store[] { return this.#items.value; }
   bySlug(slug: string): Store | undefined { return this.#items.value.find(s => s.slug === slug); }
@@ -34,5 +45,16 @@ export class StoreRepository {
   async refresh(): Promise<void> {
     this.#status.value = 'idle';
     return this.load();
+  }
+
+  /** Patch a single store in cache (for optimistic favorite toggle). */
+  patch(id: string, updates: Partial<Store>): void {
+    this.#items.value = this.#items.peek().map(s => s.id === id ? { ...s, ...updates } : s);
+  }
+
+  /** Ad-hoc text search; does not affect the main `#items` cache. */
+  async search(q: string, signal?: AbortSignal): Promise<Store[]> {
+    if (!q.trim()) return [];
+    return this.#http.getJson<Store[]>('/api/stores', { query: { q }, signal });
   }
 }

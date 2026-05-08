@@ -3,10 +3,9 @@ import { CartService } from '../../application/cart.service.js';
 import { AuthService } from '../../application/auth.service.js';
 import { RouterService } from '@flint/router';
 import { formatMoney, addMoney, multiplyMoney } from '../../domain/money.js';
-import '../components/qty-input.js';
-import '../components/price-tag.js';
-
-@Component({ selector: 'cart-page', shadow: 'none' })
+import { QtyInput } from '../components/qty-input.js';
+import { PriceTag } from '../components/price-tag.js';
+@Component({ selector: 'cart-page', shadow: 'none', imports: [QtyInput, PriceTag] })
 export class CartPage extends FlintElement {
   #cart = inject(CartService);
   #auth = inject(AuthService);

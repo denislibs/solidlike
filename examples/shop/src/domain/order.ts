@@ -5,6 +5,8 @@ import type { DeliveryMethod } from './customer.js';
 export type OrderStatus =
   | 'pending'
   | 'paid'
+  | 'assembling'
+  | 'packed'
   | 'shipped'
   | 'delivered'
   | 'cancelled';
@@ -39,6 +41,8 @@ export interface Order {
   status: OrderStatus;
   createdAt: string;
   paidAt?: string | null;
+  assembledAt?: string | null;
+  packedAt?: string | null;
   shippedAt?: string | null;
   deliveredAt?: string | null;
   cancelledAt?: string | null;
@@ -47,13 +51,15 @@ export interface Order {
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending:    'Ожидает оплаты',
   paid:       'Оплачен',
+  assembling: 'Собирается',
+  packed:     'Упакован',
   shipped:    'В доставке',
   delivered:  'Доставлен',
   cancelled:  'Отменён',
 };
 
 export const ORDER_STATUS_FLOW: OrderStatus[] = [
-  'pending', 'paid', 'shipped', 'delivered',
+  'pending', 'paid', 'assembling', 'packed', 'shipped', 'delivered',
 ];
 
 export function isFinalStatus(s: OrderStatus): boolean {
@@ -61,12 +67,14 @@ export function isFinalStatus(s: OrderStatus): boolean {
 }
 
 export function canCancel(s: OrderStatus): boolean {
-  return s === 'pending' || s === 'paid';
+  return s === 'pending' || s === 'paid' || s === 'assembling';
 }
 
-export function buildStatusHistory(o: Pick<Order, 'createdAt' | 'paidAt' | 'shippedAt' | 'deliveredAt' | 'cancelledAt'>): OrderStatusEntry[] {
+export function buildStatusHistory(o: Pick<Order, 'createdAt' | 'paidAt' | 'assembledAt' | 'packedAt' | 'shippedAt' | 'deliveredAt' | 'cancelledAt'>): OrderStatusEntry[] {
   const entries: OrderStatusEntry[] = [{ status: 'pending', at: o.createdAt }];
   if (o.paidAt) entries.push({ status: 'paid', at: o.paidAt });
+  if (o.assembledAt) entries.push({ status: 'assembling', at: o.assembledAt });
+  if (o.packedAt) entries.push({ status: 'packed', at: o.packedAt });
   if (o.shippedAt) entries.push({ status: 'shipped', at: o.shippedAt });
   if (o.deliveredAt) entries.push({ status: 'delivered', at: o.deliveredAt });
   if (o.cancelledAt) entries.push({ status: 'cancelled', at: o.cancelledAt, note: 'Отменён пользователем' });

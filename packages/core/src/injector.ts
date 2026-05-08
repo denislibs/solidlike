@@ -42,11 +42,20 @@ export function setCurrentInjector(next: Injector | null): Injector | null {
 export class Injector {
   private cache = new Map<unknown, unknown>();
   private resolving = new Set<unknown>();
+  private cleanups: Array<() => void> = [];
 
   constructor(
     public readonly parent: Injector | null,
     private readonly providers: Map<unknown, ProviderEntry>,
   ) {}
+
+  /** Register a cleanup to run when this injector is disposed. Used by
+   *  `resource()` and standalone `effect()` to tie their lifetimes to the
+   *  surrounding component. Skipped on the root injector. */
+  registerCleanup(cb: () => void): void {
+    if (this === rootInjector) return;
+    this.cleanups.push(cb);
+  }
 
   get<T>(token: ServiceToken<T>, options: { optional: true; skipSelf?: boolean }): T | undefined;
   get<T>(token: ServiceToken<T>, options?: { optional?: false; skipSelf?: boolean }): T;
@@ -94,6 +103,9 @@ export class Injector {
   }
 
   dispose(): void {
+    for (const cb of this.cleanups.splice(0)) {
+      try { cb(); } catch (e) { console.error('Flint: cleanup threw during dispose', e); }
+    }
     this.cache.clear();
     this.resolving.clear();
   }

@@ -1,5 +1,5 @@
 import { TEMPLATE, type TemplateResult } from './types.js';
-import { commitPart, type Part } from './parts.js';
+import { commitFromValues, type Part } from './parts.js';
 import { getCurrentInjector, setCurrentInjector } from './injector.js';
 
 /**
@@ -30,18 +30,26 @@ export interface PartMeta {
   kind: PartKind;
   path: number[];
   name?: string;
+  /** Index into the template's `values` array consumed by this part. For
+   *  multi-hole attribute patterns this is the FIRST hole of the pattern. */
+  holeIndex: number;
+  /** For attribute parts mixing literal text with one or more interpolations.
+   *  Strings are literal segments; numbers are hole indices into `values`. */
+  pattern?: (string | number)[];
 }
 
 export interface ParsedTemplate {
   fragment: DocumentFragment;
   parts: PartMeta[];
-  keyIndex: number | undefined;   // NEW: index in `values` of the root-level `key=` attribute, if present
+  /** Index into `values` of the root-level `key=` attribute, if present. */
+  keyIndex: number | undefined;
 }
 
 const MARKER_PREFIX = 'flint$';
-const CHILD_MARKER = `<!--${MARKER_PREFIX}-->`;
 // `$` in MARKER_PREFIX is a regex metacharacter — escape it explicitly
 const ATTR_MARKER_RE = /flint\$(\d+)/;
+const ATTR_MARKER_RE_G = /flint\$(\d+)/g;
+const CHILD_MARKER_RE = /^flint\$(\d+)$/;
 
 const cache = new WeakMap<TemplateStringsArray, ParsedTemplate>();
 
@@ -58,9 +66,11 @@ function compile(strings: TemplateStringsArray): ParsedTemplate {
   for (let i = 0; i < strings.length; i++) {
     raw += strings[i];
     if (i < strings.length - 1) {
+      // Numbered child markers let walk() recover the hole index without
+      // assuming positional ordering across attribute multi-holes.
       raw += isInsideOpenTag(raw)
         ? `${MARKER_PREFIX}${i}`
-        : CHILD_MARKER;
+        : `<!--${MARKER_PREFIX}${i}-->`;
     }
   }
   const tpl = document.createElement('template');
@@ -74,10 +84,9 @@ function compile(strings: TemplateStringsArray): ParsedTemplate {
   const parts: PartMeta[] = [];
   walk(fragment, [], parts, strings);
   let keyIndex: number | undefined;
-  for (let i = 0; i < parts.length; i++) {
-    const meta = parts[i]!;
+  for (const meta of parts) {
     if (meta.kind === 'attribute' && meta.name === 'key' && meta.path.length === 1) {
-      keyIndex = i;
+      keyIndex = meta.holeIndex;
       break;
     }
   }
@@ -89,9 +98,9 @@ function isInsideOpenTag(s: string): boolean {
 }
 
 function walk(node: Node, path: number[], parts: PartMeta[], strings: TemplateStringsArray): void {
-  if (node.nodeType === 8 && (node as Comment).data === MARKER_PREFIX) {
-    parts.push({ kind: 'child', path: [...path] });
-    return;
+  if (node.nodeType === 8) {
+    const m = CHILD_MARKER_RE.exec((node as Comment).data);
+    if (m) { parts.push({ kind: 'child', path: [...path], holeIndex: +m[1]! }); return; }
   }
   if (node.nodeType === 1) {
     const el = node as Element;
@@ -99,19 +108,56 @@ function walk(node: Node, path: number[], parts: PartMeta[], strings: TemplateSt
     for (const attr of [...el.attributes]) {
       const markerOnName = ATTR_MARKER_RE.exec(attr.name);
       const markerOnVal = ATTR_MARKER_RE.exec(attr.value);
-      const m = markerOnName ?? markerOnVal;
-      if (m) {
-        const holeIndex = +m[1]!;
+      if (!markerOnName && !markerOnVal) continue;
+
+      // Marker-on-name covers cases where the entire attribute is interpolated
+      // (e.g. `${spread}` after the tag name). The original prefix is recovered
+      // from the source strings via guessAttrName(). Single-hole only.
+      if (markerOnName) {
+        const holeIndex = +markerOnName[1]!;
         const rawName = guessAttrName(strings, holeIndex);
-        const kind: PartKind =
-          rawName.startsWith('@') ? 'event'
-          : rawName.startsWith('.') ? 'property'
-          : rawName.startsWith('?') ? 'boolean'
-          : 'attribute';
-        const name = (kind === 'attribute') ? rawName : rawName.slice(1);
-        parts.push({ kind, path: [...path], name });
+        const { kind, name } = parseAttrPrefix(rawName);
+        parts.push({ kind, path: [...path], name, holeIndex });
         toRemove.push(attr.name);
+        continue;
       }
+
+      // Marker(s) in attr value: attr.name carries the original prefix verbatim.
+      const rawName = attr.name;
+      const { kind, name } = parseAttrPrefix(rawName);
+
+      // Collect all hole positions inside the value to detect multi/mixed.
+      ATTR_MARKER_RE_G.lastIndex = 0;
+      const matches: Array<{ index: number; holeIndex: number; length: number }> = [];
+      let mm: RegExpExecArray | null;
+      while ((mm = ATTR_MARKER_RE_G.exec(attr.value))) {
+        matches.push({ index: mm.index, holeIndex: +mm[1]!, length: mm[0].length });
+      }
+
+      const isPureSingle = matches.length === 1
+        && matches[0]!.index === 0
+        && matches[0]!.length === attr.value.length;
+
+      if (isPureSingle) {
+        parts.push({ kind, path: [...path], name, holeIndex: matches[0]!.holeIndex });
+      } else {
+        if (kind !== 'attribute') {
+          throw new Error(
+            `Flint: ${kind} binding "${rawName}" cannot mix literal text with interpolation. ` +
+            `Use a single ${kind === 'event' ? 'function' : 'expression'} value.`,
+          );
+        }
+        const pattern: (string | number)[] = [];
+        let cursor = 0;
+        for (const hit of matches) {
+          if (hit.index > cursor) pattern.push(attr.value.slice(cursor, hit.index));
+          pattern.push(hit.holeIndex);
+          cursor = hit.index + hit.length;
+        }
+        if (cursor < attr.value.length) pattern.push(attr.value.slice(cursor));
+        parts.push({ kind, path: [...path], name, holeIndex: matches[0]!.holeIndex, pattern });
+      }
+      toRemove.push(attr.name);
     }
     for (const n of toRemove) el.removeAttribute(n);
     let i = 0;
@@ -120,6 +166,13 @@ function walk(node: Node, path: number[], parts: PartMeta[], strings: TemplateSt
   }
   let i = 0;
   for (const child of [...node.childNodes]) walk(child, [...path, i++], parts, strings);
+}
+
+function parseAttrPrefix(rawName: string): { kind: PartKind; name: string } {
+  if (rawName.startsWith('@')) return { kind: 'event',    name: rawName.slice(1) };
+  if (rawName.startsWith('.')) return { kind: 'property', name: rawName.slice(1) };
+  if (rawName.startsWith('?')) return { kind: 'boolean',  name: rawName.slice(1) };
+  return { kind: 'attribute', name: rawName };
 }
 
 function guessAttrName(strings: TemplateStringsArray, holeIndex: number): string {
@@ -158,7 +211,7 @@ export function mount(host: Node, result: TemplateResult): MountedTemplate {
   setCurrentInjector(prevInjectorMount);
   const parts: Part[] = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
   host.appendChild(fragment);
-  for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
+  for (const part of parts) commitFromValues(part, result.values);
   return { parts, values: [...result.values] };
 }
 
@@ -169,11 +222,14 @@ export function getKey(result: TemplateResult): unknown | undefined {
 
 export function createPartFromMeta(fragment: Node, meta: PartMeta): Part {
   const node = resolvePath(fragment, meta.path);
+  const holeIndex = meta.holeIndex;
   switch (meta.kind) {
-    case 'child':     return { kind: 'child', node: node as Comment, current: undefined, mounted: [] };
-    case 'attribute': return { kind: 'attribute', node: node as Element, name: meta.name!, current: undefined };
-    case 'boolean':   return { kind: 'boolean',   node: node as Element, name: meta.name!, current: undefined };
-    case 'property':  return { kind: 'property',  node: node as Element, name: meta.name!, current: undefined };
-    case 'event':     return { kind: 'event',     node: node as Element, name: meta.name!, current: undefined };
+    case 'child':     return { kind: 'child',     node: node as Comment, holeIndex, current: undefined, mounted: [] };
+    case 'attribute': return meta.pattern
+      ? { kind: 'attribute', node: node as Element, name: meta.name!, holeIndex, pattern: meta.pattern, current: undefined }
+      : { kind: 'attribute', node: node as Element, name: meta.name!, holeIndex, current: undefined };
+    case 'boolean':   return { kind: 'boolean',   node: node as Element, name: meta.name!, holeIndex, current: undefined };
+    case 'property':  return { kind: 'property',  node: node as Element, name: meta.name!, holeIndex, current: undefined };
+    case 'event':     return { kind: 'event',     node: node as Element, name: meta.name!, holeIndex, current: undefined };
   }
 }

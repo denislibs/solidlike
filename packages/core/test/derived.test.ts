@@ -65,6 +65,16 @@ describe('derived', () => {
     expect(cb).toHaveBeenCalledWith(10);
   });
 
+  it('subscribe with immediate fires synchronously with current cached value', () => {
+    const a = signal(2);
+    const d = derived(() => a.value * 10);
+    const seen: number[] = [];
+    d.subscribe(v => seen.push(v), { immediate: true });
+    expect(seen).toEqual([20]);
+    a.value = 3;
+    expect(seen).toEqual([20, 30]);
+  });
+
   it('throws on self-referential derived', () => {
     // we'll declare a holder so we can reference it inside fn
     let holder: { value: unknown } | undefined;

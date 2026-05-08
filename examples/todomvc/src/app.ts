@@ -1,9 +1,9 @@
 import { Component, FlintElement, signal, html, css, inject } from '@flint/core';
 import type { Todo, Filter } from './types.js';
-import './todo-input.js';
-import './todo-list.js';
-import './todo-filter.js';
-import './theme-toggle.js';
+import { TodoInput } from './todo-input.js';
+import { TodoList } from './todo-list.js';
+import { TodoFilter } from './todo-filter.js';
+import { ThemeToggle } from './theme-toggle.js';
 import { ThemeService } from './services/theme.service.js';
 
 @Component({

@@ -1,0 +1,25 @@
+{
+  "name": "@flint/head",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "src"],
+  "sideEffects": ["./dist/index.js", "./src/index.ts"],
+  "scripts": {
+    "build": "node ./scripts/build.mjs && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@flint/core": "workspace:*"
+  }
+}

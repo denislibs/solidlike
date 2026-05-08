@@ -1,0 +1,721 @@
+---
+title: '@flint/utils'
+description: 50+ готовых утилит-сигналов — время, браузер, storage, трансформации, коллекции, async, композиция, DOM.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/utils` — набор из **52 production-ready примитивов сигналов** — паттерны из [cookbook'а кастомных сигналов](/ru/extensions/custom-signals/), упакованные с TypeScript-типами, SSR-safety и тестами. Подключайте и используйте; писать руками только то, что действительно специфично для проекта.
+
+```bash
+pnpm add @flint/utils
+```
+
+```ts
+import { debounced, mediaQuery, lsSignal, toggle } from '@flint/utils';
+```
+
+Bundle **~5 KB min+gzip**, tree-shakeable: импортируйте только нужное.
+
+## Обзор
+
+| Группа | Функции | Назначение |
+|---|---|---|
+| **[Время](#время)** (8) | `debounced`, `throttled`, `delayed`, `interval`, `now`, `countdown`, `stopwatch`, `clock` | Всё связанное со временем |
+| **[Браузер](#браузер)** (10) | `onlineStatus`, `windowSize`, `mediaQuery`, `prefersDark`, `prefersReducedMotion`, `scrollY`, `mousePosition`, `pageVisibility`, `intersection`, `keyPressed` | Интеграции с браузерными API |
+| **[Storage](#storage)** (5) | `lsSignal`, `ssSignal`, `urlParam`, `hashSignal`, `cookieSignal` | Слои persistence |
+| **[Трансформации](#трансформации)** (7) | `clamped`, `validated`, `filtered`, `distinctUntilChanged`, `mapped`, `derivedWritable`, `withDefault` | Обернуть/изменить форму сигнала |
+| **[Коллекции](#коллекции)** (8) | `toggle`, `counter`, `stack`, `queue`, `setSignal`, `mapSignal`, `listSignal`, `asyncState` | Реактивные структуры данных |
+| **[Async](#async)** (4) | `polled`, `loadable`, `retried`, `cached` | Асинхронные хелперы |
+| **[Композиция](#композиция)** (5) | `combineLatest`, `pairwise`, `take`, `skip`, `bridge` | Комбинирование сигналов |
+| **[DOM](#dom)** (5) | `elementSize`, `boundingRect`, `focused`, `hovered`, `elementVisible` | Element-bound observer'ы |
+
+Все сигналы, использующие `effect`, авто-чистятся при unmount'е компонента — **никаких ручных `dispose()`**.
+
+---
+
+## Время
+
+### `debounced(source, ms)`
+
+Read-only сигнал, следующий за `source` после `ms` неактивности. Сбрасывает таймер на каждое изменение.
+
+<FlintIsland tag="demo-debounced-search" label="Живое: печатайте быстро — справа лаг 400мс" />
+
+```ts
+import { signal } from '@flint/core';
+import { debounced } from '@flint/utils';
+
+const search = signal('');
+const debouncedSearch = debounced(search, 300);
+// → fetch на изменения debouncedSearch, не search
+```
+
+### `throttled(source, ms)`
+
+Не чаще одного раза в `ms`. Trailing-edge включён — последнее значение никогда не теряется.
+
+```ts
+const scrollPosition = signal(0);
+const throttledScroll = throttled(scrollPosition, 100);
+```
+
+### `delayed(source, ms)`
+
+Как `debounced`, но каждое изменение всё равно доезжает — просто на `ms` позже. Используется для «показать spinner после 200мс»:
+
+```ts
+const loading = signal(false);
+const showSpinner = delayed(loading, 200);
+// → если loading вернётся в false за 200мс, showSpinner останется false
+```
+
+### `interval(ms)`
+
+Счётчик, инкрементирующийся каждые `ms`. Полезен как «тик» для периодических обновлений:
+
+```ts
+const tick = interval(60_000);
+const news = derivedAsync(() => {
+  void tick.value;
+  return fetch('/api/news').then(r => r.json());
+});
+```
+
+### `now(updateMs?)`
+
+Реактивный `Date.now()`. По умолчанию — раз в секунду.
+
+```ts
+const t = now();                          // каждую секунду
+const tFast = now(100);                   // 10× в секунду
+const ago = derived(() => formatDistance(post.createdAt, t.value));
+```
+
+### `countdown()`
+
+Управляемый таймер.
+
+<FlintIsland tag="demo-countdown" label="Живое: start, pause, reset" />
+
+```ts
+const timer = countdown();
+timer.start(60);          // 60 секунд
+timer.remaining.value;    // 60, 59, 58, …
+timer.running.value;      // true
+timer.pause();            // running.value === false
+timer.resume();
+timer.reset();            // remaining = 0, running = false
+```
+
+Возвращает `{ remaining, running, start, pause, resume, reset }`.
+
+### `stopwatch()`
+
+Счёт ВВЕРХ от вызова `start()`.
+
+```ts
+const sw = stopwatch();
+sw.start();
+sw.elapsed.value;   // 0, 1, 2, … секунды
+sw.pause();
+sw.reset();
+```
+
+### `clock(format, updateMs?)`
+
+Форматированная строка живого времени.
+
+```ts
+const time = clock(d => d.toLocaleTimeString());
+// time.value обновляется каждую секунду
+
+const dateTime = clock(d => d.toLocaleString(), 60_000);
+// раз в минуту
+```
+
+---
+
+## Браузер
+
+### `onlineStatus()`
+
+<FlintIsland tag="demo-online-status" label="Живое: переключите DevTools → Network → Offline" />
+
+```ts
+const online = onlineStatus();
+// online.value переключается на window-событиях `online` / `offline`
+```
+
+### `windowSize()`
+
+Реактивные размеры viewport.
+
+<FlintIsland tag="demo-window-size" label="Живое: измените размер окна" />
+
+```ts
+const { width, height } = windowSize();
+const isWide = derived(() => width.value > 1024);
+```
+
+### `mediaQuery(query)`
+
+Реактивный `matchMedia(query)`.
+
+```ts
+const isMobile = mediaQuery('(max-width: 640px)');
+const isPrint = mediaQuery('print');
+```
+
+### `prefersDark()` / `prefersReducedMotion()`
+
+Удобные обёртки — то же самое что `mediaQuery('(prefers-color-scheme: dark)')`.
+
+```ts
+const dark = prefersDark();
+const reduceMotion = prefersReducedMotion();
+
+// Адаптировать длительность анимации
+const animDuration = derived(() => reduceMotion.value ? 0 : 250);
+```
+
+### `scrollY()`
+
+Реактивный `window.scrollY`. Слушает с `{ passive: true }`.
+
+```ts
+const showBackToTop = derived(() => scrollY().value > 400);
+```
+
+### `mousePosition(target?)`
+
+Если `target` задан — позиция относительно его top-left, `inside` отражает mouseenter/leave на этом target. Без target — позиция уровня страницы.
+
+<FlintIsland tag="demo-mouse-tracker" label="Живое: водите мышью внутри блока" />
+
+```ts
+const { x, y, inside } = mousePosition(this.boxRef.current!);
+```
+
+### `pageVisibility()`
+
+Реактивный `document.visibilityState`.
+
+```ts
+const visibility = pageVisibility();
+
+// Пауза дорогой работы когда вкладка скрыта
+effect(() => {
+  if (visibility.value !== 'visible') return;
+  // анимации только когда видно
+});
+```
+
+### `intersection(target, options?)`
+
+Обёртка `IntersectionObserver`. Возвращает boolean-сигнал.
+
+```ts
+const visible = intersection(this.boxRef.current!, { threshold: 0.5 });
+const data = derivedAsync(() => visible.value ? loadHeavy() : Promise.resolve(undefined));
+```
+
+### `keyPressed(key)`
+
+True пока клавиша (по `KeyboardEvent.key`) удерживается.
+
+```ts
+const shift = keyPressed('Shift');
+const escape = keyPressed('Escape');
+```
+
+---
+
+## Storage
+
+### `lsSignal(key, initial, options?)`
+
+Сигнал, привязанный к `localStorage`. Hydrates при первом обращении, зеркалит записи.
+
+```ts
+const theme = lsSignal('app:theme', 'light' as 'light' | 'dark');
+theme.value = 'dark';   // также пишется в localStorage
+```
+
+Для версионирования + миграций — [`persisted` из `@flint/store`](/ru/packages/store/#persisted).
+
+### `ssSignal(key, initial, options?)`
+
+Та же форма, но `sessionStorage`. Состояние на вкладку, исчезает при её закрытии.
+
+```ts
+const draft = ssSignal('compose:draft', '');
+```
+
+### `urlParam(name)`
+
+Двусторонний сигнал на URL query-параметре. Читает при init, слушает `popstate`, пишет назад через `history.replaceState`.
+
+```ts
+const sort = urlParam('sort');
+sort.value = 'newest';   // → /?sort=newest, без full reload
+sort.value = null;        // удаляет параметр
+```
+
+### `hashSignal()`
+
+Двусторонний сигнал для `location.hash` (с `#` в начале).
+
+```ts
+const hash = hashSignal();
+hash.value;        // '#section-2'
+hash.value = '';   // очищает hash без reload
+```
+
+### `cookieSignal(name, defaultValue?)`
+
+Сигнал, привязанный к `document.cookie`. Записи используют `path=/`, `max-age=31536000`, `SameSite=Lax`.
+
+```ts
+const consent = cookieSignal('consent-v1', 'unknown');
+consent.value = 'accepted';
+```
+
+Для HttpOnly / Secure / Domain — ставьте куки серверно.
+
+---
+
+## Трансформации
+
+### `clamped(initial, min, max)`
+
+Записи вне `[min, max]` зажимаются:
+
+```ts
+const volume = clamped(50, 0, 100);
+volume.value = 200;     // станет 100
+volume.value = -10;     // станет 0
+```
+
+### `validated(initial, isValid)`
+
+Записи, не прошедшие валидацию, тихо отбрасываются:
+
+```ts
+const positive = validated(1, n => n > 0);
+positive.value = -5;    // игнор — всё ещё 1
+positive.value = 7;     // принято
+```
+
+### `filtered(source, predicate, initial)`
+
+Read-only сигнал, обновляется только когда новое значение источника проходит predicate.
+
+```ts
+const lastNonEmpty = filtered(query, q => q.trim() !== '', '');
+```
+
+### `distinctUntilChanged(source, equals)`
+
+Пропускать «записи», которые ничего не изменили по вашему equals. `signal` уже делает это через `Object.is`; это для **глубокого** сравнения:
+
+```ts
+const dedup = distinctUntilChanged(rawSource, (a, b) => JSON.stringify(a) === JSON.stringify(b));
+```
+
+### `mapped(source, fn)`
+
+То же что `derived(() => fn(source.value))`, но как однострочный хелпер:
+
+```ts
+const upper = mapped(name, n => n.toUpperCase());
+```
+
+### `derivedWritable(source, read, write)`
+
+Двусторонний view: чтение через `read`, запись через `write`.
+
+```ts
+const cents = signal(2599);
+const dollars = derivedWritable(cents, c => c / 100, d => Math.round(d * 100));
+
+dollars.value;        // 25.99
+dollars.value = 30;   // cents.value === 3000
+```
+
+### `withDefault(source, fallback)`
+
+Заменить nullish-значения на fallback:
+
+```ts
+const username = signal<string | null>(null);
+const display = withDefault(username, 'Гость');
+display.value;   // 'Гость' пока username не задан
+```
+
+---
+
+## Коллекции
+
+### `toggle(initial?)`
+
+Boolean с именованными методами.
+
+<FlintIsland tag="demo-toggle" label="Живое: переключайте boolean и используйте on()/off()" />
+
+```ts
+const modal = toggle();
+modal.toggle();
+modal.value.value;   // true
+modal.on();
+modal.off();
+modal.set(false);
+```
+
+### `counter(initial?, step?)`
+
+Числовой сигнал с `inc`/`dec` хелперами.
+
+```ts
+const cart = counter(0);
+cart.inc();      // 1
+cart.inc(3);     // 4
+cart.dec();      // 3
+cart.reset();    // 0
+
+const fives = counter(0, 5);
+fives.inc();     // 5
+fives.inc();     // 10
+```
+
+### `stack(initial?)` / `queue(initial?)`
+
+LIFO и FIFO коллекции. Обе экспортируют `values`, `size`, методы мутации.
+
+```ts
+const undoStack = stack<Action>();
+undoStack.push(action);
+const last = undoStack.pop();
+undoStack.top.value;   // peek без удаления
+
+const tasks = queue<Task>();
+tasks.enqueue(task);
+const next = tasks.dequeue();
+tasks.head.value;
+```
+
+### `setSignal(initial?)`
+
+Реактивный `Set`. Мутаторы заменяют внутренний Set новым — подписчики срабатывают.
+
+```ts
+const selectedIds = setSignal<number>();
+selectedIds.add(42);
+selectedIds.has(42);    // true
+selectedIds.toggle(42); // удалит
+selectedIds.size.value; // 0
+```
+
+### `mapSignal(initial?)`
+
+Реактивная `Map`.
+
+```ts
+const cache = mapSignal<string, User>();
+cache.set('alice', user);
+cache.get('alice');
+cache.delete('alice');
+```
+
+### `listSignal(initial?)`
+
+Реактивный список с `push`, `unshift`, `pop`, `shift`, `insertAt`, `removeAt`, `swap`, `replaceAt`, `clear`, `reset`.
+
+```ts
+const tabs = listSignal<Tab>([]);
+tabs.push({ id: 1, title: 'Home' });
+tabs.swap(0, 1);
+tabs.removeAt(2);
+tabs.length.value;
+```
+
+### `asyncState<T, E>()`
+
+Сигнал-tagged-union: `idle | loading | success | error`. Чище чем три отдельных сигнала, когда хочется `switch` по состоянию.
+
+```ts
+const save = asyncState<{ id: string }>();
+
+async function onSubmit(values) {
+  save.start();
+  try {
+    const result = await api.save(values);
+    save.succeed(result);
+  } catch (err) {
+    save.fail(err);
+  }
+}
+
+// В шаблоне:
+${() => {
+  const s = save.value.value;
+  switch (s.state) {
+    case 'idle':    return html`<button>Сохранить</button>`;
+    case 'loading': return html`<spinner></spinner>`;
+    case 'success': return html`<div>Сохранено как ${s.value.id}</div>`;
+    case 'error':   return html`<div class="error">${String(s.error)}</div>`;
+  }
+}}
+```
+
+Удобные derived: `isIdle`, `isLoading`, `isSuccess`, `isError`, `data` (T | undefined), `error` (E | undefined).
+
+---
+
+## Async
+
+Это утилитарные *функции*, не фабрики сигналов — но естественно сочетаются с `resource` из `@flint/core`.
+
+### `polled(fetcher, intervalMs)`
+
+`resource` с периодическим авто-refresh.
+
+```ts
+import { polled } from '@flint/utils';
+
+const status = polled(
+  s => fetch('/api/status', { signal: s }).then(r => r.json()),
+  10_000,
+);
+
+status.data.value;     // последний результат
+status.loading.value;
+status.error.value;
+```
+
+### `loadable(promise)`
+
+Превращает Promise в tagged-union сигнал. Срабатывает один раз.
+
+```ts
+const result = loadable(api.fetchUser(id));
+
+${() => {
+  const r = result.value;
+  switch (r.state) {
+    case 'loading': return html`<spinner></spinner>`;
+    case 'success': return html`<user-card .user=${r.value}></user-card>`;
+    case 'error':   return html`<error .err=${r.error}></error>`;
+  }
+}}
+```
+
+Для повторной работы — `resource` (отменяемый) или `asyncState` (управляемый).
+
+### `retried(fn, options?)`
+
+Запустить `fn`, retry на rejection с экспоненциальным backoff. Используйте внутри fetcher'а `resource`:
+
+```ts
+import { resource } from '@flint/core';
+import { retried } from '@flint/utils';
+
+const items = resource(s =>
+  retried(() => fetch('/api/items', { signal: s }).then(r => r.json()), {
+    retries: 5,
+    baseDelayMs: 100,
+    shouldRetry: (err, attempt) => err instanceof Response && err.status >= 500,
+  }),
+);
+```
+
+Опции: `retries` (дефолт 3), `baseDelayMs` (дефолт 200, удваивается), `shouldRetry` (предикат).
+
+### `cached(fn, ttlMs)`
+
+Мемоизирует async-функцию на `ttlMs`. Ключ кеша — `JSON.stringify(args)`.
+
+```ts
+const fetchUser = cached(
+  async (id: string) => (await fetch(`/api/users/${id}`)).json() as User,
+  5 * 60 * 1000,
+);
+
+await fetchUser('alice');   // идёт по сети
+await fetchUser('alice');   // вернёт кеш (в пределах 5 минут)
+```
+
+Передавайте только JSON-сериализуемые аргументы.
+
+---
+
+## Композиция
+
+### `combineLatest([s1, s2, s3])`
+
+Комбинирует несколько сигналов в типизированный кортеж.
+
+```ts
+const a = signal(1);
+const b = signal('x');
+const c = signal(true);
+const tuple = combineLatest([a, b, c]);
+// Signal<[number, string, boolean]>
+```
+
+### `pairwise(source)`
+
+Эмитит `[предыдущее, текущее]`:
+
+```ts
+const score = signal(0);
+const trend = derived(() => {
+  const [prev, curr] = pairwise(score).value;
+  if (prev === undefined) return 'flat';
+  return curr > prev ? 'up' : curr < prev ? 'down' : 'flat';
+});
+```
+
+### `take(source, n)`
+
+Перестаёт обновляться после N-го изменения.
+
+```ts
+const firstThree = take(events, 3);
+```
+
+### `skip(source, n, initial)`
+
+Пропускает первые `n` изменений, затем зеркалит `source`. Полезно для «игнорировать первичную hydration»:
+
+```ts
+const sortFromUser = skip(currentSort, 1, 'newest');
+// → игнорирует первый programmatic sort, затем трекает изменения от пользователя
+```
+
+### `bridge(getter, setter, subscribe)`
+
+Оборачивает внешний мутируемый источник как writable-сигнал — Pinia, Redux, observable, что угодно с `subscribe`-семантикой.
+
+```ts
+const themeSignal = bridge(
+  () => muiTheme.mode,
+  (m) => muiTheme.setMode(m),
+  (cb) => muiTheme.subscribe(cb),
+);
+
+// Теперь как обычный сигнал в шаблонах Flint:
+html`<button @click=${() => themeSignal.value = 'dark'}>Dark</button>`
+```
+
+---
+
+## DOM
+
+### `elementSize(target)`
+
+Трекает `clientWidth` / `clientHeight` через `ResizeObserver`.
+
+```ts
+const { width, height } = elementSize(this.boxRef.current!);
+const aspectRatio = derived(() => width.value / height.value);
+```
+
+### `boundingRect(target)`
+
+Реактивный `getBoundingClientRect()`. Обновляется на scroll И resize. Используйте умеренно — недёшево.
+
+```ts
+const rect = boundingRect(tooltipAnchor);
+const tooltipPos = derived(() => ({
+  top: rect.value.bottom + 4,
+  left: rect.value.left,
+}));
+```
+
+### `focused(target)`
+
+True пока `target` (или потомок) в фокусе, по семантике `:focus-within`.
+
+```ts
+const formFocused = focused(formEl);
+const showHelp = derived(() => formFocused.value && !form.dirty.value);
+```
+
+### `hovered(target)`
+
+True между `mouseenter` и `mouseleave`.
+
+```ts
+const hovering = hovered(buttonEl);
+```
+
+### `elementVisible(target, options?)`
+
+Тот же движок что `intersection`, но смещён в сторону visibility-проверок. Дефолт `threshold: 0`.
+
+```ts
+const visible = elementVisible(footerEl);
+effect(() => {
+  if (visible.value) analytics.track('footer_seen');
+});
+```
+
+---
+
+## Паттерны
+
+### Композиция
+
+Эти примитивы хорошо комбинируются. Нужен debounced URL-параметр?
+
+```ts
+const search = urlParam('q');                     // двунаправленно URL ↔ сигнал
+const debouncedSearch = debounced(search, 300);   // debounced derived
+const results = derivedAsync(async () => {
+  if (!debouncedSearch.value) return [];
+  const r = await fetch(`/api/search?q=${debouncedSearch.value}`);
+  return r.json();
+});
+```
+
+Печатание в search-боксе обновляет URL немедленно (закладка работает), но API дёргается только через 300мс после остановки печати.
+
+### Авто-disposal
+
+Все фабрики, использующие `effect`, scoped на injector окружающего компонента. При unmount'е:
+
+- `interval`, `now`, `countdown`, `stopwatch` — снимают свои interval'ы
+- `onlineStatus`, `windowSize`, `mediaQuery`, `scrollY`, `mousePosition`, `pageVisibility`, `intersection`, `keyPressed` — снимают слушатели
+- `lsSignal`, `ssSignal`, `cookieSignal`, `urlParam`, `hashSignal` — прекращают зеркалить записи
+- `debounced`, `throttled`, `delayed` — снимают pending-таймеры
+- `polled` — снимает refresh-interval
+
+Cleanup вручную не требуется.
+
+### Module-scope vs in-component
+
+Глобальные сигналы (один на всё приложение) лучше всего на module-scope:
+
+```ts
+// app/state.ts
+export const theme = lsSignal('theme', 'light');
+export const online = onlineStatus();
+```
+
+Per-component сигналы (свой на инстанс) — в полях:
+
+```ts
+class SearchPage extends FlintElement {
+  query = signal('');
+  debouncedQuery = debounced(this.query, 300);
+}
+```
+
+---
+
+## См. также
+
+- **[Custom signals (cookbook)](/ru/extensions/custom-signals/)** — те же паттерны с пояснениями + дополнительные варианты и naming conventions
+- **[`@flint/store`](/ru/packages/store/)** — `persisted`, `derivedAsync`, `history` (production-версии `lsSignal` + `loadable` + ad-hoc undo/redo)
+- **[`@flint/core`](/ru/core/signals/)** — четыре примитива, на которых всё это построено

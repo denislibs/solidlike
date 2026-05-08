@@ -1,0 +1,28 @@
+---
+/**
+ * Side-by-side: code on the left, live demo on the right.
+ * Usage:
+ *   <CodeDemo tag="demo-counter">
+ *     ```ts
+ *     // your code
+ *     ```
+ *   </CodeDemo>
+ */
+interface Props {
+  tag: string;
+  label?: string;
+}
+const { tag, label } = Astro.props;
+---
+
+<div class="not-content" style="display:grid;gap:1rem;grid-template-columns:1fr;align-items:start;margin:1rem 0">
+  <div><slot /></div>
+  <div class="flint-demo">
+    {label && <div class="flint-demo__label">{label}</div>}
+    <div set:html={`<${tag}></${tag}>`} />
+  </div>
+</div>
+
+<script>
+  import '../components/islands/index.ts';
+</script>

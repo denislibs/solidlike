@@ -1,0 +1,271 @@
+---
+title: Композиция — слоты и children
+description: Как контент передаётся между компонентами в Flint через слоты, light-DOM polyfill и TemplateResult-input.
+---
+
+Композиция в Flint — HTML-стиль: родительские шаблоны передают children вложенным компонентам, компоненты определяют `<slot>`-плейсхолдеры, фреймворк проецирует контент в них. Один и тот же синтаксис работает независимо от Shadow DOM — фреймворк полифилит `<slot>` для `shadow:'none'`, чтобы не было двух ментальных моделей.
+
+```ts
+@Component({ selector: 'app-card', shadow: 'none' })
+export class AppCard extends FlintElement {
+  render() {
+    return html`
+      <div class="card">
+        <header><slot name="header"></slot></header>
+        <main><slot></slot></main>
+      </div>
+    `;
+  }
+}
+
+// Родительский шаблон
+html`
+  <app-card>
+    <h2 slot="header">Title</h2>
+    <p>Body content</p>
+  </app-card>
+`
+```
+
+`<h2>` приземляется внутри `<header>`. `<p>` — внутри `<main>`. Элемент `<slot>` заменяется подобранными children.
+
+## Как работает проекция
+
+При mount'е компонента Flint:
+
+1. **Захватывает** light-DOM children хоста (всё между открывающим и закрывающим тэгом, переданное родителем) до рендера собственного шаблона
+2. **Mount'ит** отрендеренный шаблон в хост
+3. **Проходит** по отрендеренному дереву, находит каждый `<slot>` и:
+   - Для `<slot name="x">` — заменяет на всех захваченных children с `slot="x"`
+   - Для `<slot>` (без имени) — заменяет на всех захваченных children без `slot=` (**default slot**)
+   - Если ничего не сматчилось — заменяет slot его собственными children (**fallback content**)
+4. **Удаляет** захваченных children, не сматченных ни одним слотом
+
+Children перемещаются через DOM-move semantics — дочерние custom-элементы не видят пары connect/disconnect, их lifecycle остаётся чистым.
+
+## Default slot
+
+Простейший случай — один слот для всего:
+
+```ts
+@Component({ selector: 'card-frame', shadow: 'none' })
+export class CardFrame extends FlintElement {
+  render() {
+    return html`
+      <div class="frame border rounded-lg p-4">
+        <slot></slot>
+      </div>
+    `;
+  }
+}
+```
+
+Использование:
+
+```ts
+html`
+  <card-frame>
+    <h3>Hello</h3>
+    <p>Всё что здесь — попадает в default slot.</p>
+  </card-frame>
+`
+```
+
+## Именованные слоты
+
+Несколько таргетированных «дыр» — чисто для карточек, диалогов, лэйаутов:
+
+```ts
+@Component({ selector: 'page-layout', shadow: 'none' })
+export class PageLayout extends FlintElement {
+  render() {
+    return html`
+      <div class="layout">
+        <header class="header"><slot name="header"></slot></header>
+        <aside class="sidebar"><slot name="sidebar"></slot></aside>
+        <main class="content"><slot></slot></main>
+        <footer class="footer"><slot name="footer"></slot></footer>
+      </div>
+    `;
+  }
+}
+
+// Использование:
+html`
+  <page-layout>
+    <site-header slot="header"></site-header>
+    <site-nav slot="sidebar"></site-nav>
+    <article>Основной контент страницы</article>
+    <site-footer slot="footer"></site-footer>
+  </page-layout>
+`
+```
+
+Children с `slot="header"` идут в header `<slot>`, и т.д. Article без `slot=` идёт в дефолтный `<main>`.
+
+## Fallback content
+
+Когда для слота не передали children — рендерятся **его собственные** children как fallback:
+
+```ts
+@Component({ selector: 'data-card', shadow: 'none' })
+export class DataCard extends FlintElement {
+  render() {
+    return html`
+      <div>
+        <slot name="title"><h3>Без названия</h3></slot>
+        <slot>(нет содержимого)</slot>
+      </div>
+    `;
+  }
+}
+```
+
+```ts
+html`<data-card></data-card>`
+// → рендерит <h3>Без названия</h3> и "(нет содержимого)"
+
+html`<data-card><h3 slot="title">Кастомный заголовок</h3></data-card>`
+// → рендерит "Кастомный заголовок" и "(нет содержимого)"
+```
+
+## Реактивные children
+
+Реактивные thunk'и в шаблоне родителя работают как обычно — slotted-контент обновляется при изменении сигналов:
+
+```ts
+const expanded = signal(false);
+
+html`
+  <expandable-panel>
+    <h3 slot="header">Кликните чтобы раскрыть</h3>
+    ${() => expanded.value
+      ? html`<div>Много деталей здесь…</div>`
+      : null}
+  </expandable-panel>
+`
+```
+
+Маркер `${() => …}`-парта захватывается вместе со статичными children. После проекции маркер живёт внутри default-слота панели — реактивные обновления вставляют/удаляют узлы там как ожидается.
+
+## Программный доступ к children
+
+Если нужно **анализировать** children, а не просто проецировать — посчитать tab'ы в strip'е, индексировать элементы списка — читайте `this.children` ДО коммита родительского рендера. Самое чистое место: в `connectedCallback` (override) или `onMount`, после `super` (если хотите состояние после проекции).
+
+В большинстве случаев предпочтительнее **DI-based compound-компоненты** (см. [патерны](/ru/core/composition-patterns/#pattern-4--compound-components-via-di)) — children сами регистрируются у родителя через общий сервис. Это гибче чем интроспекция DOM.
+
+## Shadow-режимы
+
+Оба `shadow:'open'` и `shadow:'none'` принимают одинаковый `<slot>`-синтаксис:
+
+| Режим | Механизм |
+|---|---|
+| `'open'` (по умолчанию) | Нативный slot-алгоритм браузера. Light-DOM children остаются в light DOM, проецируются визуально в shadow. |
+| `'closed'` | Как `'open'`, но `shadowRoot` недоступен снаружи. |
+| `'none'` | Polyfill Flint: light-children захватываются до mount, slots в отрендеренном дереве заменяются на сматченных children после mount. |
+
+Берите `'none'` если хотите чтобы глобальные стили (Tailwind, app-wide CSS) применялись к внутренностям. Берите `'open'` для жёсткой изоляции стилей. Синтаксис композиции — одинаковый.
+
+### Отличия от нативного
+
+Polyfill **физический** — двигает children в позиции слотов и удаляет несматченных. Нативный shadow **логический** — children остаются в light DOM, shadow рендерит их через проекцию. Два следствия:
+
+- **`this.children` после mount отличается.** В shadow оригинальные light-DOM children всё ещё там. В polyfill прямые дети хоста — отрендеренный шаблон (оригиналы перемещены в слоты или удалены).
+- **Late-added children** (`el.appendChild(...)` после connect) НЕ проецируются. Polyfill — one-shot на mount. Нативный shadow обрабатывает это re-projection'ом. Для динамических сценариев — [TemplateResult-input pattern](#templateresult-как-input).
+
+На практике ни одна разница не важна для типовой декларативной композиции. Кусают только при императивных `appendChild`/`removeChild` после mount.
+
+## TemplateResult как input
+
+Для случаев где slots не подходят — render-prop, динамически собираемый контент, JSX-style композиция со строгой типизацией — передавайте шаблоны как input-свойства:
+
+```ts
+import { input } from '@flint/core';
+import type { TemplateResult } from '@flint/core';
+
+@Component({ selector: 'side-by-side', shadow: 'none' })
+export class SideBySide extends FlintElement {
+  left  = input<TemplateResult | null>(null);
+  right = input<TemplateResult | null>(null);
+
+  render() {
+    return html`
+      <div class="grid grid-cols-2 gap-4">
+        <div>${this.left}</div>
+        <div>${this.right}</div>
+      </div>
+    `;
+  }
+}
+
+// Использование:
+html`
+  <side-by-side
+    .left=${html`<p>Left content</p>`}
+    .right=${html`<p>Right content</p>`}
+  ></side-by-side>
+`
+```
+
+Когда предпочитать TemplateResult-input:
+
+- Дочернему компоненту нужен callback-параметр от родителя (render-prop)
+- TS-type-safety на то, что каждый «слот» может принять
+- Динамическая сборка слота на месте вызова
+
+Когда предпочитать `<slot>`:
+
+- HTML-shaped композиция (большинство случаев)
+- Несколько несвязанных children с `slot=` маршрутизацией
+- Статичные layout-компоненты
+
+## Объединяем всё
+
+Типичная реальная карточка использует слоты:
+
+```ts
+@Component({ selector: 'product-card', shadow: 'none' })
+export class ProductCard extends FlintElement {
+  product = input.required<Product>();
+
+  render() {
+    return html`
+      <div class="rounded-xl border overflow-hidden">
+        <slot name="image">
+          <img src=${() => this.product.value.thumbnail} alt="" />
+        </slot>
+        <div class="p-4">
+          <h3>${() => this.product.value.name}</h3>
+          <slot></slot>
+          <div class="mt-3 flex justify-end">
+            <slot name="actions">
+              <button>В корзину</button>
+            </slot>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+// Дефолтное использование — fallback для image и actions:
+html`
+  <product-card .product=${product}>
+    <p class="text-sm text-slate-600">${() => product.description}</p>
+  </product-card>
+`
+
+// Кастомное image и actions:
+html`
+  <product-card .product=${product}>
+    <gallery slot="image" .images=${product.images}></gallery>
+    <p>${() => product.description}</p>
+    <div slot="actions">
+      <button>Купить</button>
+      <button>Сохранить</button>
+    </div>
+  </product-card>
+`
+```
+
+Конкретные рецепты композиции — в **[Композиционных паттернах](/ru/core/composition-patterns/)**.

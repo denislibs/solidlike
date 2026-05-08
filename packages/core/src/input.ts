@@ -1,4 +1,4 @@
-import { SIGNAL, INPUT, type SignalOptions } from './types.js';
+import { SIGNAL, INPUT, type SignalOptions, type SubscribeOptions } from './types.js';
 import { SignalImpl } from './signal.js';
 
 export interface InputSignal<T> {
@@ -6,7 +6,7 @@ export interface InputSignal<T> {
   readonly [INPUT]: true;
   readonly value: T;
   peek(): T;
-  subscribe(cb: (v: T) => void): () => void;
+  subscribe(cb: (v: T) => void, options?: SubscribeOptions): () => void;
 }
 
 export class InputSignalImpl<T> extends SignalImpl<T> {

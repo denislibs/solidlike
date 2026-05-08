@@ -1,9 +1,8 @@
-import { Component, FlintElement, html, input, output, derived, inject, signal } from '@flint/core';
+import { Component, FlintElement, html, input, output, derived, inject, signal, effect } from '@flint/core';
 import type { OnMount } from '@flint/core';
 import { PickupPointRepository } from '../../infrastructure/pickup-point-repository.js';
-import './pickup-point-card.js';
-
-@Component({ selector: 'pickup-point-selector', shadow: 'none' })
+import { PickupPointCard } from './pickup-point-card.js';
+@Component({ selector: 'pickup-point-selector', shadow: 'none', imports: [PickupPointCard] })
 export class PickupPointSelector extends FlintElement implements OnMount {
   selectedId = input<string>('');
 
@@ -34,7 +33,7 @@ export class PickupPointSelector extends FlintElement implements OnMount {
     // Auto-pick first city when data loads. Use peek() for the write-target
     // signal so the effect only depends on isReady, not on #city — otherwise
     // the same effect would re-enter synchronously after the write.
-    this.effect(() => {
+    effect(() => {
       if (!this.#repo.isReady.value) return;
       if (this.#city.peek() !== '') return;
       const first = this.#repo.cities()[0];

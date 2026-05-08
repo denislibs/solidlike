@@ -1,0 +1,71 @@
+---
+title: 'Recipe: Counter'
+description: The smallest reactive component, fully unpacked.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+The "hello world" of reactive frameworks. Three lines of state, two of UI, all wired up by Flint.
+
+<FlintIsland tag="demo-counter" label="Live counter" />
+
+## Full code
+
+```ts
+import { Component, FlintElement, html, signal } from '@flint/core';
+
+@Component({ selector: 'demo-counter', shadow: 'none' })
+export class DemoCounter extends FlintElement {
+  count = signal(0);
+
+  render() {
+    return html`
+      <div class="flex items-center gap-3">
+        <button @click=${() => this.count.value--}>−</button>
+        <span>${this.count}</span>
+        <button @click=${() => this.count.value++}>+</button>
+        <button @click=${() => { this.count.value = 0; }}>reset</button>
+      </div>
+    `;
+  }
+}
+```
+
+## What you'll learn
+
+- How signals subscribe to text nodes automatically
+- When to use `signal` directly vs `() => signal.value`
+- Why `shadow: 'none'` is the easy choice when starting
+
+## Variations
+
+### Bounded counter
+
+```ts
+inc = () => { this.count.value = Math.min(this.count.value + 1, 10); };
+dec = () => { this.count.value = Math.max(this.count.value - 1, 0); };
+```
+
+### With a derived "is even"
+
+```ts
+isEven = derived(() => this.count.value % 2 === 0);
+
+render() {
+  return html`
+    <p>${this.count} is ${() => this.isEven.value ? 'even' : 'odd'}</p>
+  `;
+}
+```
+
+### Persisted across reloads
+
+```ts
+import { persisted } from '@flint/store';
+
+@Component({ selector: 'sticky-counter', shadow: 'none' })
+export class StickyCounter extends FlintElement {
+  count = persisted('counter', 0);
+  // … same render
+}
+```

@@ -1,0 +1,269 @@
+---
+title: '@flint/animations'
+description: animate(), flipList(), and the <flint-transition> component — built on Web Animations API.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/animations` is a thin layer on top of the [Web Animations API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Animations_API). No keyframe libraries, no DSL — just sensible defaults and three building blocks.
+
+```bash
+pnpm add @flint/animations
+```
+
+| Export | Purpose |
+|---|---|
+| [`animate()`](#animate) | Fire-and-forget WAAPI helper with sensible defaults |
+| [`flipList()`](#fliplist) | Auto-animate child reordering using FLIP |
+| [`<flint-transition>`](#flint-transition) | Declarative enter/leave animations as a component |
+
+---
+
+## `animate()`
+
+A tiny ergonomic wrapper around `Element.animate()`. Adds two defaults: `easing: 'ease-out'` and `fill: 'both'`. Returns the live `Animation` object so you can `await .finished`, call `.cancel()`, etc.
+
+<FlintIsland tag="demo-animate" label="Live: click pulse / shake to play imperative animations" />
+
+### Signature
+
+```ts
+function animate(
+  el: Element,
+  keyframes: Keyframe[] | PropertyIndexedKeyframes,
+  options?: number | KeyframeAnimationOptions,
+): Animation;
+```
+
+If `options` is a number, it's used as the duration (ms). Otherwise it's a full `KeyframeAnimationOptions` object.
+
+### Example
+
+```ts
+import { animate } from '@flint/animations';
+import { ref } from '@flint/core';
+
+const boxRef = ref<HTMLElement>();
+
+const pulse = () => {
+  if (!boxRef.current) return;
+  animate(boxRef.current, {
+    transform: ['scale(1)', 'scale(1.15)', 'scale(1)'],
+  }, 350);
+};
+
+html`
+  <div ref=${boxRef}>...</div>
+  <button @click=${pulse}>pulse</button>
+`
+```
+
+### Awaiting completion
+
+```ts
+async function fadeOutAndRemove(el: HTMLElement) {
+  await animate(el, { opacity: [1, 0] }, 200).finished;
+  el.remove();
+}
+```
+
+### Cancelling
+
+```ts
+const a = animate(el, { transform: ['translateY(0)', 'translateY(100vh)'] }, 5000);
+button.addEventListener('click', () => a.cancel());
+```
+
+### Defaults explained
+
+- **`easing: 'ease-out'`** — feels more natural than the WAAPI default of `'linear'`
+- **`fill: 'both'`** — keyframes apply before the animation starts and after it ends, so the element stays at the final keyframe
+
+To override either, pass a full options object:
+
+```ts
+animate(el, { opacity: [0, 1] }, { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
+```
+
+---
+
+## `flipList()`
+
+[FLIP](https://aerotwist.com/blog/flip-your-animations/)-based list reorder animations. When a signal of items reorders, items smoothly slide to their new positions — no manual transform math.
+
+<FlintIsland tag="demo-flip-list" label="Live: shuffle or sort — items animate into new positions" />
+
+### Signature
+
+```ts
+function flipList<T>(
+  container: Element,
+  list: Signal<T[]>,
+  keyFn: (item: T) => string,
+  options?: FlipListOptions,
+): () => void;     // returns disposer
+
+interface FlipListOptions {
+  /** Animation duration in ms. Default 250. */
+  duration?: number;
+  /** CSS easing. Default 'ease-out'. */
+  easing?: string;
+  /** CSS selector for tracked children. Defaults to all direct children. */
+  childSelector?: string;
+}
+```
+
+### Wiring up
+
+The container needs to **stay mounted** across reorders. Use a callback ref:
+
+```ts
+import { flipList } from '@flint/animations';
+
+@Component({ selector: 'product-grid', shadow: 'none' })
+export class ProductGrid extends FlintElement {
+  products = signal<Product[]>([]);
+
+  #dispose: (() => void) | null = null;
+  #gridRef = (el: Element | null) => {
+    if (this.#dispose) { this.#dispose(); this.#dispose = null; }
+    if (el) this.#dispose = flipList(el, this.products, (p) => p.id, { duration: 300 });
+  };
+
+  render() {
+    return html`
+      <div ref=${this.#gridRef} class="grid">
+        ${() => this.products.value.map(p => html`
+          <product-card key=${p.id} .product=${p}></product-card>
+        `)}
+      </div>
+    `;
+  }
+}
+```
+
+### How it works
+
+1. **Subscribes to the signal synchronously.** When you write `products.value = newOrder`, signal subscribers run *before* Flint's reconciler — at that moment the DOM is still in the OLD order.
+2. **Captures `getBoundingClientRect()` of every keyed child.** This is the "First" position.
+3. **Lets Flint reconcile.** The DOM reorders to the new positions.
+4. **`requestAnimationFrame`** — wait for the new layout to commit.
+5. **Captures new positions** ("Last").
+6. **Plays a `transform: translate(dx, dy)` animation** from old to new. The element appears to slide.
+
+This works because `transform` is a compositor-only property — it doesn't trigger layout. 60 fps even with 100+ items.
+
+### Common pitfall: container disappears
+
+If the container is inside a conditional thunk (`${() => loading ? <a/> : <grid/>}`), each state transition destroys and recreates it. The ref callback fires `null` then a new element — but the FLIP captured positions are gone.
+
+**Fix:** keep the container always mounted, return `[]` from the thunk during loading:
+
+```ts
+html`
+  ${() => this.loading.value ? html`<spinner></spinner>` : null}
+
+  <!-- Stable container — flipList sees consistent positions -->
+  <div ref=${this.#gridRef} class="grid">
+    ${() => this.loading.value ? [] : this.items.value.map(/* ... */)}
+  </div>
+`
+```
+
+### Adding/removing items
+
+`flipList` only animates items that exist in **both** the old and new snapshots (matched by key). Items that appear or disappear are not animated by FLIP — combine with `<flint-transition>` per-item if you want enter/leave effects too.
+
+---
+
+## `<flint-transition>`
+
+A Web Component that animates its host's appearance and disappearance based on a `show` boolean.
+
+<FlintIsland tag="demo-flint-transition" label="Live: click to toggle — fades and slides in/out" />
+
+### Inputs
+
+| Input | Type | Default | Description |
+|---|---|---|---|
+| `show` | `boolean` | `true` | Whether the host is visible |
+| `enter` | `Keyframe[] \| PropertyIndexedKeyframes \| null` | `null` | Played when `show` flips false→true |
+| `leave` | `Keyframe[] \| PropertyIndexedKeyframes \| null` | `null` | Played when `show` flips true→false |
+| `duration` | `number` | `200` | Animation duration in ms |
+| `easing` | `string` | `'ease-out'` | CSS easing |
+
+### Example
+
+```ts
+import { FlintTransition } from '@flint/animations';   // side-effect: registers <flint-transition>
+
+const open = signal(false);
+
+html`
+  <button @click=${() => { open.value = !open.value; }}>
+    Toggle
+  </button>
+
+  <flint-transition
+    .show=${open}
+    .enter=${{ opacity: [0, 1], transform: ['scale(0.95)', 'scale(1)'] }}
+    .leave=${{ opacity: [1, 0], transform: ['scale(1)', 'scale(0.95)'] }}
+    .duration=${150}
+  >
+    <div class="modal">
+      <h2>Hello</h2>
+    </div>
+  </flint-transition>
+`
+```
+
+### Behaviour
+
+- When `show: false` initially, the host renders with `display: none`. Children are NOT mounted into the DOM yet — slot content sits in the shadow tree but not in flow.
+- When `show` flips false → true: `display:none` is removed, then the `enter` keyframes play.
+- When `show` flips true → false: `leave` keyframes play. Once `.finished` resolves, `display:none` is set. Children remain in slot for the duration of the leave animation, so transitions can read DOM dimensions.
+- **First mount with `show: true` does NOT animate** — only subsequent transitions do. This avoids "everything fades in on page load."
+
+### When `enter` / `leave` are `null`
+
+If you only define `enter`, only entry animates; the leave is instant. Vice versa.
+
+### Cancellation
+
+If `show` flips again mid-animation, the running animation is cancelled and the new one starts immediately. No flicker.
+
+### Composition with `flipList`
+
+For a sortable list with per-item enter/leave **and** smooth reordering:
+
+```ts
+html`
+  <div ref=${this.#gridRef} class="grid">
+    ${() => this.items.value.map(item => html`
+      <flint-transition key=${item.id} .show=${true}
+        .enter=${{ opacity: [0, 1] }}>
+        <product-card .product=${item}></product-card>
+      </flint-transition>
+    `)}
+  </div>
+`
+```
+
+---
+
+## Performance notes
+
+- **Use `transform` and `opacity`** — both are compositor-driven and won't trigger layout. Animating `width`, `height`, `top`, `left` will be slower.
+- **`flipList` runs in a microtask + RAF** — at most one extra frame of latency.
+- **`fill: 'both'`** can pin the element off the GPU compositor longer; if you have hundreds of finished animations, consider explicitly cancelling them after `.finished`.
+- **No animation library tax** — `@flint/animations` is < 2 KB min+gzip.
+
+---
+
+## When to reach for something else
+
+- **Spring physics** (interruptible, momentum-based) — use `motion.dev` or `@react-spring/web` (works with Web Components too).
+- **Complex orchestrated timelines** — GSAP if you need its pro features.
+- **Scroll-driven animations** — native CSS `animation-timeline: scroll()` is now widely supported.
+
+For 90% of UI motion (hover, pulse, slide, fade, list reorder), the three primitives here are enough.

@@ -1,15 +1,23 @@
-import { Component, FlintElement, html, signal, inject, input, output } from '@flint/core';
+import { Component, FlintElement, html, signal, inject, input, output, effect } from '@flint/core';
+import type { OnMount } from '@flint/core';
 import { SellerService } from '../../application/seller.service.js';
 import type { Store } from '../../domain/store.js';
 import type { Category } from '../../domain/category.js';
+import type { Product } from '../../domain/product.js';
 
 @Component({ selector: 'seller-product-form', shadow: 'none' })
-export class SellerProductForm extends FlintElement {
+export class SellerProductForm extends FlintElement implements OnMount {
   #seller = inject(SellerService);
 
   stores = input<Store[]>([], { type: Array });
   categories = input<Category[]>([], { type: Array });
+  /** When set, the store dropdown is hidden and the form posts to this store. */
+  lockedStoreId = input<string>('');
+  /** When set, form switches to edit mode. */
+  product = input<Product | null>(null, { type: Object });
   created = output<void>();
+  saved = output<void>();
+  cancel = output<void>();
 
   #storeId = signal('');
   #categoryId = signal('');
@@ -26,6 +34,26 @@ export class SellerProductForm extends FlintElement {
   #uploading = signal(false);
   #error = signal<string | null>(null);
   #submitting = signal(false);
+
+  onMount() {
+    // Pre-fill form fields from product when in edit mode.
+    effect(() => {
+      const p = this.product.value;
+      if (!p) return;
+      this.#storeId.value = p.storeId;
+      this.#categoryId.value = p.categoryId;
+      this.#name.value = p.name;
+      this.#brand.value = p.brand;
+      this.#sku.value = p.sku;
+      this.#shortDescription.value = p.shortDescription;
+      this.#description.value = p.description;
+      this.#priceRubles.value = (p.price / 100).toString();
+      this.#oldPriceRubles.value = p.oldPrice ? (p.oldPrice / 100).toString() : '';
+      this.#images.value = p.images.slice();
+      this.#specsText.value = Object.entries(p.specs).map(([k, v]) => `${k}: ${v}`).join('\n');
+      this.#inStock.value = p.inStock;
+    });
+  }
 
   #parseSpecs(): Record<string, string> {
     const out: Record<string, string> = {};
@@ -50,7 +78,7 @@ export class SellerProductForm extends FlintElement {
       const images = this.#images.peek().length > 0
         ? this.#images.peek()
         : [`https://picsum.photos/seed/${encodeURIComponent(this.#name.peek() || 'new')}/800/800`];
-      await this.#seller.createProduct({
+      const payload = {
         storeId: this.#storeId.peek(),
         categoryId: this.#categoryId.peek(),
         name: this.#name.peek().trim(),
@@ -63,17 +91,24 @@ export class SellerProductForm extends FlintElement {
         images,
         specs: this.#parseSpecs(),
         inStock: this.#inStock.peek(),
-      });
-      this.#name.value = '';
-      this.#brand.value = '';
-      this.#sku.value = '';
-      this.#shortDescription.value = '';
-      this.#description.value = '';
-      this.#priceRubles.value = '';
-      this.#oldPriceRubles.value = '';
-      this.#images.value = [];
-      this.#specsText.value = '';
-      this.created.emit();
+      };
+      const editing = this.product.peek();
+      if (editing) {
+        await this.#seller.updateProduct(editing.id, payload);
+        this.saved.emit();
+      } else {
+        await this.#seller.createProduct(payload);
+        this.#name.value = '';
+        this.#brand.value = '';
+        this.#sku.value = '';
+        this.#shortDescription.value = '';
+        this.#description.value = '';
+        this.#priceRubles.value = '';
+        this.#oldPriceRubles.value = '';
+        this.#images.value = [];
+        this.#specsText.value = '';
+        this.created.emit();
+      }
     } catch (err) {
       this.#error.value = err instanceof Error ? err.message : String(err);
     } finally {
@@ -107,23 +142,27 @@ export class SellerProductForm extends FlintElement {
     return html`${() => {
       const stores = this.stores.value;
       const categories = this.categories.value;
+      const locked = this.lockedStoreId.value;
 
       // Default selections
-      if (!this.#storeId.peek() && stores.length > 0) this.#storeId.value = stores[0]!.id;
+      if (locked) this.#storeId.value = locked;
+      else if (!this.#storeId.peek() && stores.length > 0) this.#storeId.value = stores[0]!.id;
       if (!this.#categoryId.peek() && categories.length > 0) this.#categoryId.value = categories[0]!.id;
 
       return html`
         <form @submit=${this.#onSubmit} class="bg-slate-50 rounded-xl p-5 space-y-4">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label class=${labelCls}>Магазин *</label>
-              <select
-                .value=${this.#storeId}
-                @change=${(e: Event) => { this.#storeId.value = (e.target as HTMLSelectElement).value; }}
-                class=${inputCls}>
-                ${stores.map(s => html`<option value=${s.id}>${s.name}</option>`)}
-              </select>
-            </div>
+          <div class=${locked ? '' : 'grid grid-cols-1 md:grid-cols-2 gap-3'}>
+            ${locked ? null : html`
+              <div>
+                <label class=${labelCls}>Магазин *</label>
+                <select
+                  .value=${this.#storeId}
+                  @change=${(e: Event) => { this.#storeId.value = (e.target as HTMLSelectElement).value; }}
+                  class=${inputCls}>
+                  ${stores.map(s => html`<option value=${s.id}>${s.name}</option>`)}
+                </select>
+              </div>
+            `}
             <div>
               <label class=${labelCls}>Категория *</label>
               <select
@@ -237,7 +276,11 @@ export class SellerProductForm extends FlintElement {
             class=${() => this.#submitting.value || this.#uploading.value
               ? 'w-full px-4 py-2.5 bg-slate-300 text-slate-500 rounded-lg font-medium'
               : 'w-full px-4 py-2.5 bg-brand-600 text-white rounded-lg font-medium hover:bg-brand-700 transition'}>
-            ${() => this.#submitting.value ? 'Создаём…' : 'Добавить товар'}
+            ${() => {
+              const editing = this.product.value !== null;
+              if (this.#submitting.value) return editing ? 'Сохраняем…' : 'Создаём…';
+              return editing ? 'Сохранить' : 'Добавить товар';
+            }}
           </button>
         </form>
       `;

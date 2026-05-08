@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.ts --bundle --format=esm --target=es2020 --outfile=dist/main.js --sourcemap",
-    "dev": "esbuild src/main.ts --bundle --format=esm --target=es2020 --outfile=dist/main.js --sourcemap --servedir=. --serve=0.0.0.0:5175"
+    "dev": "node scripts/dev.mjs"
   },
   "dependencies": {
     "@flint/core": "workspace:*",
     "@flint/router": "workspace:*",
     "@flint/forms": "workspace:*",
+    "@flint/store": "workspace:*",
+    "@flint/animations": "workspace:*",
     "valibot": "^1.0.0"
   }
 }

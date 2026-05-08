@@ -1,0 +1,245 @@
+---
+title: 'Рецепт: Формы с валидацией'
+description: Регистрация на @flint/forms + valibot, с cross-field, async и server-side ошибками.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+Реальная форма регистрации: email + password + подтверждение, schema-валидация пер-поле, cross-field проверка совпадения паролей, debounced async-проверка занятости username, корректная обработка server-ошибок.
+
+<FlintIsland tag="demo-form-group" label="Живое демо: введите, blur, submit — посмотрите все состояния валидации" />
+
+## Полный код
+
+```ts
+import { Component, FlintElement, html, inject } from '@flint/core';
+import { control, group, valibotToValidator } from '@flint/forms';
+import { string, email, minLength, regex } from 'valibot';
+import { AuthService } from './auth.service.js';
+
+interface SignupShape {
+  email: string;
+  username: string;
+  password: string;
+  confirm: string;
+}
+
+@Component({ selector: 'signup-page', shadow: 'none' })
+export class SignupPage extends FlintElement {
+  #auth = inject(AuthService);
+
+  form = group<SignupShape>(
+    {
+      email: control('', undefined, {
+        validators: [valibotToValidator(string([email('Некорректный email')]))],
+      }),
+      username: control('', undefined, {
+        validators: [
+          valibotToValidator(string([
+            minLength(3, 'Минимум 3 символа'),
+            regex(/^[a-z0-9_]+$/, 'Только lowercase, цифры, подчёркивание'),
+          ])),
+        ],
+        asyncValidators: [
+          async (v: string) => {
+            if (!v) return null;
+            const r = await fetch(`/api/check-username?u=${encodeURIComponent(v)}`);
+            return r.ok ? null : 'Имя занято';
+          },
+        ],
+        asyncDebounce: 500,
+      }),
+      password: control('', undefined, {
+        validators: [valibotToValidator(string([minLength(8, 'Минимум 8 символов')]))],
+      }),
+      confirm: control(''),
+    },
+    {
+      validators: [
+        (v) => v.password !== v.confirm
+          ? { confirm: 'Пароли не совпадают' }
+          : null,
+      ],
+    },
+  );
+
+  #submit = this.form.handleSubmit(async (values) => {
+    try {
+      await this.#auth.signUp(values);
+      // успех — переход, тост, что угодно
+    } catch (err: unknown) {
+      // 422 Unprocessable Entity с пер-field ошибками
+      if (err instanceof Response && err.status === 422) {
+        const body = await err.json() as { fieldErrors?: Record<string, string> };
+        if (body.fieldErrors) {
+          for (const [k, msg] of Object.entries(body.fieldErrors)) {
+            const ctrl = (this.form.controls as Record<string, { setError: (m: string) => void }>)[k];
+            ctrl?.setError(msg);
+          }
+        }
+      }
+    }
+  });
+
+  render() {
+    const f = this.form.controls;
+    return html`
+      <form @submit=${this.#submit} class="space-y-4">
+        ${field(f.email,    'Email',    'email')}
+        ${field(f.username, 'Username', 'text', () => f.username.pending.value)}
+        ${field(f.password, 'Пароль',   'password')}
+        ${field(f.confirm,  'Подтверждение', 'password')}
+
+        <button
+          type="submit"
+          ?disabled=${() => this.form.submitting.value}
+        >
+          ${() => this.form.submitting.value ? 'Отправка…' : 'Создать аккаунт'}
+        </button>
+      </form>
+    `;
+  }
+}
+
+function field(
+  ctrl: { value: { value: unknown }; touched: { value: boolean }; error: { value: string | null }; setValue: (v: string) => void; markTouched: () => void },
+  label: string,
+  type = 'text',
+  pending?: () => boolean,
+) {
+  return html`
+    <label class="block">
+      <span>${label}</span>
+      <input
+        type=${type}
+        .value=${ctrl.value.value as string}
+        @input=${(e: Event) => ctrl.setValue((e.target as HTMLInputElement).value)}
+        @blur=${() => ctrl.markTouched()}
+      />
+      ${() => pending?.() ? html`<small>Проверка…</small>` : null}
+      ${() => ctrl.touched.value && ctrl.error.value
+        ? html`<small class="error">${ctrl.error.value}</small>`
+        : null}
+    </label>
+  `;
+}
+```
+
+## Почему именно так
+
+### Schema пер-поле, не на всю форму
+
+```ts
+email: control('', undefined, {
+  validators: [valibotToValidator(string([email()]))],
+}),
+```
+
+Валидаторы пер-поле чисто маппятся на ошибки пер-поле. Одна `object()`-схема агрегирует ошибки, которые потом нужно сложно раскидать. Берите пер-поле, если нет специальной причины поступать иначе.
+
+### Cross-field через `GroupValidator`
+
+```ts
+group({...}, {
+  validators: [
+    (v) => v.password !== v.confirm
+      ? { confirm: 'Пароли не совпадают' }
+      : null,
+  ],
+})
+```
+
+`GroupValidator<T>` возвращает либо `null`, либо `Record<keyof T, string>`. Группа **разносит** эти ошибки по детям — они автоматически попадают в `child.errors`. Не храните в отдельном сигнале — пусть форма сама разруливает.
+
+### Async с debounce
+
+```ts
+asyncValidators: [
+  async (v) => {
+    const r = await fetch(`/api/check-username?u=${v}`);
+    return r.ok ? null : 'Имя занято';
+  },
+],
+asyncDebounce: 500,
+```
+
+Дебаунс по умолчанию 300мс. Для сетевых проверок 500мс вежливее — ждём, пока пользователь перестанет печатать, и потом проверяем.
+
+Пока запрос в полёте — `username.pending.value === true` и `username.valid.value === false`. Кнопка остаётся disabled.
+
+### `handleSubmit` берёт скучную работу
+
+```ts
+#submit = this.form.handleSubmit(async (values) => {
+  await this.#auth.signUp(values);
+});
+```
+
+`handleSubmit`:
+1. Вызывает `e.preventDefault()`
+2. Вызывает `markAllTouched()` (все ошибки показываются)
+3. Прерывает если `valid.value === false`
+4. **Ждёт если у кого-то `pending`** — предотвращает гонку при submit
+5. Ставит `submitting.value = true`, вызывает handler, сбрасывает по завершению
+
+Никакого boilerplate'а на этом писать не надо.
+
+### Server-ошибки через `setError`
+
+```ts
+ctrl?.setError(msg);
+```
+
+Ошибки, поставленные через `setError()`, **автоматически снимаются при следующем `setValue()`** — пользователь начал печатать → ошибка ушла. Ровно тот UX, что нужен.
+
+## Альтернативы и варианты
+
+### Через `<form-field>` — без boilerplate'а на input'ы
+
+```ts
+import { FormField } from '@flint/forms';   // side-effect
+
+html`
+  <form @submit=${this.#submit}>
+    <form-field .control=${f.email} label="Email">
+      <input type="email" />
+    </form-field>
+    <form-field .control=${f.password} label="Пароль">
+      <input type="password" />
+    </form-field>
+  </form>
+`
+```
+
+`<form-field>` авто-биндит `.value`, `@input`, `@blur` и рендерит label с ошибкой. Подробности — [docs пакета `forms`](/ru/packages/forms/#form-field-formfield).
+
+### Reset на новый pristine baseline после успеха
+
+```ts
+#submit = this.form.handleSubmit(async (values) => {
+  await this.#auth.signUp(values);
+  this.form.reset();   // обратно к factory-initial пустым значениям
+});
+```
+
+Если **текущие** значения должны стать новым «сохранённым» baseline'ом (например, форма редактирования профиля):
+
+```ts
+this.form.controls.email.reset(this.form.controls.email.value.value);
+// Теперь `dirty` будет false пока пользователь не введёт что-то иное
+```
+
+### Условные поля
+
+```ts
+const tier = signal<'free' | 'pro'>('free');
+effect(() => {
+  if (tier.value === 'pro') {
+    this.form.addControl('billingAddress', control('', undefined, {
+      validators: [(v) => v ? null : 'Обязательно для Pro'],
+    }));
+  } else {
+    this.form.removeControl('billingAddress');
+  }
+});
+```

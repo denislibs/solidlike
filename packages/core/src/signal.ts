@@ -1,4 +1,5 @@
-import { SIGNAL, type Signal, type SignalOptions, type TypeHint } from './types.js';
+import { SIGNAL, type Signal, type SignalOptions, type SubscribeOptions, type TypeHint } from './types.js';
+import { getCurrentInjector, setCurrentInjector } from './injector.js';
 
 export interface Tracker {
   deps: Set<SignalImpl<unknown>>;
@@ -45,8 +46,9 @@ export class SignalImpl<T> implements Signal<T> {
 
   peek(): T { return this.current; }
 
-  subscribe(cb: (v: T) => void): () => void {
+  subscribe(cb: (v: T) => void, options?: SubscribeOptions): () => void {
     this.subs.add(cb);
+    if (options?.immediate) cb(this.current);
     return () => { this.subs.delete(cb); };
   }
 }
@@ -92,12 +94,13 @@ export class DerivedImpl<T> implements Signal<T>, Tracker {
     return this.cached;
   }
 
-  subscribe(cb: (v: T) => void): () => void {
+  subscribe(cb: (v: T) => void, options?: SubscribeOptions): () => void {
     // Force first computation so this derived registers as a tracker of its
     // sources — without this, source updates bypass `subs` if the derived
     // has never been observed (subs would never fire).
     if (this.dirty) this.recompute();
     this.subs.add(cb);
+    if (options?.immediate) cb(this.cached);
     return () => { this.subs.delete(cb); };
   }
 
@@ -174,10 +177,33 @@ export class EffectImpl implements Tracker {
   }
 }
 
-/** Run fn now and re-run when any signal it reads changes. Returns a disposer. Effects batch via microtask. */
-export function effect(fn: () => void): () => void {
-  const eff = new EffectImpl(fn);
-  return () => eff.dispose();
+export interface EffectOptions {
+  /** When true (default), the disposer is auto-registered with the current
+   *  non-root injector so the effect dies with its owning component. Pass
+   *  `false` for effects whose lifetime is managed elsewhere (e.g. internal
+   *  template parts that already dispose via their cleanup chain). */
+  owned?: boolean;
+}
+
+/** Run fn now and re-run when any signal it reads changes. Returns a disposer.
+ *  Effects batch via microtask.
+ *
+ *  The injector active at the time of the `effect()` call is captured and
+ *  restored as `currentInjector` on every re-run, so `inject()` calls inside
+ *  the effect body resolve through that same injector even when the effect
+ *  fires asynchronously (long after the original render frame). */
+export function effect(fn: () => void, options?: EffectOptions): () => void {
+  const owner = getCurrentInjector();
+  const wrapped = owner !== null
+    ? () => {
+        const prev = setCurrentInjector(owner);
+        try { fn(); } finally { setCurrentInjector(prev); }
+      }
+    : fn;
+  const eff = new EffectImpl(wrapped);
+  const dispose = () => eff.dispose();
+  if (options?.owned !== false) owner?.registerCleanup(dispose);
+  return dispose;
 }
 
 /**

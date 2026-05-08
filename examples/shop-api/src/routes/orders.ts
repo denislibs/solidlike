@@ -27,7 +27,12 @@ const listOrders = db.prepare(`
 `);
 const getOrderById = db.prepare(`SELECT * FROM orders WHERE id = ? AND user_id = ?`);
 const getOrderItems = db.prepare(`SELECT * FROM order_items WHERE order_id = ?`);
-const updateStatus = db.prepare(`UPDATE orders SET status = ?, paid_at = ?, shipped_at = ?, delivered_at = ?, cancelled_at = ? WHERE id = ? AND user_id = ?`);
+const updateStatus = db.prepare(`
+  UPDATE orders SET status = ?,
+    paid_at = ?, assembled_at = ?, packed_at = ?,
+    shipped_at = ?, delivered_at = ?, cancelled_at = ?
+  WHERE id = ? AND user_id = ?
+`);
 
 interface OrderRow {
   id: string; user_id: string; status: string;
@@ -35,7 +40,9 @@ interface OrderRow {
   contact_name: string; contact_phone: string; contact_email: string;
   payment_method: string;
   subtotal: number; shipping: number; total: number;
-  created_at: string; paid_at: string | null; shipped_at: string | null; delivered_at: string | null; cancelled_at: string | null;
+  created_at: string;
+  paid_at: string | null; assembled_at: string | null; packed_at: string | null;
+  shipped_at: string | null; delivered_at: string | null; cancelled_at: string | null;
 }
 
 interface OrderItemRow { order_id: string; product_id: string; quantity: number; price: number; product_name: string; product_image: string }
@@ -51,8 +58,13 @@ function shapeOrder(row: OrderRow, items: OrderItemRow[]) {
     contactEmail: row.contact_email,
     paymentMethod: row.payment_method,
     subtotal: row.subtotal, shipping: row.shipping, total: row.total,
-    createdAt: row.created_at, paidAt: row.paid_at, shippedAt: row.shipped_at,
-    deliveredAt: row.delivered_at, cancelledAt: row.cancelled_at,
+    createdAt: row.created_at,
+    paidAt: row.paid_at,
+    assembledAt: row.assembled_at,
+    packedAt: row.packed_at,
+    shippedAt: row.shipped_at,
+    deliveredAt: row.delivered_at,
+    cancelledAt: row.cancelled_at,
     items: items.map(i => ({ productId: i.product_id, quantity: i.quantity, price: i.price, name: i.product_name, image: i.product_image })),
   };
 }
@@ -132,20 +144,29 @@ ordersRouter.post('/', (req, res) => {
   res.status(201).json(shapeOrder(row, items));
 });
 
+// Buyer-side advance: skips seller-driven stages (assembling, packed) so the demo
+// auto-advance flow still moves a fresh order through to delivered.
+const BUYER_NEXT_STATUS: Record<string, string> = {
+  pending:    'paid',
+  paid:       'shipped',
+  assembling: 'shipped',
+  packed:     'shipped',
+  shipped:    'delivered',
+};
+
 ordersRouter.post('/:id/advance', (req, res) => {
   const row = getOrderById.get(req.params.id, req.session.userId) as OrderRow | undefined;
   if (!row) { res.status(404).json({ error: 'Order not found' }); return; }
-  const next: Record<string, string> = {
-    pending: 'paid', paid: 'shipped', shipped: 'delivered',
-  };
-  const nextStatus = next[row.status];
+  const nextStatus = BUYER_NEXT_STATUS[row.status];
   if (!nextStatus) { res.status(400).json({ error: 'Cannot advance further' }); return; }
   const now = new Date().toISOString();
   updateStatus.run(
     nextStatus,
-    nextStatus === 'paid' || row.paid_at ? (row.paid_at ?? now) : null,
-    nextStatus === 'shipped' || row.shipped_at ? (row.shipped_at ?? now) : null,
-    nextStatus === 'delivered' || row.delivered_at ? (row.delivered_at ?? now) : null,
+    row.paid_at      ?? (nextStatus === 'paid'       ? now : null),
+    row.assembled_at,
+    row.packed_at,
+    row.shipped_at   ?? (nextStatus === 'shipped'    ? now : null),
+    row.delivered_at ?? (nextStatus === 'delivered'  ? now : null),
     null,
     row.id, req.session.userId,
   );
@@ -157,11 +178,17 @@ ordersRouter.post('/:id/advance', (req, res) => {
 ordersRouter.post('/:id/cancel', (req, res) => {
   const row = getOrderById.get(req.params.id, req.session.userId) as OrderRow | undefined;
   if (!row) { res.status(404).json({ error: 'Order not found' }); return; }
-  if (row.status === 'delivered' || row.status === 'cancelled') {
+  if (row.status !== 'pending' && row.status !== 'paid' && row.status !== 'assembling') {
     res.status(400).json({ error: 'Cannot cancel this order' });
     return;
   }
-  updateStatus.run('cancelled', row.paid_at, row.shipped_at, row.delivered_at, new Date().toISOString(), row.id, req.session.userId);
+  updateStatus.run(
+    'cancelled',
+    row.paid_at, row.assembled_at, row.packed_at,
+    row.shipped_at, row.delivered_at,
+    new Date().toISOString(),
+    row.id, req.session.userId,
+  );
   const updated = getOrderById.get(row.id, req.session.userId) as OrderRow;
   const items = getOrderItems.all(row.id) as OrderItemRow[];
   res.json(shapeOrder(updated, items));

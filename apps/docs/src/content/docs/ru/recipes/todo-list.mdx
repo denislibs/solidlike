@@ -1,0 +1,87 @@
+---
+title: 'Рецепт: Todo-лист'
+description: Keyed-список с derivable-счётчиком и опциональной persistence.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+Маленький, но реалистичный пример: добавить/переключить/удалить, derived-счётчик `remaining`, keyed-рендер.
+
+<FlintIsland tag="demo-todo" label="Живой todo-лист" />
+
+## Полный код
+
+```ts
+import { Component, FlintElement, html, signal, derived } from '@flint/core';
+
+interface Todo { id: number; text: string; done: boolean; }
+
+@Component({ selector: 'demo-todo', shadow: 'none' })
+export class DemoTodo extends FlintElement {
+  todos = signal<Todo[]>([
+    { id: 1, text: 'Изучить сигналы', done: true },
+    { id: 2, text: 'Собрать компонент', done: false },
+  ]);
+  draft = signal('');
+  remaining = derived(() => this.todos.value.filter(t => !t.done).length);
+
+  #add = () => {
+    const t = this.draft.value.trim();
+    if (!t) return;
+    this.todos.value = [...this.todos.value, { id: Date.now(), text: t, done: false }];
+    this.draft.value = '';
+  };
+
+  #toggle = (id: number) => {
+    this.todos.value = this.todos.value.map(t =>
+      t.id === id ? { ...t, done: !t.done } : t
+    );
+  };
+
+  #remove = (id: number) => {
+    this.todos.value = this.todos.value.filter(t => t.id !== id);
+  };
+
+  render() {
+    return html`
+      <form @submit=${(e: Event) => { e.preventDefault(); this.#add(); }}>
+        <input
+          .value=${this.draft}
+          @input=${(e: Event) => { this.draft.value = (e.target as HTMLInputElement).value; }}
+        />
+        <button>Добавить</button>
+      </form>
+
+      <ul>
+        ${() => this.todos.value.map(t => html`
+          <li key=${t.id}>
+            <input type="checkbox" .checked=${t.done} @change=${() => this.#toggle(t.id)} />
+            <span>${t.text}</span>
+            <button @click=${() => this.#remove(t.id)}>✕</button>
+          </li>
+        `)}
+      </ul>
+
+      <div>${() => `${this.remaining.value} осталось`}</div>
+    `;
+  }
+}
+```
+
+## Зачем иммутабельные обновления
+
+Каждое изменение состояния — присваивание **нового массива** (`[...]`, `.map`, `.filter`). Push в существующий не уведомит подписчиков — сигнал сравнивает по `Object.is`, ссылка та же.
+
+## Зачем `key=…`
+
+При перетасовке/фильтрации `todos`, `key=${t.id}` даёт Flint'у переиспользовать тот же `<li>`. Без ключей сопоставление шло бы по позиции — фокус на чекбоксе терялся бы при каждом изменении.
+
+## Persistence
+
+```ts
+import { persisted } from '@flint/store';
+
+todos = persisted<Todo[]>('todos', []);
+```
+
+Перезагрузите страницу — todos на месте. `persisted` ещё и синхронизирует между вкладками.

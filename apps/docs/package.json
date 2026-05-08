@@ -1,0 +1,32 @@
+{
+  "name": "@flint/docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --port 4400",
+    "start": "astro dev --port 4400",
+    "build": "pnpm run api && astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "api": "node ./scripts/generate-api.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.30.0",
+    "astro": "^5.0.0",
+    "sharp": "^0.33.0",
+    "@flint/core": "workspace:*",
+    "@flint/router": "workspace:*",
+    "@flint/forms": "workspace:*",
+    "@flint/store": "workspace:*",
+    "@flint/animations": "workspace:*",
+    "@flint/utils": "workspace:*",
+    "@flint/head": "workspace:*",
+    "@flint/portal": "workspace:*"
+  },
+  "devDependencies": {
+    "typedoc": "^0.28.0",
+    "typedoc-plugin-markdown": "^4.3.0",
+    "typescript": "^5.4.0"
+  }
+}

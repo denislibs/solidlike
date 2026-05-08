@@ -10,6 +10,7 @@ export interface Store {
   id: string;
   slug: string;
   name: string;
+  subtitle: string;
   logo: string;
   banner: string;
   rating: number;
@@ -18,6 +19,9 @@ export interface Store {
   city: string;
   yearFounded: number;
   shippingDays: { min: number; max: number };
+  favoriteCount: number;
+  orderCount: number;
+  isFavorited?: boolean;
 }
 
 export interface Product {

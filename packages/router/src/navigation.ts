@@ -91,6 +91,20 @@ export async function navigate(
   mode: 'push' | 'replace',
   redirected = false
 ): Promise<NavigationResult> {
+  router._pendingStart();
+  try {
+    return await navigateImpl(router, to, mode, redirected);
+  } finally {
+    router._pendingEnd();
+  }
+}
+
+async function navigateImpl(
+  router: Router,
+  to: string | RouteLocation,
+  mode: 'push' | 'replace',
+  redirected: boolean,
+): Promise<NavigationResult> {
   const target = resolveLocation(router.routes, to);
   if (!target) return 'cancelled';
   const from = router.route.peek();

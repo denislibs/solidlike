@@ -13,6 +13,13 @@ export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
+// Unicode-aware lowercase. SQLite's built-in LOWER() handles ASCII only,
+// so cyrillic/non-Latin search would never match. Register a custom function
+// that delegates to JS String.toLowerCase() which is Unicode-correct.
+db.function('lower_uni', { deterministic: true, varargs: false }, (s: unknown): string => {
+  return typeof s === 'string' ? s.toLowerCase() : '';
+});
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -132,10 +139,29 @@ const SCHEMA = `
     product_image TEXT NOT NULL,
     PRIMARY KEY (order_id, product_id)
   );
+
+  CREATE TABLE IF NOT EXISTS store_favorites (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+    added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, store_id)
+  );
 `;
+
+function addColumnIfMissing(table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some(c => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
 export function migrate(): void {
   db.exec(SCHEMA);
+  addColumnIfMissing('stores', 'favorite_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('stores', 'order_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('stores', 'subtitle', `TEXT NOT NULL DEFAULT 'Официальная витрина бренда'`);
+  addColumnIfMissing('orders', 'assembled_at', 'TEXT');
+  addColumnIfMissing('orders', 'packed_at', 'TEXT');
 }
 
 migrate();

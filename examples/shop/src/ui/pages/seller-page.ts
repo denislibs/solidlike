@@ -5,10 +5,10 @@ import { AuthService } from '../../application/auth.service.js';
 import { CategoryService } from '../../application/category.service.js';
 import { RouterService } from '@flint/router';
 import { formatMoney } from '../../domain/money.js';
-import '../components/seller-store-form.js';
-import '../components/seller-product-form.js';
-
-@Component({ selector: 'seller-page', shadow: 'none' })
+import { SellerStoreForm } from '../components/seller-store-form.js';
+import { SellerProductForm } from '../components/seller-product-form.js';
+import { SellerOrders } from '../components/seller-orders.js';
+@Component({ selector: 'seller-page', shadow: 'none', imports: [SellerStoreForm, SellerProductForm, SellerOrders] })
 export class SellerPage extends FlintElement implements OnMount {
   #seller = inject(SellerService);
   #auth = inject(AuthService);
@@ -186,6 +186,17 @@ export class SellerPage extends FlintElement implements OnMount {
                 </table>
               </div>
             `}
+          </section>
+
+          <!-- Orders section -->
+          <section class="bg-white rounded-2xl shadow-sm p-6">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 class="text-lg font-bold text-slate-900">Заказы покупателей (${this.#seller.orders.value.length})</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Заказы, в которые входят ваши товары. Здесь же управляется статус.</p>
+              </div>
+            </div>
+            <seller-orders></seller-orders>
           </section>
         </div>
       `;

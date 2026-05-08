@@ -1,6 +1,6 @@
 import { parseTemplate, createPartFromMeta, getKey } from './template.js';
 import type { TemplateResult } from './types.js';
-import { commitPart, disposePart } from './parts.js';
+import { commitFromValues, disposePart } from './parts.js';
 import type { Part } from './parts.js';
 import { warnOnce } from './dev.js';
 
@@ -21,7 +21,7 @@ export function reconcileIndexed(
     const result = results[i]!;
     if (i < prev.length && prev[i]!.result.strings === result.strings) {
       const item = prev[i]!;
-      for (let p = 0; p < item.parts.length; p++) commitPart(item.parts[p]!, result.values[p]);
+      for (const sub of item.parts) commitFromValues(sub, result.values);
       item.result = result;
       next.push(item);
     } else {
@@ -49,7 +49,7 @@ export function createItem(result: TemplateResult): MountedItem {
   const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
   const nodes = [...fragment.childNodes];
   const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
-  for (let i = 0; i < parts.length; i++) commitPart(parts[i]!, result.values[i]);
+  for (const part of parts) commitFromValues(part, result.values);
   return { nodes, parts, result };
 }
 
@@ -96,7 +96,7 @@ function reconcileKeyed(
     let item = oldByKey.get(key);
     if (item) {
       oldByKey.delete(key);
-      for (let p = 0; p < item.parts.length; p++) commitPart(item.parts[p]!, result.values[p]);
+      for (const sub of item.parts) commitFromValues(sub, result.values);
       item.result = result;
       const last = item.nodes[item.nodes.length - 1]!;
       if (last.nextSibling !== cursor) {

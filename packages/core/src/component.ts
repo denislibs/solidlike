@@ -1,10 +1,10 @@
 import { INPUT, OUTPUT, type TemplateResult } from './types.js';
-import { mount, type MountedTemplate } from './template.js';
-import { effect } from './signal.js';
+import { mount, html, type MountedTemplate } from './template.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
 import { camelToKebab } from './utils.js';
-import { getComponentConfig } from './decorator.js';
+import { getComponentConfig, ensureRegisteredDeep } from './decorator.js';
+import { validateRegisteredTags } from './dev.js';
 import { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 import type { ProviderEntry } from './injector.js';
 import type { InputSignalImpl } from './input.js';
@@ -12,6 +12,9 @@ import type { OutputEmitterImpl } from './output.js';
 
 export interface OnMount   { onMount(): void; }
 export interface OnUnmount { onUnmount(): void; }
+/** Optional override: turn a thrown error from `render()` into a fallback
+ *  template. Defaults to a small inline diagnostic block. */
+export interface OnRenderError { onRenderError(error: unknown): TemplateResult; }
 
 export abstract class Component extends HTMLElement {
   protected mounted: MountedTemplate | null = null;
@@ -75,6 +78,23 @@ export abstract class Component extends HTMLElement {
     }
 
     if (!this.mounted) {
+      // Force-register every component listed in `imports` (recursively).
+      // This is the explicit alternative to side-effect imports — by the time
+      // mount() runs and creates child custom-element tags, they're guaranteed
+      // to be in the registry, so they upgrade synchronously and connectedCallback
+      // fires immediately on construction.
+      if (config.imports) {
+        for (const imported of config.imports) ensureRegisteredDeep(imported);
+      }
+
+      // Capture light-DOM children BEFORE mount appends the rendered template,
+      // so we can project them into <slot> elements after rendering. Native
+      // <slot> only works in real Shadow DOM; this polyfill makes the same
+      // syntax work for `shadow:'none'` components too. We hold references
+      // and let `mount()` append the template alongside (NodeList live-updates
+      // are not relied on — Array.from snapshots the current children).
+      const lightChildren: Node[] | null = useShadow ? null : Array.from(this.childNodes);
+
       // Wire input signal -> attribute reflections.
       for (const f of this._reflectFields) {
         const sig = (this as unknown as Record<string, InputSignalImpl<unknown>>)[f.prop]!;
@@ -129,10 +149,22 @@ export abstract class Component extends HTMLElement {
       // render() resolve their inject() calls through this component.
       const prev = setCurrentInjector(this._injector);
       try {
-        this.mounted = mount(root, this.render());
+        let template: TemplateResult;
+        try {
+          template = this.render();
+        } catch (err) {
+          template = this._buildErrorFallback(err);
+        }
+        this.mounted = mount(root, template);
       } finally {
         setCurrentInjector(prev);
       }
+
+      if (lightChildren !== null) projectLightDomSlots(this, lightChildren);
+
+      // Dev-only: log a warning for any custom-element-named tag in our
+      // rendered subtree that isn't registered. Catches missing imports.
+      validateRegisteredTags(useShadow ? this.shadowRoot! : this, config.selector);
     }
 
     if (typeof (this as unknown as Partial<OnMount>).onMount === 'function') {
@@ -170,11 +202,78 @@ export abstract class Component extends HTMLElement {
 
   abstract render(): TemplateResult;
 
-  protected effect(fn: () => void): void {
-    const owner = this._injector;
-    this.disposers.push(effect(() => {
-      const prev = setCurrentInjector(owner);
-      try { fn(); } finally { setCurrentInjector(prev); }
-    }));
+  private _buildErrorFallback(err: unknown): TemplateResult {
+    const tag = this.tagName.toLowerCase();
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`Flint: render() threw in <${tag}>`, err);
+    const maybeHook = (this as unknown as Partial<OnRenderError>).onRenderError;
+    if (typeof maybeHook === 'function') {
+      try {
+        return maybeHook.call(this, err);
+      } catch (innerErr) {
+        console.error(`Flint: onRenderError() also threw in <${tag}>`, innerErr);
+        // fall through to default
+      }
+    }
+    return html`<div style="padding:8px;border:1px solid #f88;background:#fee;color:#900;font:12px ui-monospace,monospace;border-radius:6px">⚠️ Render error in &lt;${tag}&gt;: ${message}</div>`;
+  }
+}
+
+/**
+ * Light-DOM slot projection for `shadow:'none'` components.
+ *
+ * Native `<slot>` only works inside Shadow DOM. To keep one consistent
+ * composition syntax across both shadow modes, we polyfill it: after the
+ * template has rendered (and is sitting alongside the original light-DOM
+ * children inside the host), find every `<slot>` element in the rendered
+ * subtree and replace it with the matching captured children.
+ *
+ * Matching rules mirror the native algorithm:
+ * - `<slot name="x">` collects children with `slot="x"`
+ * - `<slot>` (no name) collects everything else
+ * - If no children match, the slot's own children are used as fallback
+ *
+ * Children are moved via DOM move semantics (`replaceWith` on a connected
+ * node), so child custom elements never see a connect/disconnect pair —
+ * their lifecycle stays clean.
+ *
+ * Unmatched captured children are removed from the host so they don't
+ * remain visible alongside the rendered template. This is a single
+ * disconnect, matching their single connect on initial parsing.
+ */
+function projectLightDomSlots(host: HTMLElement, captured: readonly Node[]): void {
+  // Group captured nodes by slot name. '' = default slot (no `slot` attribute).
+  const groups = new Map<string, Node[]>();
+  for (const node of captured) {
+    const name = (node instanceof Element ? node.getAttribute('slot') : null) ?? '';
+    let bucket = groups.get(name);
+    if (!bucket) { bucket = []; groups.set(name, bucket); }
+    bucket.push(node);
+  }
+
+  // Process every <slot> in the rendered subtree, in document order.
+  // querySelectorAll returns a static snapshot — safe to mutate during iteration.
+  const slots = host.querySelectorAll('slot');
+  const matched = new Set<Node>();
+  for (const slot of Array.from(slots)) {
+    const name = slot.getAttribute('name') ?? '';
+    const bucket = groups.get(name);
+    if (bucket && bucket.length > 0) {
+      // Move matched nodes into the slot's position (replaces the <slot>
+      // element itself). Move semantics — no connect/disconnect.
+      slot.replaceWith(...bucket);
+      for (const n of bucket) matched.add(n);
+      groups.set(name, []);   // consumed; second slot with same name gets nothing
+    } else {
+      // Unwrap to the slot's own fallback content (or remove if empty).
+      slot.replaceWith(...Array.from(slot.childNodes));
+    }
+  }
+
+  // Remove any captured children that didn't end up in a slot — otherwise
+  // they'd visually sit alongside the rendered template.
+  for (const node of captured) {
+    if (matched.has(node)) continue;
+    if (node.parentNode === host) host.removeChild(node);
   }
 }

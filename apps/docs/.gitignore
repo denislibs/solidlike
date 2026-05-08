@@ -1,0 +1,11 @@
+# Astro
+.astro/
+dist/
+
+# Generated API docs
+src/content/docs/en/api/generated/
+src/content/docs/ru/api/generated/
+
+# Node
+node_modules/
+.DS_Store

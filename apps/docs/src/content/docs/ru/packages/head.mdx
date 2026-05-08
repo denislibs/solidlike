@@ -1,0 +1,292 @@
+---
+title: '@flint/head'
+description: SEO и менеджер head-тегов — title, meta, OpenGraph, Twitter, canonical, JSON-LD. Реактивный, multi-instance, вглубь-побеждает.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/head` позволяет любому компоненту декларативно вносить вклад в `<head>`. Управляет `<title>`, meta-тегами, canonical URL, OpenGraph, Twitter Cards и JSON-LD. Когда вклад вносят несколько компонентов — **самый глубоко смонтированный побеждает** для скалярных полей. Маршрут переопределяет дефолты лэйаута без координации.
+
+```bash
+pnpm add @flint/head
+```
+
+```ts
+import '@flint/head';   // side-effect: регистрирует <flint-head>
+```
+
+Этого достаточно — `<flint-head>` теперь доступен как элемент. `HeadService`, на который он опирается, авто-регистрируется в корневом injector'е при первом inject.
+
+## Быстрый старт
+
+<FlintIsland tag="demo-head" label="Живое: меняйте значения — следите за вкладкой и DevTools <head>" />
+
+```ts
+import { Component, FlintElement, html } from '@flint/core';
+import '@flint/head';
+
+@Component({ selector: 'product-page', shadow: 'none' })
+export class ProductPage extends FlintElement {
+  product = signal({ name: 'Sapphire Pendant', price: 199 });
+
+  render() {
+    return html`
+      <flint-head
+        .pageTitle=${() => this.product.value.name}
+        .titleTemplate=${'%s · MyShop'}
+        .description=${() => `Купите ${this.product.value.name}`}
+        .canonical=${`https://myshop.com/products/${this.product.value.id}`}
+        .og=${() => ({
+          type: 'product',
+          title: this.product.value.name,
+          image: this.product.value.image,
+        })}
+        .jsonLd=${() => ({
+          '@context': 'https://schema.org',
+          '@type': 'Product',
+          name: this.product.value.name,
+          offers: { '@type': 'Offer', price: this.product.value.price, priceCurrency: 'USD' },
+        })}
+      ></flint-head>
+
+      <!-- остальная страница -->
+    `;
+  }
+}
+```
+
+Заголовок вкладки становится `Sapphire Pendant · MyShop`. Перезагрузите — всё в HTML. Краулеры видят всё.
+
+## Справочник `<flint-head>`
+
+| Input | Тип | Описание |
+|---|---|---|
+| `pageTitle` | `string` | Текст `<title>`. Назван `pageTitle` (не `title`), потому что `HTMLElement.title` — это атрибут tooltip. |
+| `titleTemplate` | `string` | Шаблон с `%s`, например `'%s | MyShop'`. Применяется к `pageTitle` перед записью. |
+| `description` | `string` | `<meta name="description" content="...">` |
+| `canonical` | `string` | `<link rel="canonical" href="...">` |
+| `robots` | `string` | `<meta name="robots" content="...">`, например `'noindex, nofollow'` |
+| `og` | [`OpenGraph`](#opengraph) | Объект — ключи преобразуются в `<meta property="og:KEY" content="V">` |
+| `twitter` | [`TwitterCard`](#twittercard) | Объект — ключи преобразуются в `<meta name="twitter:KEY" content="V">` |
+| `jsonLd` | `object \| object[]` | Один или несколько JSON-LD блоков — каждый становится отдельным `<script type="application/ld+json">` |
+| `meta` | `MetaTag[]` | Дополнительные meta-теги для всего, что не покрыто выше |
+| `link` | `LinkTag[]` | Дополнительные link-теги (preload, alternate, icon, …) |
+
+Все input'ы принимают сигналы и реактивные thunk'и (`${() => signal.value}`). При изменении сигнала соответствующие теги обновляются на месте — без полного перерендера `<head>`.
+
+### `OpenGraph`
+
+```ts
+interface OpenGraph {
+  title?: string;
+  description?: string;
+  image?: string;
+  type?: string;          // дефолт 'website'
+  url?: string;
+  siteName?: string;      // → og:site_name
+  locale?: string;
+}
+```
+
+### `TwitterCard`
+
+```ts
+interface TwitterCard {
+  card?: 'summary' | 'summary_large_image' | 'app' | 'player';
+  site?: string;          // @handle
+  creator?: string;
+  title?: string;
+  description?: string;
+  image?: string;
+}
+```
+
+### `MetaTag` и `LinkTag`
+
+```ts
+interface MetaTag {
+  name?: string;          // → <meta name="...">
+  property?: string;      // → <meta property="..."> (для OG/Facebook)
+  content: string;
+}
+
+interface LinkTag {
+  rel: string;
+  href: string;
+  type?: string;
+  sizes?: string;
+  hreflang?: string;
+  crossorigin?: '' | 'anonymous' | 'use-credentials';
+}
+```
+
+## Слияние нескольких вкладов
+
+Несколько `<flint-head>` могут быть смонтированы одновременно. Их вклады сливаются:
+
+- **Скаляры** (`pageTitle`, `description`, `canonical`, `robots`, `titleTemplate`): побеждает самый недавно смонтированный. Маршруты монтируются ПОСЛЕ лэйаутов — маршрут всегда побеждает.
+- **`og`, `twitter`**: shallow-merge — оба вносят свои ключи; для общих ключей побеждает поздний.
+- **`meta`, `link`**: объединение массивов. Без дедупликации — будьте намеренны.
+- **`jsonLd`**: собираются — каждый вклад рендерит свой блок `<script>`.
+
+### Композиция layout + page
+
+```ts
+// Layout
+@Component({ selector: 'app-layout', shadow: 'none' })
+export class AppLayout extends FlintElement {
+  render() {
+    return html`
+      <flint-head
+        .titleTemplate=${'%s · MyShop'}
+        .og=${{ siteName: 'MyShop', type: 'website' }}
+        .twitter=${{ card: 'summary_large_image', site: '@myshop' }}
+      ></flint-head>
+      <header>...</header>
+      <router-outlet></router-outlet>
+    `;
+  }
+}
+
+// Конкретная страница
+@Component({ selector: 'product-page', shadow: 'none' })
+export class ProductPage extends FlintElement {
+  render() {
+    return html`
+      <flint-head
+        .pageTitle=${() => this.product.name}
+        .description=${() => this.product.description}
+        .og=${() => ({ type: 'product', image: this.product.image })}
+      ></flint-head>
+      <!-- ... -->
+    `;
+  }
+}
+```
+
+Лэйаут задаёт дефолты (`titleTemplate`, общие OG/Twitter). Страница вносит специфику. Объединённый `<head>`:
+- `<title>Product Name · MyShop</title>` — title страницы + template лэйаута
+- `og:site_name` из лэйаута, `og:type` и `og:image` из страницы
+- Twitter card конфиг из лэйаута
+
+## Реактивные обновления
+
+Каждый input реактивен. При изменении сигнала `@flint/head` сравнивает желаемые теги с фактическим DOM и обновляет только изменившееся:
+
+```ts
+const product = signal<Product>(initial);
+
+html`
+  <flint-head
+    .pageTitle=${() => product.value.name}
+    .description=${() => product.value.description}
+  ></flint-head>
+`
+
+// Позже, при переключении вкладки/варианта:
+product.value = otherProduct;
+// → <title> и <meta name="description"> обновляются на месте
+```
+
+Обновление происходит в микротаске после записи сигнала — задолго до визуального ререндера.
+
+## Cleanup при unmount
+
+При unmount'е `<flint-head>` (смена маршрута, переключение conditional render) его вклад удаляется из объединённого head. Если он давал title — title откатывается к следующему по свежести вкладу (например, лэйаута).
+
+## `HeadService`
+
+Если нужен более тонкий контроль — например, регистрация вкладов из не-компонентного кода — инжектируйте сервис:
+
+```ts
+import { inject } from '@flint/core';
+import { HeadService } from '@flint/head';
+
+class AnalyticsBootstrap {
+  #head = inject(HeadService);
+
+  mountConsentBanner() {
+    const id = Symbol('consent-banner');
+    this.#head.set(id, {
+      jsonLd: { '@context': '...', '@type': '...' /* ... */ },
+    });
+    // ...
+    this.#head.remove(id);   // когда банер закрыт
+  }
+}
+```
+
+| Метод | Описание |
+|---|---|
+| `set(id: symbol, config: HeadConfig)` | Добавить или заменить вклад под данным symbol id |
+| `remove(id: symbol)` | Удалить вклад |
+| `flush()` | Принудительно применить немедленно (минуя microtask) — для тестов |
+
+## SSR-готовность
+
+В среде без браузера (`document` undefined) методы `HeadService` — no-op. Пакет безопасно импортировать в SSR. Когда настоящий SSR появится во Flint (Этап 11 роадмапа), `HeadService.serialize()` будет эмитить объединённый head как строку для инъекции в HTML.
+
+## Частые паттерны
+
+### Override на маршрут
+
+```ts
+// Лэйаут — fallback title и description:
+<flint-head .pageTitle=${'MyShop'} .description=${'Лучшие виджеты'}></flint-head>
+
+// Override на каждой странице:
+<flint-head .pageTitle=${() => this.product.name}></flint-head>
+```
+
+### Условное JSON-LD
+
+```ts
+<flint-head
+  .jsonLd=${() => this.product.value
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: this.product.value.name,
+        // ...
+      }
+    : null}
+></flint-head>
+```
+
+При `null` — блок JSON-LD не добавляется.
+
+### Несколько JSON-LD блоков
+
+```ts
+<flint-head
+  .jsonLd=${[
+    { '@context': 'https://schema.org', '@type': 'Organization', /* ... */ },
+    { '@context': 'https://schema.org', '@type': 'BreadcrumbList', /* ... */ },
+  ]}
+></flint-head>
+```
+
+Каждый — свой `<script type="application/ld+json">`.
+
+### Переключение локали
+
+```ts
+const locale = signal<'en' | 'ru'>('en');
+
+<flint-head
+  .pageTitle=${() => locale.value === 'en' ? 'Welcome' : 'Добро пожаловать'}
+  .og=${() => ({ locale: locale.value === 'en' ? 'en_US' : 'ru_RU' })}
+  .link=${[
+    { rel: 'alternate', hreflang: 'en', href: 'https://myshop.com/en/' },
+    { rel: 'alternate', hreflang: 'ru', href: 'https://myshop.com/ru/' },
+  ]}
+></flint-head>
+```
+
+## Частые ошибки
+
+- **Назвать input `title`** — конфликт с `HTMLElement.title` (tooltip). Используйте `pageTitle`.
+- **Забыть `import '@flint/head'`** — без side-effect импорта элемент `<flint-head>` не зарегистрирован.
+- **Передать `og` строкой** — это объект со структурированными ключами (`og.title`, `og.image`).
+- **Читать `<head>` и использовать как state** — `@flint/head` односторонний (сигнал → DOM). Прямое чтение `document.head` обходит логику слияния.
+- **Несколько canonical** — рендерится только последний вклад, по дизайну (одна canonical на страницу).

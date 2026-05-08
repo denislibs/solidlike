@@ -165,7 +165,61 @@ status: approved (high-level vision); per-stage specs to follow
 
 **Статус:** ✅ Завершён 2026-05-07. См. `docs/superpowers/specs/2026-05-07-stage-6-forms-design.md`.
 
-## Этап 7: SSR + гидрация
+## Этап 7: Persistence + extra signal helpers (`@flint/store`)
+
+**Цель:** убрать из приложения boilerplate вокруг локального хранения состояния и async-данных, не требующих полноценного `resource()`.
+
+**В составе (предварительно — финальный объём в спеке этапа):**
+- `persisted(signal, { storage: 'local' | 'session', key, version?, serialize?, deserialize? })` — обёртка, синхронизирующая сигнал с `localStorage`/`sessionStorage`. Версионирование на случай миграции схемы.
+- `derivedAsync(fetcher)` — облегчённая версия `resource()` для дешёвых случаев: только `value` + `loading`, без `error` и `AbortSignal`. Полезен, когда не нужны все три сигнала.
+- `history(signal, { limit? })` — undo/redo стек поверх произвольного сигнала: `.canUndo`, `.canRedo`, `.undo()`, `.redo()`.
+- (опционально) Многотабовая синхронизация persisted сигналов через `BroadcastChannel`. Решение в спеке этапа.
+
+**Бюджет:** `@flint/store` ≤ 2 КБ gzip.
+
+**Не входит:** мигратор/нормализатор для глубоких структур (это уже Redux-like, не нужно), серверная синхронизация (это `resource`), schema-validation (для этого есть Valibot).
+
+**Пример приложения:** в `examples/shop` корзина и недавние просмотры переезжают на `persisted()`, текущий ad-hoc кэш через сервисы упрощается. История фильтров каталога — `history()` для кнопок «Назад/Вперёд по фильтрам».
+
+**Зависит от:** Этапа 1 (Core).
+
+## Этап 8: Testing utilities (`@flint/testing`)
+
+**Цель:** сократить boilerplate в unit-тестах компонентов и сервисов; сделать тесты framework-проектов читаемыми и быстрыми.
+
+**В составе (предварительно):**
+- `mount(Component, { props?, providers? })` → handle с `el`, `unmount()`, `update(props)`. Под капотом — happy-dom-friendly customElements register + connect/disconnect.
+- `flushEffects()` — детерминированно драйнит микротаски-очередь сигналов и `resource`-промисов, чтобы тесты не использовали свои `await tick(); await tick(); ...`.
+- `mockSignal<T>(initial)` → сигнал с дополнительными `.spy()` для подсчёта подписок и записей.
+- `provideMock(token, instance)` — DI-удобство в тестах без бойлерплейта вокруг `Injector`.
+- (опционально) Snapshot-хелпер для `TemplateResult` — но без замаха на полноценный jest-snapshot.
+
+**Бюджет:** `@flint/testing` ≤ 3 КБ (dev-only, в production-бандл не идёт — только peer-dep).
+
+**Не входит:** e2e-driver (это `playwright`), визуальное regression-тестирование, моки сети (использовать `msw` или `vitest`-моки).
+
+**Пример приложения:** перевод нескольких текущих core/forms/router тестов на `mount()`/`flushEffects()` с разрешением читаемости. Внешний пример — мини-репо с шаблонным проектом и готовыми тестами для shop-компонентов.
+
+**Зависит от:** Этапа 1 (Core); полезно сочетается с Этапом 5 (Hierarchical DI) для `provideMock`.
+
+## Этап 9: Animations + transitions (`@flint/animations`)
+
+**Цель:** дать декларативные примитивы поверх Web Animations API + автоматический FLIP для списков, не теряя «без сборки».
+
+**В составе (предварительно):**
+- `animate(el, keyframes, options?)` — обёртка вокруг `Element.animate()`. `options` принимает либо число (как `duration` мс), либо полный `KeyframeAnimationOptions`.
+- `<flint-transition>` — компонент с `.show=${bool}` входом. Запускает `.enter` keyframes при появлении и `.leave` keyframes перед удалением; контент остаётся в DOM до окончания leave-анимации.
+- `flipList(container, list: Signal<T[]>, keyFn, options?)` — автоматический FLIP при изменении сигнала-списка. Снимает позиции синхронно перед реконсиле, через RAF применяет инверсные transform'ы и анимирует к identity.
+
+**Бюджет:** `@flint/animations` ≤ 3 КБ gzip.
+
+**Не входит:** spring-физика, gesture-driven interactions, scroll-linked animations, presets-библиотека (fadeIn/slideUp etc — пользователь пишет свои keyframes).
+
+**Пример приложения:** в `examples/shop` сетка каталога анимирует переупорядочивание при смене фильтра/сортировки через `flipList`. `<flint-transition>` обрамляет cart-drawer и feedback-уведомления.
+
+**Зависит от:** Этапа 1 (Core); параллелен 7 и 8.
+
+## Этап 10: SSR + гидрация
 
 **Цель:** серверный рендеринг и mount на готовый HTML.
 
@@ -184,7 +238,7 @@ status: approved (high-level vision); per-stage specs to follow
 **Пример приложения:** SSR-блог с гидрацией интерактивных элементов (поиск, лайки).
 **Критерий готовности:** SSR-страница становится интерактивной без визуального flicker и без двойного рендера.
 
-## Этап 8: Streaming + async data layer
+## Этап 11: Streaming + async data layer
 
 **Цель:** прогрессивный рендеринг и работа с асинхронными данными как с реактивными значениями.
 
@@ -193,17 +247,17 @@ status: approved (high-level vision); per-stage specs to follow
 - `renderToStream(component)` — потоковый SSR с поддержкой Suspense-границ.
 - Suspense-аналог — точка остановки, ниже которой стримится плейсхолдер.
 
-**Зависит от:** Этапа 7 (SSR).
+**Зависит от:** Этапа 10 (SSR). `resource()` уже реализован в Core частично; на этапе 11 он расширяется Suspense-границами и интеграцией с потоковым SSR.
 **Пример приложения:** товарная страница с медленным API: шапка моментально, список рекомендаций по мере готовности.
 **Критерий готовности:** пример отдаётся пользователю как корректный HTTP-стрим, без race-conditions при гидрации поздних чанков.
 
-## Этап 9: Dev tooling
+## Этап 12: Dev tooling
 
 **Цель:** отладка не должна быть болезненнее, чем в зрелых фреймворках.
 
 **В составе:**
 - DevTools-расширение для браузера: дерево компонентов, граф сигналов, time-travel изменений.
-- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 7).
+- HMR — только если на этом этапе уже есть dev-сервер (зависит от решений на этапе 10).
 - Расширенные dev-only варнинги и трассировки.
 
 **Пример приложения:** показательное приложение с намеренно нетривиальным реактивным графом, на котором демонстрируется работа devtools.
@@ -214,12 +268,15 @@ status: approved (high-level vision); per-stage specs to follow
 ```
 1 (Core) ──► 2 (stdlib) ──► 3 (Router) ──► 4 (Angular-syntax) ──► 5 (Hierarchical DI) ──► 6 (Forms)
               │
-              └──► 7 (SSR) ──► 8 (Streaming)
-                       │
-                       └──► 9 (DevTools)
+              ├──► 7 (Store)         (parallelizable; depends only on Core)
+              ├──► 8 (Testing)        (parallelizable; depends only on Core)
+              ├──► 9 (Animations)    (parallelizable; depends only on Core)
+              └──► 10 (SSR) ──► 11 (Streaming)
+                        │
+                        └──► 12 (DevTools)
 ```
 
-Этапы 3 и 7 параллелизуемы после 2. Этап 4 переписывает component-facing API из 1+2+3. Этап 5 заменяет context-механизм из этапа 2 на hierarchical DI. Этап 6 — отдельный stdlib-style пакет `@flint/forms`, не блокирует SSR.
+Этапы 3, 7, 8, 9 и 10 параллелизуемы после Этапа 2. Этап 4 переписывает component-facing API из 1+2+3. Этап 5 заменяет context-механизм из этапа 2 на hierarchical DI. Этапы 6–9 — отдельные stdlib-style пакеты (`@flint/forms`, `@flint/store`, `@flint/testing`, `@flint/animations`), ни один не блокирует SSR.
 
 ## Открытые вопросы на уровне всего проекта
 

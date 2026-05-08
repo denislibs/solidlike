@@ -1,7 +1,6 @@
 import { Component, FlintElement, input, output, html, css } from '@flint/core';
 import type { Todo, Filter } from './types.js';
-import './todo-item.js';
-
+import { TodoItem } from './todo-item.js';
 @Component({
   selector: 'todo-list',
   styles: css`

@@ -32,4 +32,20 @@ describe('signal', () => {
     s.value = { id: 2 };
     expect(seen).toEqual([2]);
   });
+
+  it('subscribe with immediate fires once with current value before any change', () => {
+    const s = signal('init');
+    const seen: string[] = [];
+    s.subscribe(v => seen.push(v), { immediate: true });
+    expect(seen).toEqual(['init']);
+    s.value = 'next';
+    expect(seen).toEqual(['init', 'next']);
+  });
+
+  it('subscribe without immediate does not fire on subscribe', () => {
+    const s = signal('init');
+    const seen: string[] = [];
+    s.subscribe(v => seen.push(v));
+    expect(seen).toEqual([]);
+  });
 });

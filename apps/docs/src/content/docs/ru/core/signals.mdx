@@ -1,0 +1,197 @@
+---
+title: Сигналы
+description: Реактивный примитив в основе Flint.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+**Signal** (сигнал) — это реактивный контейнер. Читаете значение через `.value` и пишете так же. Всё, что читает сигнал во время рендера или внутри эффекта, автоматически на него подписывается.
+
+```ts
+import { signal } from '@flint/core';
+
+const count = signal(0);
+console.log(count.value);  // 0
+count.value = 5;
+console.log(count.value);  // 5
+```
+
+Это всё. Вся реактивная система в двух строчках.
+
+<FlintIsland tag="demo-signal-playground" label="Попробуйте: измените любое поле → derived обновится мгновенно" />
+
+## `signal(initial)`
+
+Создаёт записываемый сигнал с заданным начальным значением.
+
+```ts
+const name = signal('Ada');
+const items = signal<string[]>([]);
+const user = signal<User | null>(null);
+```
+
+Тип сигнала выводится из начального значения. Передавайте дженерик явно, если нужен более широкий тип.
+
+### Равенство
+
+По умолчанию сигналы используют `Object.is`. Установка `.value` в *то же* значение (`5 === 5`, та же ссылка) — no-op, подписчики не срабатывают.
+
+Для глубокого сравнения обычно нужна новая ссылка (иммутабельные обновления):
+
+```ts
+items.value = [...items.value, newItem];        // ✅ подписчики сработают
+items.value.push(newItem);                       // ❌ та же ссылка, не сработают
+items.value = items.value;                       // ❌ Object.is — не сработает
+```
+
+### Кастомное равенство
+
+```ts
+const x = signal({ a: 1, b: 2 }, { equals: deepEqual });
+```
+
+## `derived(() => …)`
+
+**Derived**-сигнал вычисляет значение из других сигналов. Перевычисляется лениво при чтении и только при изменении зависимостей.
+
+```ts
+import { signal, derived } from '@flint/core';
+
+const first = signal('Ada');
+const last  = signal('Lovelace');
+const full  = derived(() => `${first.value} ${last.value}`);
+
+console.log(full.value);  // "Ada Lovelace"
+last.value = 'Byron';
+console.log(full.value);  // "Ada Byron"
+```
+
+`derived` — read-only сигнал: `.value` это геттер, без сеттера.
+
+### Glitch-free
+
+Если прочитать `full.value` сразу после `first.value = …`, derivation выполнится синхронно и вы получите свежий результат. Никаких сюрпризов «устаревшего рендера».
+
+## `effect(() => …)`
+
+**Effect** выполняется один раз сразу, затем перезапускается при изменении любого сигнала, прочитанного внутри. Возвращает disposer.
+
+```ts
+import { signal, effect } from '@flint/core';
+
+const count = signal(0);
+
+const dispose = effect(() => {
+  console.log('count is', count.value);
+});
+// напечатает: "count is 0"
+
+count.value = 1;
+// напечатает: "count is 1"
+
+dispose();
+count.value = 2;
+// (тишина)
+```
+
+### Cleanup-колбэки
+
+Возвращаемая функция выполняется *перед следующим запуском* и при disposal'е:
+
+```ts
+effect(() => {
+  const t = setInterval(() => count.value++, 1000);
+  return () => clearInterval(t);
+});
+```
+
+### Внутри компонентов
+
+Внутри компонента Flint `effect(...)` авто-диспозится при unmount и привязан к injector'у компонента — так что вызовы `inject()` в теле резолвятся через правильный injector, даже если эффект перезапускается асинхронно:
+
+```ts
+class Clock extends FlintElement {
+  now = signal(new Date());
+  onMount() {
+    effect(() => {
+      const id = setInterval(() => { this.now.value = new Date(); }, 1000);
+      return () => clearInterval(id);
+    });
+  }
+  // …
+}
+```
+
+## `untrack(() => …)`
+
+Читать сигналы **без** подписки на них.
+
+```ts
+import { signal, derived, untrack } from '@flint/core';
+
+const a = signal(1);
+const b = signal(10);
+
+const result = derived(() => {
+  // зависит только от `a`, не от `b`
+  return a.value + untrack(() => b.value);
+});
+```
+
+Полезно для «прочитать текущее значение, но не перезапускаться при его изменении» — аналитика, логирование, разовые ключи, sampling.
+
+## `signal.peek()` и `signal.subscribe()`
+
+Два низкоуровневых метода на каждом сигнале:
+
+```ts
+const x = signal(0);
+
+x.peek();                                  // чтение без подписки
+const dispose = x.subscribe((v) => {       // императивная подписка
+  console.log('x =', v);
+});
+
+// сработать немедленно с текущим значением
+x.subscribe(v => console.log(v), { immediate: true });
+
+dispose();
+```
+
+`subscribe` редко нужен в коде компонентов — используйте `effect` или шаблоны. Он существует для **интеграции с не-Flint кодом** (сторонние библиотеки, observer'ы).
+
+## Паттерны
+
+### Переключение boolean
+
+```ts
+const open = signal(false);
+const toggle = () => { open.value = !open.value; };
+```
+
+### Счётчик с границами
+
+```ts
+const count = signal(0);
+const inc = () => { count.value = Math.min(count.value + 1, 100); };
+const dec = () => { count.value = Math.max(count.value - 1, 0); };
+```
+
+### Derived-список
+
+```ts
+const todos = signal<Todo[]>([]);
+const completed = derived(() => todos.value.filter(t => t.done));
+const remaining = derived(() => todos.value.length - completed.value.length);
+```
+
+### Асинхронность через `derived` (используйте `resource` для нормального lifecycle)
+
+Для async-работы предпочитайте **[`resource`](/ru/core/resources/)** — он сам разруливает AbortController, race-safety и cleanup. `derived` с промисами — это footgun.
+
+## Частые ошибки
+
+- **Чтение `.value` вне tracking-контекста** не подписывает. `effect`, `derived` и thunk'и шаблона трекают. Код в начале функции — нет.
+- **Мутация массивов/объектов на месте** не уведомляет подписчиков. Всегда присваивайте новое значение.
+- **Заворачивать сигналы в объекты** ломает трекинг — передавайте сам сигнал, не `{ count: count.value }`.
+- **Использовать `effect` для вычисления значения** — для этого есть `derived`. `effect` нужен для побочных эффектов (DOM, сеть, таймеры).

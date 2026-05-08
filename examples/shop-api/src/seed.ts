@@ -205,8 +205,8 @@ async function seed(): Promise<void> {
     INSERT INTO categories (id, slug, name, icon, description) VALUES (?, ?, ?, ?, ?)
   `);
   const insertStore = db.prepare(`
-    INSERT INTO stores (id, owner_id, slug, name, logo, banner, rating, review_count, description, city, year_founded, shipping_min, shipping_max)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO stores (id, owner_id, slug, name, logo, banner, rating, review_count, description, city, year_founded, shipping_min, shipping_max, favorite_count, order_count, subtitle)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const insertProduct = db.prepare(`
     INSERT INTO products (id, category_id, store_id, name, brand, sku, short_description, description, price, old_price, images, specs, popularity, rating, review_count, in_stock)
@@ -237,6 +237,9 @@ async function seed(): Promise<void> {
         4 + Math.random(), randInt(120, 12000),
         s.description, s.city, s.yearFounded,
         s.shippingMin, s.shippingMax,
+        randInt(500, 8000),
+        randInt(5_000, 200_000),
+        'Официальная витрина бренда',
       );
       storeIds.push(id);
     }

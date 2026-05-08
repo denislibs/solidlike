@@ -23,8 +23,7 @@ export class FavoritesService {
       if (userId) void this.refresh();
       else { this.ids.value = []; this.products.value = []; }
     };
-    handle(this.#auth.user.peek());
-    this.#auth.user.subscribe(handle);
+    this.#auth.user.subscribe(handle, { immediate: true });
   }
 
   has(productId: string): boolean {

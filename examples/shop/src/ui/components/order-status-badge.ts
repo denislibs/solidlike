@@ -4,7 +4,8 @@ import { ORDER_STATUS_LABELS, type OrderStatus } from '../../domain/order.js';
 const COLORS: Record<OrderStatus, string> = {
   pending:    'bg-amber-100 text-amber-800',
   paid:       'bg-blue-100 text-blue-800',
-  processing: 'bg-indigo-100 text-indigo-800',
+  assembling: 'bg-indigo-100 text-indigo-800',
+  packed:     'bg-cyan-100 text-cyan-800',
   shipped:    'bg-violet-100 text-violet-800',
   delivered:  'bg-emerald-100 text-emerald-800',
   cancelled:  'bg-rose-100 text-rose-800',

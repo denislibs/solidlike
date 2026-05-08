@@ -1,14 +1,13 @@
-import { Component, FlintElement, html, derived, inject } from '@flint/core';
+import { Component, FlintElement, html, derived, inject, effect } from '@flint/core';
 import type { OnMount, OnUnmount } from '@flint/core';
 import { CatalogService, type SortBy } from '../../application/catalog.service.js';
 import { CategoryService } from '../../application/category.service.js';
 import { RouterService } from '@flint/router';
-import '../components/product-card.js';
-import '../components/product-card-skeleton.js';
-
+import { ProductCard } from '../components/product-card.js';
+import { ProductCardSkeleton } from '../components/product-card-skeleton.js';
 const SKELETON_COUNT = 8;
 
-@Component({ selector: 'category-page', shadow: 'none' })
+@Component({ selector: 'category-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton] })
 export class CategoryPage extends FlintElement implements OnMount, OnUnmount {
   #catalog = inject(CatalogService);
   #categories = inject(CategoryService);
@@ -22,30 +21,24 @@ export class CategoryPage extends FlintElement implements OnMount, OnUnmount {
 
   onMount() {
     window.scrollTo(0, 0);
-    this.effect(() => {
+    effect(() => {
       const c = this.category.value;
-      if (c) {
-        this.#catalog.categoryId.value = c.id;
-        void this.#catalog.refresh();
-      }
+      if (c) this.#catalog.categoryId.value = c.id;
     });
   }
 
   onUnmount() {
     if (this.#catalog.categoryId.peek() !== 'all') {
       this.#catalog.categoryId.value = 'all';
-      void this.#catalog.refresh();
     }
   }
 
   #onSortChange = (e: Event) => {
     this.#catalog.sortBy.value = (e.target as HTMLSelectElement).value as SortBy;
-    void this.#catalog.refresh();
   };
 
   #onInStock = (e: Event) => {
     this.#catalog.inStockOnly.value = (e.target as HTMLInputElement).checked;
-    void this.#catalog.refresh();
   };
 
   render() {

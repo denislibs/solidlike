@@ -65,7 +65,9 @@ const { generateToken, doubleCsrfProtection } = doubleCsrf({
 });
 
 app.get('/api/csrf-token', (req, res) => {
-  const token = generateToken(req, res);
+  // overwrite=true: always issue a fresh token; otherwise a stale cookie
+  // from a previous server run / wiped session triggers 403 on reuse.
+  const token = generateToken(req, res, true);
   res.json({ token });
 });
 

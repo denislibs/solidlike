@@ -1,0 +1,753 @@
+---
+title: Композиционные паттерны
+description: Четыре production-ready паттерна композиции — provider/layout, slotted shell, render-prop, compound components — с полными рабочими примерами.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+Четыре паттерна покрывают ~95% реальных задач композиции в Flint-приложениях. Каждый решает свою задачу: общий контекст, контент-shell'ы, render через callback, координация между компонентами. Выбирайте по симптому, не по энтузиазму — неправильный паттерн добавит трения.
+
+## Паттерн 1 — Provider / Layout-компонент
+
+**Симптом:** «Нужно поделиться чем-то — темой, юзером, функцией перевода — со всем поддеревом без prop-drilling'а».
+
+**Механизм:** Wrapper-компонент регистрирует сервис в `providers` и рендерит `<slot>`. Children инжектят сервис.
+
+### Полный пример: theme provider
+
+```ts
+// theme-service.ts
+import { signal, type Signal } from '@flint/core';
+
+export type Theme = 'light' | 'dark' | 'auto';
+
+export class ThemeService {
+  readonly theme: Signal<Theme> = signal<Theme>('auto');
+  readonly resolvedTheme: Signal<'light' | 'dark'>;
+
+  constructor() {
+    // Резолвим 'auto' через ОС.
+    this.resolvedTheme = derived(() => {
+      if (this.theme.value !== 'auto') return this.theme.value;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    });
+  }
+
+  setTheme(t: Theme) { this.theme.value = t; }
+  toggle() { this.setTheme(this.resolvedTheme.value === 'dark' ? 'light' : 'dark'); }
+}
+```
+
+```ts
+// theme-provider.ts
+import { Component, FlintElement, html } from '@flint/core';
+import { ThemeService } from './theme-service.js';
+
+@Component({
+  selector: 'theme-provider',
+  shadow: 'none',
+  providers: [ThemeService],
+})
+export class ThemeProvider extends FlintElement {
+  render() {
+    return html`<slot></slot>`;
+  }
+}
+```
+
+```ts
+// theme-toggle.ts — любой потомок
+import { Component, FlintElement, html, inject } from '@flint/core';
+import { ThemeService } from './theme-service.js';
+
+@Component({ selector: 'theme-toggle', shadow: 'none' })
+export class ThemeToggle extends FlintElement {
+  #theme = inject(ThemeService);
+
+  render() {
+    return html`
+      <button @click=${() => this.#theme.toggle()}>
+        ${() => this.#theme.resolvedTheme.value === 'dark' ? '🌙 Тёмная' : '☀️ Светлая'}
+      </button>
+    `;
+  }
+}
+```
+
+```ts
+// app.ts — использование
+html`
+  <theme-provider>
+    <site-header>
+      <theme-toggle></theme-toggle>
+    </site-header>
+    <main>
+      <article>
+        <theme-toggle></theme-toggle>
+      </article>
+    </main>
+  </theme-provider>
+`
+```
+
+Оба `<theme-toggle>` инжектят **один и тот же** `ThemeService` — они потомки одного `<theme-provider>`. Клик любой кнопки — обе обновляются, потому что читают один `resolvedTheme` сигнал.
+
+### Вариации
+
+**Несколько провайдеров в одной обёртке:**
+
+```ts
+@Component({
+  selector: 'app-providers',
+  shadow: 'none',
+  providers: [AuthService, ThemeService, AnalyticsService, FeatureFlagService],
+})
+export class AppProviders extends FlintElement {
+  render() { return html`<slot></slot>`; }
+}
+```
+
+Оборачиваете приложение одним компонентом. Все 4 сервиса делят lifetime; все авто-disposes при unmount'е `<app-providers>`.
+
+**Условное предоставление:**
+
+```ts
+@Component({
+  selector: 'auth-boundary',
+  shadow: 'none',
+  providers: [
+    {
+      provide: AuthService,
+      useFactory: () => {
+        const baseUrl = inject(API_URL);
+        return new AuthService(baseUrl);
+      },
+    },
+  ],
+})
+export class AuthBoundary extends FlintElement {
+  // factory выполняется один раз на инстанс <auth-boundary>; потомки делят инстанс
+}
+```
+
+**Per-instance состояние, scoped на поддерево:**
+
+Wizard, чат-тред, checkout-flow — у каждого инстанса своё состояние, но children внутри его делят:
+
+```ts
+class CheckoutState {
+  step = signal<'cart' | 'address' | 'payment' | 'review'>('cart');
+  items = signal<Item[]>([]);
+  next() { /* ... */ }
+}
+
+@Component({
+  selector: 'checkout-flow',
+  shadow: 'none',
+  providers: [CheckoutState],
+})
+export class CheckoutFlow extends FlintElement {
+  render() { return html`<slot></slot>`; }
+}
+
+// Два одновременных checkout (например в табах) получают независимое состояние:
+html`
+  <tab-panel name="cart-1">
+    <checkout-flow>
+      <checkout-stepper></checkout-stepper>
+      <checkout-content></checkout-content>
+    </checkout-flow>
+  </tab-panel>
+  <tab-panel name="cart-2">
+    <checkout-flow>
+      <checkout-stepper></checkout-stepper>
+      <checkout-content></checkout-content>
+    </checkout-flow>
+  </tab-panel>
+`
+```
+
+### Когда НЕ использовать этот паттерн
+
+- Для данных, которые действительно глобальны и не меняются (`API_URL`, feature-flags при старте) — регистрируйте на root через `provideRoot()` или авто-singleton.
+- Когда children должны МЕНЯТЬ состояние согласованно — это случай [compound components](#паттерн-4--compound-components-через-di), где родитель владеет логикой координации.
+
+---
+
+## Паттерн 2 — Card / Modal / shell-компоненты со слотами
+
+**Симптом:** «Хочу обернуть контент в стилизованную обёртку — header + body + footer, диалог с title и actions, layout страницы — не фиксируя структуру вложенного».
+
+**Механизм:** Компонент рендерит chrome с несколькими `<slot>`. Потребители заполняют через `slot="..."`.
+
+### Полный пример: modal shell
+
+<FlintIsland tag="demo-portal" label="Демо: модалка из portal-доки — под капотом чистая slot-композиция" />
+
+```ts
+// modal-shell.ts
+import { Component, FlintElement, html, input, output, effect } from '@flint/core';
+import { portal, type PortalHandle } from '@flint/portal';
+import '@flint/animations';
+import type { OnMount, OnUnmount } from '@flint/core';
+
+@Component({ selector: 'modal-shell', shadow: 'none' })
+export class ModalShell extends FlintElement implements OnMount, OnUnmount {
+  open = input<boolean>(false);
+  closed = output<void>();
+
+  #handle: PortalHandle | null = null;
+
+  onMount() {
+    this.#handle = portal(this.#render());
+    window.addEventListener('keydown', this.#onKey);
+  }
+
+  onUnmount() {
+    window.removeEventListener('keydown', this.#onKey);
+    this.#handle?.dispose();
+    this.#handle = null;
+  }
+
+  #onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && this.open.value) this.closed.emit();
+  };
+
+  #render() {
+    return html`
+      <flint-transition
+        .show=${this.open}
+        .enter=${{ opacity: [0, 1] }}
+        .leave=${{ opacity: [1, 0] }}
+        .duration=${200}
+        style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);backdrop-filter:blur(6px)"
+      >
+        <div
+          @click=${() => this.closed.emit()}
+          style="position:absolute;inset:0"
+        ></div>
+        <flint-transition
+          .show=${this.open}
+          .enter=${{ opacity: [0, 1], transform: ['scale(0.95)', 'scale(1)'] }}
+          .leave=${{ opacity: [1, 0], transform: ['scale(1)', 'scale(0.95)'] }}
+          .duration=${200}
+          @click=${(e: Event) => e.stopPropagation()}
+          style="position:relative;background:#1e293b;color:#e2e8f0;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.2);padding:1.25rem;min-width:24rem;max-width:90vw"
+          role="dialog"
+          aria-modal="true"
+        >
+          <header style="margin-bottom:0.75rem;font-size:1rem;font-weight:600">
+            <slot name="title">Без названия</slot>
+          </header>
+          <div style="margin-bottom:1rem;color:#cbd5e1;font-size:0.875rem">
+            <slot></slot>
+          </div>
+          <footer style="display:flex;gap:0.5rem;justify-content:flex-end">
+            <slot name="actions">
+              <button @click=${() => this.closed.emit()}>Закрыть</button>
+            </slot>
+          </footer>
+        </flint-transition>
+      </flint-transition>
+    `;
+  }
+
+  render() { return html``; }
+}
+```
+
+```ts
+// использование
+import { ModalShell } from './modal-shell.js';
+
+@Component({ selector: 'product-page', shadow: 'none', imports: [ModalShell] })
+export class ProductPage extends FlintElement {
+  showConfirm = signal(false);
+
+  render() {
+    return html`
+      <button @click=${() => { this.showConfirm.value = true; }}>Удалить</button>
+
+      <modal-shell
+        .open=${this.showConfirm}
+        @closed=${() => { this.showConfirm.value = false; }}
+      >
+        <span slot="title">Удалить этот товар?</span>
+        <p>Это действие нельзя отменить.</p>
+        <div slot="actions">
+          <button @click=${() => { this.showConfirm.value = false; }}>Отмена</button>
+          <button @click=${() => this.#confirmDelete()} style="background:#ef4444;color:white">
+            Удалить
+          </button>
+        </div>
+      </modal-shell>
+    `;
+  }
+
+  #confirmDelete() { /* ... */ }
+}
+```
+
+Shell владеет chrome (overlay, анимация, ARIA-роли, escape). Страница владеет контентом (title, body, actions). Меняются независимо. Переиспользуйте shell для любой модалки — confirm-диалогов, settings-панелей, image-viewer'ов — меняя только содержимое.
+
+### Slot-карточка с условным контентом
+
+```ts
+@Component({ selector: 'data-card', shadow: 'none' })
+export class DataCard extends FlintElement {
+  loading = input<boolean>(false);
+  error = input<string | null>(null);
+
+  render() {
+    return html`
+      <div class="rounded-lg border bg-white shadow-sm">
+        <header class="px-4 py-2 border-b">
+          <slot name="title"></slot>
+        </header>
+        <div class="p-4">
+          ${() => this.loading.value
+            ? html`<div class="animate-pulse">Загрузка…</div>`
+            : this.error.value
+            ? html`<div class="text-rose-600">${this.error}</div>`
+            : html`<slot></slot>`}
+        </div>
+      </div>
+    `;
+  }
+}
+
+// Использование — slot проецируется только когда контент-ветка активна.
+// Во время loading или error slotted-контент остаётся detached:
+html`
+  <data-card .loading=${productRes.loading} .error=${productRes.error}>
+    <h3 slot="title">${() => productRes.data.value?.name}</h3>
+    <p>${() => productRes.data.value?.description}</p>
+  </data-card>
+`
+```
+
+:::caution[Слоты внутри условий]
+Polyfill процессит slots ОДИН раз на mount. Если `<slot>` внутри реактивного thunk'а, который изначально не отрендерился (например, `loading=true`), захваченные children не появятся когда slot создастся позже. Для статичного layout (slots всегда отрендерены) это работает. Для «появляется после async-load» — предпочитайте [TemplateResult-input](/ru/core/composition/#templateresult-как-input) для этой ветки.
+:::
+
+### Multi-step form shell
+
+```ts
+@Component({ selector: 'form-shell', shadow: 'none' })
+export class FormShell extends FlintElement {
+  busy = input<boolean>(false);
+
+  render() {
+    return html`
+      <form>
+        <header class="form-shell__header">
+          <slot name="header"></slot>
+        </header>
+
+        <fieldset ?disabled=${() => this.busy.value}>
+          <slot></slot>
+        </fieldset>
+
+        <div class="form-shell__actions">
+          <slot name="actions">
+            <button type="submit" ?disabled=${() => this.busy.value}>
+              ${() => this.busy.value ? 'Сохраняем…' : 'Сохранить'}
+            </button>
+          </slot>
+        </div>
+      </form>
+    `;
+  }
+}
+```
+
+`<fieldset disabled>` отключает каждое slotted-поле формы при `busy=true` — потребителю не нужно проводить disabled-состояние пер-поле.
+
+---
+
+## Паттерн 3 — Render-prop через TemplateResult-функцию
+
+**Симптом:** «Дочернему компоненту нужна информация от родителя для рендера — текущий item, индекс, внутреннее состояние — а слоты не прокидывают это вперёд».
+
+**Механизм:** Передаём как input функцию, возвращающую `TemplateResult`. Компонент вызывает её с нужным контекстом.
+
+### Полный пример: virtualised-ish list
+
+```ts
+import { Component, FlintElement, html, input } from '@flint/core';
+import type { TemplateResult } from '@flint/core';
+
+@Component({ selector: 'render-list', shadow: 'none' })
+export class RenderList extends FlintElement {
+  items = input<readonly unknown[]>([], { type: Object });
+  renderItem = input<((item: unknown, index: number) => TemplateResult) | null>(null, { type: Object });
+  emptyState = input<TemplateResult | null>(null, { type: Object });
+  keyFn = input<((item: unknown) => string | number) | null>(null, { type: Object });
+
+  render() {
+    return html`
+      <ul class="render-list">
+        ${() => {
+          const list = this.items.value;
+          const fn = this.renderItem.value;
+          if (!fn) return null;
+          if (list.length === 0) return this.emptyState.value;
+          const k = this.keyFn.value;
+          return list.map((item, i) => html`
+            <li key=${k ? k(item) : i}>${fn(item, i)}</li>
+          `);
+        }}
+      </ul>
+    `;
+  }
+}
+```
+
+Использование:
+
+```ts
+interface User { id: string; name: string; role: string; }
+const users = signal<User[]>([
+  { id: '1', name: 'Ada', role: 'Admin' },
+  { id: '2', name: 'Linus', role: 'Editor' },
+]);
+
+html`
+  <render-list
+    .items=${users}
+    .keyFn=${(u: User) => u.id}
+    .renderItem=${(u: User, i: number) => html`
+      <div>
+        <strong>${i + 1}. ${u.name}</strong>
+        <span class="text-sm text-slate-500">${u.role}</span>
+      </div>
+    `}
+    .emptyState=${html`<li class="text-slate-500">Пока никого</li>`}
+  ></render-list>
+`
+```
+
+Компонент-список ничего не знает про `User` — просто вызывает `renderItem(user, index)` и вставляет результат. Тот же `<render-list>` рендерит товары, комментарии, line-items.
+
+### Render-prop vs slot — когда что подходит
+
+Render-prop когда:
+- Родитель должен передать per-call данные ребёнку (item, index, drag-state, focus-state)
+- TS должен валидировать что каждый «слот» принимает
+- Контент «слота» зависит от внутренней логики (sort, filtering)
+
+Slot когда:
+- Контент статичен на месте вызова
+- HTML-shape — то что хочется выразить
+- Делаете переиспользуемые shell'ы (cards, dialogs, layouts)
+
+### Render-prop с несколькими слотами
+
+Можно миксовать — несколько render-функций для разных ролей:
+
+```ts
+@Component({ selector: 'data-table', shadow: 'none' })
+export class DataTable extends FlintElement {
+  rows = input<readonly unknown[]>([], { type: Object });
+  columns = input<readonly Column[]>([], { type: Object });
+  renderCell = input<((row: unknown, col: Column) => TemplateResult) | null>(null, { type: Object });
+  renderHeader = input<((col: Column) => TemplateResult) | null>(null, { type: Object });
+
+  render() {
+    return html`
+      <table>
+        <thead>
+          <tr>
+            ${() => this.columns.value.map(col => html`
+              <th>${this.renderHeader.value?.(col) ?? col.label}</th>
+            `)}
+          </tr>
+        </thead>
+        <tbody>
+          ${() => this.rows.value.map((row, i) => html`
+            <tr key=${i}>
+              ${this.columns.value.map(col => html`
+                <td>${this.renderCell.value?.(row, col) ?? '—'}</td>
+              `)}
+            </tr>
+          `)}
+        </tbody>
+      </table>
+    `;
+  }
+}
+```
+
+### Подвох: новые function-инстансы на каждый рендер родителя
+
+Function-литерал в шаблоне родителя **меняет identity** на каждом рендере. Для input-based parts это нормально — input обновляется и ребёнок перерендерится. Но это лишняя работа.
+
+Когда функция чистая (closes over стабильные значения) — поднимайте:
+
+```ts
+class UserList extends FlintElement {
+  // Стабильная ссылка — определена один раз.
+  #renderUser = (u: User, i: number) => html`<strong>${u.name}</strong>`;
+
+  render() {
+    return html`
+      <render-list
+        .items=${users}
+        .renderItem=${this.#renderUser}
+      ></render-list>
+    `;
+  }
+}
+```
+
+Когда функция зависит от локальных сигналов — оставьте inline; identity меняется, но closure ссылается на правильные значения.
+
+---
+
+## Паттерн 4 — Compound components через DI
+
+**Симптом:** «Несколько компонентов должны координироваться — `<tabs>` + `<tab>`, `<form>` + `<form-field>`, `<accordion>` + `<panel>`. Каждый ребёнок принадлежит родителю, и родитель должен знать о своих детях».
+
+**Механизм:** Родитель предоставляет сервис. Дети инжектят его при connect, регистрируются, дерегистрируются при disconnect. Родитель рендерит на основе зарегистрированного множества.
+
+### Полный пример: tabs
+
+```ts
+// tabs-state.ts
+import { signal, derived, type Signal } from '@flint/core';
+
+export interface TabRegistration {
+  name: string;
+  label: string;
+  /** Вызывается когда таб становится неактивным — пусть дети чистят состояние. */
+  onDeactivate?: () => void;
+}
+
+export class TabsState {
+  readonly tabs = signal<readonly TabRegistration[]>([]);
+  readonly activeName = signal<string>('');
+
+  readonly activeTab = derived(() => {
+    const name = this.activeName.value;
+    return this.tabs.value.find(t => t.name === name) ?? this.tabs.value[0];
+  });
+
+  register(tab: TabRegistration): () => void {
+    this.tabs.value = [...this.tabs.value, tab];
+    // Авто-активируем первый зарегистрированный таб.
+    if (this.activeName.value === '') this.activeName.value = tab.name;
+    return () => {
+      this.tabs.value = this.tabs.value.filter(t => t.name !== tab.name);
+      if (this.activeName.value === tab.name) {
+        const next = this.tabs.value[0];
+        this.activeName.value = next ? next.name : '';
+      }
+    };
+  }
+
+  setActive(name: string) {
+    const prev = this.activeTab.value;
+    if (prev?.name === name) return;
+    prev?.onDeactivate?.();
+    this.activeName.value = name;
+  }
+}
+```
+
+```ts
+// app-tabs.ts — родитель
+import { Component, FlintElement, html, input, inject } from '@flint/core';
+import { TabsState } from './tabs-state.js';
+import { AppTab } from './app-tab.js';
+
+@Component({
+  selector: 'app-tabs',
+  shadow: 'none',
+  providers: [TabsState],
+  imports: [AppTab],   // дети явно — никаких side-effect импортов
+})
+export class AppTabs extends FlintElement {
+  /** Опциональный controlled-режим — синхронизирует activeName с родителем. */
+  active = input<string>('');
+
+  #state = inject(TabsState);
+
+  render() {
+    // Бриджим controlled-input в внутреннее состояние, если задан.
+    if (this.active.value) this.#state.setActive(this.active.value);
+
+    return html`
+      <div class="tabs" role="tablist">
+        ${() => this.#state.tabs.value.map(t => html`
+          <button
+            key=${t.name}
+            role="tab"
+            aria-selected=${() => this.#state.activeName.value === t.name}
+            @click=${() => this.#state.setActive(t.name)}
+            class=${() => this.#state.activeName.value === t.name ? 'tab tab--active' : 'tab'}
+          >${t.label}</button>
+        `)}
+      </div>
+      <div class="tab-panels">
+        <slot></slot>
+      </div>
+    `;
+  }
+}
+```
+
+```ts
+// app-tab.ts — дети
+import { Component, FlintElement, html, input, inject } from '@flint/core';
+import type { OnMount, OnUnmount } from '@flint/core';
+import { TabsState } from './tabs-state.js';
+
+@Component({ selector: 'app-tab', shadow: 'none' })
+export class AppTab extends FlintElement implements OnMount, OnUnmount {
+  name = input.required<string>();
+  label = input<string>('');
+
+  #state = inject(TabsState);
+  #unregister: (() => void) | null = null;
+
+  onMount() {
+    this.#unregister = this.#state.register({
+      name: this.name.value,
+      label: this.label.value || this.name.value,
+    });
+  }
+
+  onUnmount() {
+    this.#unregister?.();
+    this.#unregister = null;
+  }
+
+  render() {
+    return html`
+      ${() => this.#state.activeName.value === this.name.value
+        ? html`<slot></slot>`
+        : null}
+    `;
+  }
+}
+```
+
+```ts
+// использование — только родителя надо импортировать; AppTab приходит через AppTabs.imports
+import { AppTabs } from './app-tabs.js';
+
+@Component({ selector: 'reports-page', shadow: 'none', imports: [AppTabs] })
+export class ReportsPage extends FlintElement {
+  render() {
+    return html`
+      <app-tabs>
+        <app-tab name="overview" label="Обзор">
+      <h3>Обзор</h3>
+      <p>Статус проекта и KPI.</p>
+    </app-tab>
+    <app-tab name="reports" label="Отчёты">
+      <h3>Отчёты</h3>
+      <p>Квартальные показатели.</p>
+    </app-tab>
+      <app-tab name="settings" label="Настройки">
+        <h3>Настройки</h3>
+        <p>Пользовательские предпочтения.</p>
+      </app-tab>
+    </app-tabs>
+    `;
+  }
+}
+```
+
+Страница импортит `AppTabs` (реальный value-импорт — используется в `imports`-массиве). `AppTab` подхватывается через `AppTabs.imports`. Никаких `import './app-tab.js'` ради side-effect.
+
+Что происходит:
+
+1. `<app-tabs>` mount'ится. Его `providers: [TabsState]` делает сервис доступным потомкам.
+2. Каждый `<app-tab>` mount'ится по порядку. Его `onMount` регистрирует себя в `TabsState`. Первый авто-становится активным.
+3. Родитель перерендеривает strip табов (он наблюдает за `state.tabs` сигналом).
+4. Каждый `<app-tab>` рендерит свой slot-контент только если `state.activeName.value` совпадает с его именем — поэтому `<slot>` внутри реактивного thunk'а.
+5. Клик по другой кнопке → `state.setActive(name)` → все панели re-evaluate → только новая активная рендерит slot.
+6. Если `<app-tab>` удаляется (например, conditional render у родителя) — его `onUnmount` дерегистрирует, strip обновляется.
+
+### Ещё compound-component'ы
+
+**`<form-group>` + `<form-field>`** — дети регистрируют свои контролы в `FormGroup` группы (уже реализовано в `@flint/forms`).
+
+**`<accordion>` + `<accordion-panel>`:**
+
+```ts
+class AccordionState {
+  expanded = signal<readonly string[]>([]);
+  multiple = signal(false);
+
+  toggle(id: string) {
+    const list = this.expanded.value;
+    if (list.includes(id)) {
+      this.expanded.value = list.filter(x => x !== id);
+    } else if (this.multiple.value) {
+      this.expanded.value = [...list, id];
+    } else {
+      this.expanded.value = [id];
+    }
+  }
+
+  isExpanded(id: string) { return this.expanded.value.includes(id); }
+}
+
+@Component({ selector: 'app-accordion', shadow: 'none', providers: [AccordionState] })
+export class AppAccordion extends FlintElement {
+  multiple = input<boolean>(false);
+  #state = inject(AccordionState);
+
+  render() {
+    this.#state.multiple.value = this.multiple.value;   // sync
+    return html`<div class="accordion"><slot></slot></div>`;
+  }
+}
+
+@Component({ selector: 'app-panel', shadow: 'none' })
+export class AppPanel extends FlintElement {
+  id = input.required<string>();
+  title = input<string>('');
+  #state = inject(AccordionState);
+
+  render() {
+    return html`
+      <div class="panel">
+        <button
+          @click=${() => this.#state.toggle(this.id.value)}
+          aria-expanded=${() => String(this.#state.isExpanded(this.id.value))}
+        >${this.title}</button>
+        ${() => this.#state.isExpanded(this.id.value)
+          ? html`<div class="panel-body"><slot></slot></div>`
+          : null}
+      </div>
+    `;
+  }
+}
+```
+
+**`<select>` + `<option>`** — то же: родитель предоставляет `SelectState`, дети регистрируют `value` и `label`.
+
+### Ключевые принципы
+
+- **Родитель владеет логикой координации.** Не кладите cross-cutting состояние в детей.
+- **Дети не знают о соседях.** Только разговаривают с общим сервисом. Родитель решает, что значит «активен».
+- **Дети объявляются через lifecycle-хуки** (`onMount` / `onUnmount`), не в `render()`. Перерендер не должен пере-регистрировать.
+- **Используйте scoped-провайдеры** (`providers: [TabsState]`), не глобал. У каждого `<app-tabs>` своё состояние — два на одной странице не интерферируют.
+- **Всегда дерегистрируйтесь при unmount.** Забудете — несвежие записи накапливаются в tab-list / form / accordion родителя.
+
+---
+
+## Как выбрать паттерн
+
+| Симптом | Паттерн |
+|---|---|
+| «Нужно поделиться сервисом со всем поддеревом» | [Provider/Layout](#паттерн-1--provider--layout-компонент) |
+| «Нужна стилизованная обёртка вокруг контента» | [Slotted shell](#паттерн-2--card--modal--shell-компоненты-со-слотами) |
+| «Ребёнку нужны per-call данные от родителя» | [Render-prop](#паттерн-3--render-prop-через-templateresult-функцию) |
+| «Несколько компонентов должны координироваться» | [Compound components](#паттерн-4--compound-components-через-di) |
+| «Всё сразу» | Комбинируйте — они композируются чисто |
+
+Реальный root приложения — обычно **provider-стэк**, оборачивающий **slotted layout**, содержащий **compound components**, использующие **render-prop** для горячих циклов. Каждый паттерн на своей полосе; не пересекаются.

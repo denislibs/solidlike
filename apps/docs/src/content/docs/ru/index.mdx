@@ -1,0 +1,78 @@
+---
+title: Flint
+description: Легковесный фронтенд-фреймворк на Web Components, точечной реактивности и без обязательного билда.
+template: splash
+hero:
+  tagline: Современный фреймворк, который помещается в голову.<br/>Web Components. Точечная реактивность. Билд опционален.
+  image:
+    file: ../../../assets/logo.svg
+  actions:
+    - text: Быстрый старт
+      link: /ru/introduction/quickstart/
+      icon: right-arrow
+      variant: primary
+    - text: GitHub
+      link: https://github.com/flint-fw/flint
+      icon: external
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import FlintIsland from '../../../components/FlintIsland.astro';
+
+## Попробуйте прямо сейчас
+
+<FlintIsland tag="demo-counter" label="Живой счётчик — полностью реактивный Web Component" />
+
+```ts
+import { Component, FlintElement, html, signal } from '@flint/core';
+
+@Component({ selector: 'demo-counter', shadow: 'none' })
+export class DemoCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return html`
+      <button @click=${() => this.count.value--}>−</button>
+      <span>${this.count}</span>
+      <button @click=${() => this.count.value++}>+</button>
+    `;
+  }
+}
+```
+
+## Почему Flint
+
+<CardGrid>
+  <Card title="Маленькое ядро" icon="rocket">
+    Всё ядро меньше 5 KB min+gzip. Без виртуального DOM и магического планировщика.
+  </Card>
+  <Card title="Точечная реактивность" icon="approve-check">
+    Signals + derived + effect. Обновляется только то, что изменилось — без diffing деревьев.
+  </Card>
+  <Card title="Web Components first" icon="puzzle">
+    Компоненты ЯВЛЯЮТСЯ custom-элементами. Совместимы с чем угодно. Встраиваются в любое приложение.
+  </Card>
+  <Card title="Без билда (опционально)" icon="setting">
+    Tagged template literals — работают прямо из `<script type="module">`. Vite добавляйте когда нужен HMR.
+  </Card>
+  <Card title="Батарейки в комплекте" icon="open-book">
+    Router, forms, store, animations, testing — шесть маленьких пакетов и одна ментальная модель.
+  </Card>
+  <Card title="Честные типы" icon="seti:typescript">
+    First-class TypeScript. `verbatimModuleSyntax`, `exactOptionalPropertyTypes` и далее по списку.
+  </Card>
+</CardGrid>
+
+## Что внутри
+
+- **`@flint/core`** — сигналы, компоненты, шаблоны, DI, ресурсы
+- **`@flint/router`** — маршрутизация с ленивой загрузкой, `isPending`, view-transitions
+- **`@flint/forms`** — типизированные контролы, группы, массивы + интеграция с valibot
+- **`@flint/store`** — async-derived, история, persisted с миграциями
+- **`@flint/animations`** — `animate`, `flipList`, `<flint-transition>`
+- **`@flint/testing`** — `mount`, `flushEffects`, `mockSignal`
+
+## Дальше
+
+[Философия фреймворка →](/ru/introduction/philosophy/)<br/>
+[Быстрый старт за 5 минут →](/ru/introduction/quickstart/)<br/>
+[Сравнение с React/Vue/Solid →](/ru/introduction/comparison/)

@@ -1,18 +1,37 @@
-import { Component, FlintElement, html, inject } from '@flint/core';
+import { Component, FlintElement, html, inject, resource } from '@flint/core';
+import { flipList } from '@flint/animations';
 import { CatalogService } from '../../application/catalog.service.js';
+import { StoreService } from '../../application/store.service.js';
 import { ProductRepository } from '../../infrastructure/product-repository.js';
-import '../components/product-card.js';
-import '../components/product-card-skeleton.js';
-import '../components/filter-panel.js';
-
+import type { Store } from '../../domain/store.js';
+import { ProductCard } from '../components/product-card.js';
+import { ProductCardSkeleton } from '../components/product-card-skeleton.js';
+import { FilterPanel } from '../components/filter-panel.js';
+import { StoreCard } from '../components/store-card.js';
 const SKELETON_COUNT = 9;
 
-@Component({ selector: 'catalog-page', shadow: 'none' })
+@Component({ selector: 'catalog-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton, FilterPanel, StoreCard] })
 export class CatalogPage extends FlintElement {
   #catalog = inject(CatalogService);
+  #stores = inject(StoreService);
   #repo = inject(ProductRepository);
 
-  #onRetry = () => { void this.#repo.load(); };
+  // Auto-fetches matching stores whenever the catalog search query changes;
+  // resource handles race-safety AND auto-disposes with the page.
+  #matchingStoresRes = resource<Store[]>((signal) => {
+    const q = this.#catalog.search.value.trim();
+    return q ? this.#stores.search(q, signal) : Promise.resolve([]);
+  }, { initialValue: [] });
+
+  #onRetry = () => { void this.#repo.query({ limit: 100 }); };
+
+  // Callback ref: attaches flipList when the grid mounts, detaches on unmount.
+  // Reattaches automatically when the grid re-renders (e.g. ready ↔ empty).
+  #flipDispose: (() => void) | null = null;
+  #gridRef = (el: Element | null): void => {
+    if (this.#flipDispose) { this.#flipDispose(); this.#flipDispose = null; }
+    if (el) this.#flipDispose = flipList(el, this.#catalog.filtered, (p) => p.id, { duration: 300 });
+  };
 
   render() {
     return html`
@@ -31,6 +50,21 @@ export class CatalogPage extends FlintElement {
             </div>
 
             ${() => {
+              const stores = this.#matchingStoresRes.data.value ?? [];
+              if (stores.length === 0) return null;
+              return html`
+                <section class="mb-5">
+                  <h2 class="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-2">
+                    Магазины · ${stores.length}
+                  </h2>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    ${stores.map(s => html`<store-card key=${s.id} .store=${s}></store-card>`)}
+                  </div>
+                </section>
+              `;
+            }}
+
+            ${() => {
               const err = this.#catalog.error.value;
               if (err) {
                 return html`
@@ -44,7 +78,6 @@ export class CatalogPage extends FlintElement {
                   </div>
                 `;
               }
-
               if (this.#catalog.isLoading.value) {
                 return html`
                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -54,9 +87,7 @@ export class CatalogPage extends FlintElement {
                   </div>
                 `;
               }
-
-              const list = this.#catalog.filtered.value;
-              if (list.length === 0) {
+              if (this.#catalog.filtered.value.length === 0) {
                 return html`
                   <div class="bg-white rounded-xl shadow-sm p-12 text-center text-slate-500">
                     <div class="text-4xl mb-3">🔍</div>
@@ -65,12 +96,20 @@ export class CatalogPage extends FlintElement {
                   </div>
                 `;
               }
-              return html`
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  ${list.map(p => html`<product-card key=${p.id} .product=${p}></product-card>`)}
-                </div>
-              `;
+              return null;
             }}
+
+            <!-- Stable grid: kept mounted across loading/error/empty states so
+                 flipList retains its positions reference and can animate
+                 reorders when sort/filter changes. -->
+            <div ref=${this.#gridRef} class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              ${() => {
+                if (this.#catalog.error.value) return [];
+                if (this.#catalog.isLoading.value) return [];
+                const list = this.#catalog.filtered.value;
+                return list.map(p => html`<product-card key=${p.id} .product=${p}></product-card>`);
+              }}
+            </div>
           </div>
         </div>
       </div>

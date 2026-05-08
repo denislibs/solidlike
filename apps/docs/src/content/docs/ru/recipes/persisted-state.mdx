@@ -1,0 +1,149 @@
+---
+title: 'Рецепт: Persisted-состояние'
+description: Сохранение состояния в localStorage с версионированием и миграциями.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+Сохраняем сигнал в `localStorage`, чтобы пережить перезагрузку и иметь возможность мигрировать при изменении схемы.
+
+<FlintIsland tag="demo-persisted" label="Живое: увеличьте, перезагрузите — значение сохраняется" />
+
+## Простейший случай
+
+```ts
+import { signal } from '@flint/core';
+import { persisted } from '@flint/store';
+
+class Settings {
+  theme = persisted(signal<'light' | 'dark'>('light'), { key: 'app:theme', version: 1 });
+  fontSize = persisted(signal(14), { key: 'app:fontSize', version: 1 });
+}
+```
+
+Фабрика принимает существующий сигнал и возвращает его же, теперь зеркалящий в storage на каждую запись.
+
+```ts
+settings.theme.value = 'dark';   // пишется в localStorage['app:theme']
+// при следующей загрузке сигнал hydrate'ится из storage
+```
+
+## Версионирование и миграции
+
+`persisted` НЕ обрабатывает миграции автоматически — при несовпадении версии запись **выкидывается**, сигнал остаётся со своим default'ом. Если нужна миграция — делайте до вызова `persisted`:
+
+```ts
+import { signal } from '@flint/core';
+import { persisted } from '@flint/store';
+
+interface SettingsV1 { theme: 'light' | 'dark'; }
+interface SettingsV2 { theme: 'light' | 'dark' | 'auto'; density: 'comfortable' | 'compact'; }
+
+const DEFAULT_V2: SettingsV2 = { theme: 'light', density: 'comfortable' };
+
+function loadAndMigrate(): SettingsV2 {
+  const raw = localStorage.getItem('app:settings');
+  if (!raw) return DEFAULT_V2;
+  const ver = Number(localStorage.getItem('app:settings__v') ?? '0');
+  try {
+    if (ver === 1) {
+      const v1 = JSON.parse(raw) as SettingsV1;
+      return { theme: v1.theme, density: 'comfortable' };
+    }
+    if (ver === 2) {
+      return JSON.parse(raw) as SettingsV2;
+    }
+  } catch { /* битая запись — fall through */ }
+  return DEFAULT_V2;
+}
+
+const settings = persisted(
+  signal(loadAndMigrate()),
+  { key: 'app:settings', version: 2 },
+);
+```
+
+Первая запись на v2 перезатрёт v1-запись и бампнет сохранённую версию.
+
+## Список «недавних»
+
+Ограниченный список, persisted между перезагрузками:
+
+```ts
+import { signal } from '@flint/core';
+import { persisted } from '@flint/store';
+
+export class RecentProducts {
+  ids = persisted(signal<number[]>([]), { key: 'recent', version: 1 });
+
+  add(id: number) {
+    const current = this.ids.value.filter(x => x !== id);
+    this.ids.value = [id, ...current].slice(0, 10);
+  }
+
+  clear() {
+    this.ids.value = [];
+  }
+}
+```
+
+## sessionStorage (на вкладку)
+
+Состояние, исчезающее при закрытии вкладки:
+
+```ts
+const draft = persisted(signal(''), {
+  key: 'compose:draft',
+  storage: 'session',
+});
+```
+
+`session` — на вкладку; reload сохраняет, закрытие вкладки теряет. Удобно для эфемерного состояния форм, чтобы старые черновики не возвращались через дни.
+
+## Кастомные сериализаторы
+
+По умолчанию `JSON.stringify` / `JSON.parse`. Для `Map`, `Set`, `Date`, сжатых payload'ов:
+
+```ts
+const m = persisted(signal(new Map<string, number>()), {
+  key: 'counters',
+  version: 1,
+  serialize:   (v) => JSON.stringify([...v.entries()]),
+  deserialize: (s) => new Map(JSON.parse(s)),
+});
+```
+
+## Cross-tab sync (вручную)
+
+`persisted` не подписан на событие `storage`. Добавьте сами, если хотите чтобы изменения в одной вкладке обновляли другую:
+
+```ts
+import { effect } from '@flint/core';
+
+@Component({ selector: 'app-root', shadow: 'none' })
+export class AppRoot extends FlintElement implements OnMount {
+  #settings = inject(SettingsService);
+
+  onMount() {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'app:theme' && e.newValue) {
+        this.#settings.theme.value = JSON.parse(e.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    this.disposers.push(() => window.removeEventListener('storage', onStorage));
+  }
+
+  render() { /* ... */ }
+}
+```
+
+Событие `storage` срабатывает только в **других** вкладках того же origin, не в той, что писала.
+
+## Best practices
+
+- **Префиксы ключей** (`app:`, `<feature>:`) — чтобы не коллидировать с командами на общем origin.
+- **Бампайте `version` при изменении формы** — тихие миграции выстреливают runtime-ошибками через месяцы.
+- **Не храните чувствительные данные.** localStorage — plain text, доступен любому скрипту на origin.
+- **Следите за квотой для больших состояний.** localStorage — 5–10 MB в зависимости от браузера. Если нужно больше — IndexedDB.
+- **Failure тихий.** Если storage недоступен (private mode, SSR) — `persisted` чисто no-op'ает, приложение работает без persistence.

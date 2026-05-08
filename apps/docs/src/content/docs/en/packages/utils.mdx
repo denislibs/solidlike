@@ -1,0 +1,721 @@
+---
+title: '@flint/utils'
+description: 50+ ready-to-use signal utilities — time, browser, storage, transforms, collections, async, composition, DOM.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/utils` is a collection of **52 production-ready signal primitives** — the patterns from the [custom signals cookbook](/en/extensions/custom-signals/), packaged with TypeScript types, SSR safety, and test coverage. Drop in and use; build only what's truly project-specific yourself.
+
+```bash
+pnpm add @flint/utils
+```
+
+```ts
+import { debounced, mediaQuery, persistedSignal, toggle } from '@flint/utils';
+```
+
+Bundle is **~5 KB min+gzip**, tree-shakeable: import only what you use.
+
+## At a glance
+
+| Group | Functions | Purpose |
+|---|---|---|
+| **[Time](#time)** (8) | `debounced`, `throttled`, `delayed`, `interval`, `now`, `countdown`, `stopwatch`, `clock` | Anything time-driven |
+| **[Browser](#browser)** (10) | `onlineStatus`, `windowSize`, `mediaQuery`, `prefersDark`, `prefersReducedMotion`, `scrollY`, `mousePosition`, `pageVisibility`, `intersection`, `keyPressed` | Browser API integrations |
+| **[Storage](#storage)** (5) | `lsSignal`, `ssSignal`, `urlParam`, `hashSignal`, `cookieSignal` | Persistence layers |
+| **[Transforms](#transforms)** (7) | `clamped`, `validated`, `filtered`, `distinctUntilChanged`, `mapped`, `derivedWritable`, `withDefault` | Wrap or reshape signals |
+| **[Collections](#collections)** (8) | `toggle`, `counter`, `stack`, `queue`, `setSignal`, `mapSignal`, `listSignal`, `asyncState` | Reactive data structures |
+| **[Async](#async)** (4) | `polled`, `loadable`, `retried`, `cached` | Async helpers |
+| **[Composition](#composition)** (5) | `combineLatest`, `pairwise`, `take`, `skip`, `bridge` | Combining signals |
+| **[DOM](#dom)** (5) | `elementSize`, `boundingRect`, `focused`, `hovered`, `elementVisible` | Element-bound observers |
+
+All signals using the `effect` pattern auto-clean when the surrounding component unmounts — **no manual `dispose()` required**.
+
+---
+
+## Time
+
+### `debounced(source, ms)`
+
+A read-only signal that follows `source` after `ms` of inactivity. Resets the timer on every change.
+
+<FlintIsland tag="demo-debounced-search" label="Live: type quickly — right side lags by 400ms" />
+
+```ts
+import { signal } from '@flint/core';
+import { debounced } from '@flint/utils';
+
+const search = signal('');
+const debouncedSearch = debounced(search, 300);
+// → fetch on debouncedSearch changes, not search
+```
+
+### `throttled(source, ms)`
+
+Emits at most once per `ms`. Trailing edge included so the last value is never dropped.
+
+```ts
+const scrollPosition = signal(0);
+const throttledScroll = throttled(scrollPosition, 100);
+```
+
+### `delayed(source, ms)`
+
+Like `debounced`, but every change still arrives — just `ms` later. Used for "show spinner after 200ms":
+
+```ts
+const loading = signal(false);
+const showSpinner = delayed(loading, 200);
+// → if loading flips back false within 200ms, showSpinner stays false
+```
+
+### `interval(ms)`
+
+A counter signal that increments every `ms`. Useful as a "tick" dependency for periodic refreshes:
+
+```ts
+const tick = interval(60_000);
+const news = derivedAsync(() => {
+  void tick.value;       // depend on the tick
+  return fetch('/api/news').then(r => r.json());
+});
+```
+
+### `now(updateMs?)`
+
+Reactive `Date.now()`. Default resolution 1 second.
+
+```ts
+const t = now();                          // every second
+const tFast = now(100);                   // 10× per second
+const ago = derived(() => formatDistance(post.createdAt, t.value));
+```
+
+### `countdown()`
+
+A controllable timer.
+
+<FlintIsland tag="demo-countdown" label="Live: start, pause, reset" />
+
+```ts
+const timer = countdown();
+timer.start(60);          // 60 seconds
+timer.remaining.value;    // 60, 59, 58, …
+timer.running.value;      // true
+timer.pause();            // running.value === false
+timer.resume();
+timer.reset();            // remaining = 0, running = false
+```
+
+Returns `{ remaining, running, start, pause, resume, reset }`.
+
+### `stopwatch()`
+
+Counts UP from when `start()` is called.
+
+```ts
+const sw = stopwatch();
+sw.start();
+sw.elapsed.value;   // 0, 1, 2, … seconds
+sw.pause();
+sw.reset();
+```
+
+### `clock(format, updateMs?)`
+
+A formatted live time string.
+
+```ts
+const time = clock(d => d.toLocaleTimeString());
+// time.value updates every second
+
+const dateTime = clock(d => d.toLocaleString(), 60_000);
+// updates every minute
+```
+
+---
+
+## Browser
+
+### `onlineStatus()`
+
+<FlintIsland tag="demo-online-status" label="Live: toggle DevTools → Network → Offline" />
+
+```ts
+const online = onlineStatus();
+// online.value flips on `online`/`offline` window events
+```
+
+### `windowSize()`
+
+Reactive viewport dimensions.
+
+<FlintIsland tag="demo-window-size" label="Live: resize the window — values update" />
+
+```ts
+const { width, height } = windowSize();
+const isWide = derived(() => width.value > 1024);
+```
+
+### `mediaQuery(query)`
+
+Reactive `matchMedia(query)`.
+
+```ts
+const isMobile = mediaQuery('(max-width: 640px)');
+const isPrint = mediaQuery('print');
+```
+
+### `prefersDark()` / `prefersReducedMotion()`
+
+Convenience wrappers — same as `mediaQuery('(prefers-color-scheme: dark)')` etc.
+
+```ts
+const dark = prefersDark();
+const reduceMotion = prefersReducedMotion();
+
+// Adapt animation duration
+const animDuration = derived(() => reduceMotion.value ? 0 : 250);
+```
+
+### `scrollY()`
+
+Reactive `window.scrollY`. Listens with `{ passive: true }`.
+
+```ts
+const showBackToTop = derived(() => scrollY().value > 400);
+```
+
+### `mousePosition(target?)`
+
+If `target` is given, position is relative to its top-left and `inside` reflects mouseenter/leave on that target. Otherwise position is page-level.
+
+<FlintIsland tag="demo-mouse-tracker" label="Live: move mouse over the box" />
+
+```ts
+const { x, y, inside } = mousePosition(this.boxRef.current!);
+```
+
+### `pageVisibility()`
+
+Reactive `document.visibilityState`.
+
+```ts
+const visibility = pageVisibility();
+
+// Pause expensive work when tab is hidden
+effect(() => {
+  if (visibility.value !== 'visible') return;
+  // run animations only when visible
+});
+```
+
+### `intersection(target, options?)`
+
+`IntersectionObserver` wrapper. Returns a boolean signal.
+
+```ts
+const visible = intersection(this.boxRef.current!, { threshold: 0.5 });
+const data = derivedAsync(() => visible.value ? loadHeavy() : Promise.resolve(undefined));
+```
+
+### `keyPressed(key)`
+
+True while the key (per `KeyboardEvent.key`) is held.
+
+```ts
+const shift = keyPressed('Shift');
+const escape = keyPressed('Escape');
+```
+
+---
+
+## Storage
+
+### `lsSignal(key, initial, options?)`
+
+A signal backed by `localStorage`. Hydrates on first access, mirrors writes.
+
+```ts
+const theme = lsSignal('app:theme', 'light' as 'light' | 'dark');
+theme.value = 'dark';   // also writes localStorage
+```
+
+For versioning + migrations use [`persisted` from `@flint/store`](/en/packages/store/#persisted).
+
+### `ssSignal(key, initial, options?)`
+
+Same shape, backed by `sessionStorage`. Per-tab state that disappears when the tab closes.
+
+```ts
+const draft = ssSignal('compose:draft', '');
+```
+
+### `urlParam(name)`
+
+Bidirectional signal backed by a URL query param. Reads on init, listens for `popstate`, writes back via `history.replaceState`.
+
+```ts
+const sort = urlParam('sort');
+sort.value = 'newest';   // → /?sort=newest, no full reload
+sort.value = null;        // removes the param
+```
+
+### `hashSignal()`
+
+Bidirectional signal for `location.hash` (including the leading `#`).
+
+```ts
+const hash = hashSignal();
+hash.value;        // '#section-2'
+hash.value = '';   // clears the hash without reload
+```
+
+### `cookieSignal(name, defaultValue?)`
+
+A signal backed by `document.cookie`. Writes use `path=/`, `max-age=31536000`, `SameSite=Lax`.
+
+```ts
+const consent = cookieSignal('consent-v1', 'unknown');
+consent.value = 'accepted';
+```
+
+For HttpOnly / Secure / Domain attributes, set the cookie server-side.
+
+---
+
+## Transforms
+
+### `clamped(initial, min, max)`
+
+Writes outside `[min, max]` are clamped:
+
+```ts
+const volume = clamped(50, 0, 100);
+volume.value = 200;     // becomes 100
+volume.value = -10;     // becomes 0
+```
+
+### `validated(initial, isValid)`
+
+Writes that fail validation are silently dropped:
+
+```ts
+const positive = validated(1, n => n > 0);
+positive.value = -5;    // ignored — still 1
+positive.value = 7;     // accepted
+```
+
+### `filtered(source, predicate, initial)`
+
+A read-only signal that only updates when the source's new value passes the predicate.
+
+```ts
+const lastNonEmpty = filtered(query, q => q.trim() !== '', '');
+```
+
+### `distinctUntilChanged(source, equals)`
+
+Skip "writes" that didn't actually change by your equality function. `signal` already does this with `Object.is`; this is for **deep** equality:
+
+```ts
+const dedup = distinctUntilChanged(rawSource, (a, b) => JSON.stringify(a) === JSON.stringify(b));
+```
+
+### `mapped(source, fn)`
+
+Same as `derived(() => fn(source.value))` but as a one-arg helper:
+
+```ts
+const upper = mapped(name, n => n.toUpperCase());
+```
+
+### `derivedWritable(source, read, write)`
+
+Bidirectional view: reads through `read`, writes through `write`.
+
+```ts
+const cents = signal(2599);
+const dollars = derivedWritable(cents, c => c / 100, d => Math.round(d * 100));
+
+dollars.value;        // 25.99
+dollars.value = 30;   // cents.value === 3000
+```
+
+### `withDefault(source, fallback)`
+
+Replace nullish values with a fallback:
+
+```ts
+const username = signal<string | null>(null);
+const display = withDefault(username, 'Guest');
+display.value;   // 'Guest' until username is set
+```
+
+---
+
+## Collections
+
+### `toggle(initial?)`
+
+A boolean with named methods.
+
+<FlintIsland tag="demo-toggle" label="Live: toggle the boolean and use on()/off()" />
+
+```ts
+const modal = toggle();
+modal.toggle();
+modal.value.value;   // true
+modal.on();
+modal.off();
+modal.set(false);
+```
+
+### `counter(initial?, step?)`
+
+Numeric signal with `inc`/`dec` helpers.
+
+```ts
+const cart = counter(0);
+cart.inc();      // 1
+cart.inc(3);     // 4
+cart.dec();      // 3
+cart.reset();    // 0
+
+const fives = counter(0, 5);
+fives.inc();     // 5
+fives.inc();     // 10
+```
+
+### `stack(initial?)` / `queue(initial?)`
+
+LIFO and FIFO collections. Both expose `values`, `size`, mutation methods.
+
+```ts
+const undoStack = stack<Action>();
+undoStack.push(action);
+const last = undoStack.pop();
+undoStack.top.value;   // peek without removing
+
+const tasks = queue<Task>();
+tasks.enqueue(task);
+const next = tasks.dequeue();
+tasks.head.value;
+```
+
+### `setSignal(initial?)`
+
+Reactive `Set`. Mutators replace the inner Set with a new one to trigger updates.
+
+```ts
+const selectedIds = setSignal<number>();
+selectedIds.add(42);
+selectedIds.has(42);    // true
+selectedIds.toggle(42); // removes
+selectedIds.size.value; // 0
+```
+
+### `mapSignal(initial?)`
+
+Reactive `Map`.
+
+```ts
+const cache = mapSignal<string, User>();
+cache.set('alice', user);
+cache.get('alice');
+cache.delete('alice');
+```
+
+### `listSignal(initial?)`
+
+Reactive list with `push`, `unshift`, `pop`, `shift`, `insertAt`, `removeAt`, `swap`, `replaceAt`, `clear`, `reset`.
+
+```ts
+const tabs = listSignal<Tab>([]);
+tabs.push({ id: 1, title: 'Home' });
+tabs.swap(0, 1);
+tabs.removeAt(2);
+tabs.length.value;
+```
+
+### `asyncState<T, E>()`
+
+A tagged-union signal: `idle | loading | success | error`. Cleaner than three separate signals when you want to `switch` on state.
+
+```ts
+const save = asyncState<{ id: string }>();
+
+async function onSubmit(values) {
+  save.start();
+  try {
+    const result = await api.save(values);
+    save.succeed(result);
+  } catch (err) {
+    save.fail(err);
+  }
+}
+
+// In template:
+${() => {
+  const s = save.value.value;
+  switch (s.state) {
+    case 'idle':    return html`<button>Save</button>`;
+    case 'loading': return html`<spinner></spinner>`;
+    case 'success': return html`<div>Saved as ${s.value.id}</div>`;
+    case 'error':   return html`<div class="error">${String(s.error)}</div>`;
+  }
+}}
+```
+
+Convenience derived signals: `isIdle`, `isLoading`, `isSuccess`, `isError`, `data` (T | undefined), `error` (E | undefined).
+
+---
+
+## Async
+
+These are utility *functions*, not signal factories — but they pair naturally with `resource` from `@flint/core`.
+
+### `polled(fetcher, intervalMs)`
+
+A `resource` with periodic auto-refresh.
+
+```ts
+import { polled } from '@flint/utils';
+
+const status = polled(
+  s => fetch('/api/status', { signal: s }).then(r => r.json()),
+  10_000,
+);
+
+status.data.value;     // latest result
+status.loading.value;
+status.error.value;
+```
+
+### `loadable(promise)`
+
+Turn a Promise into a tagged-union signal. Fires once.
+
+```ts
+const result = loadable(api.fetchUser(id));
+
+${() => {
+  const r = result.value;
+  switch (r.state) {
+    case 'loading': return html`<spinner></spinner>`;
+    case 'success': return html`<user-card .user=${r.value}></user-card>`;
+    case 'error':   return html`<error .err=${r.error}></error>`;
+  }
+}}
+```
+
+For repeated work, use `resource` (cancellable) or `asyncState` (controllable).
+
+### `retried(fn, options?)`
+
+Run `fn`, retry on rejection with exponential backoff. Use inside a `resource` fetcher:
+
+```ts
+import { resource } from '@flint/core';
+import { retried } from '@flint/utils';
+
+const items = resource(s =>
+  retried(() => fetch('/api/items', { signal: s }).then(r => r.json()), {
+    retries: 5,
+    baseDelayMs: 100,
+    shouldRetry: (err, attempt) => err instanceof Response && err.status >= 500,
+  }),
+);
+```
+
+Options: `retries` (default 3), `baseDelayMs` (default 200, doubles each attempt), `shouldRetry` (predicate).
+
+### `cached(fn, ttlMs)`
+
+Memoize an async function for `ttlMs`. Cache key is `JSON.stringify(args)`.
+
+```ts
+const fetchUser = cached(
+  async (id: string) => (await fetch(`/api/users/${id}`)).json() as User,
+  5 * 60 * 1000,
+);
+
+await fetchUser('alice');   // hits network
+await fetchUser('alice');   // returns cached (within 5 min)
+```
+
+Pass JSON-serialisable arguments only.
+
+---
+
+## Composition
+
+### `combineLatest([s1, s2, s3])`
+
+Combine multiple signals into a typed tuple.
+
+```ts
+const a = signal(1);
+const b = signal('x');
+const c = signal(true);
+const tuple = combineLatest([a, b, c]);
+// Signal<[number, string, boolean]>
+```
+
+### `pairwise(source)`
+
+Emits `[previous, current]`:
+
+```ts
+const score = signal(0);
+const trend = derived(() => {
+  const [prev, curr] = pairwise(score).value;
+  if (prev === undefined) return 'flat';
+  return curr > prev ? 'up' : curr < prev ? 'down' : 'flat';
+});
+```
+
+### `take(source, n)`
+
+Stops updating after the Nth change.
+
+```ts
+const firstThree = take(events, 3);
+```
+
+### `skip(source, n, initial)`
+
+Skips the first `n` changes, then mirrors `source`. Useful for "ignore the initial hydration":
+
+```ts
+const sortFromUser = skip(currentSort, 1, 'newest');
+// → ignores the first programmatic sort, then tracks user changes
+```
+
+### `bridge(getter, setter, subscribe)`
+
+Wrap an external mutable source as a writable signal — Pinia store, Redux, observable, anything with `subscribe` semantics.
+
+```ts
+const themeSignal = bridge(
+  () => muiTheme.mode,
+  (m) => muiTheme.setMode(m),
+  (cb) => muiTheme.subscribe(cb),
+);
+
+// Now usable in Flint templates as a normal signal:
+html`<button @click=${() => themeSignal.value = 'dark'}>Dark</button>`
+```
+
+---
+
+## DOM
+
+### `elementSize(target)`
+
+Tracks `clientWidth` / `clientHeight` via `ResizeObserver`.
+
+```ts
+const { width, height } = elementSize(this.boxRef.current!);
+const aspectRatio = derived(() => width.value / height.value);
+```
+
+### `boundingRect(target)`
+
+Reactive `getBoundingClientRect()`. Updates on scroll AND resize. Use sparingly — not cheap.
+
+```ts
+const rect = boundingRect(tooltipAnchor);
+const tooltipPos = derived(() => ({
+  top: rect.value.bottom + 4,
+  left: rect.value.left,
+}));
+```
+
+### `focused(target)`
+
+True while `target` (or any descendant) has focus, via `:focus-within` semantics.
+
+```ts
+const formFocused = focused(formEl);
+const showHelp = derived(() => formFocused.value && !form.dirty.value);
+```
+
+### `hovered(target)`
+
+True between `mouseenter` and `mouseleave`.
+
+```ts
+const hovering = hovered(buttonEl);
+```
+
+### `elementVisible(target, options?)`
+
+Same engine as `intersection`, but biased toward visibility checks. Default `threshold: 0`.
+
+```ts
+const visible = elementVisible(footerEl);
+effect(() => {
+  if (visible.value) analytics.track('footer_seen');
+});
+```
+
+---
+
+## Patterns
+
+### Combine to compose
+
+These primitives combine cleanly. Want a debounced URL param?
+
+```ts
+const search = urlParam('q');                     // bidirectional URL ↔ signal
+const debouncedSearch = debounced(search, 300);   // debounced derived
+const results = derivedAsync(async () => {
+  if (!debouncedSearch.value) return [];
+  const r = await fetch(`/api/search?q=${debouncedSearch.value}`);
+  return r.json();
+});
+```
+
+Typing in the search box updates the URL immediately (so it's bookmarkable), but the API only fires 300ms after the user stops typing.
+
+### Auto-disposal
+
+All signal factories that take an `effect` are scoped to the surrounding component's injector. When the component unmounts:
+
+- `interval`, `now`, `countdown`, `stopwatch` — clear their intervals
+- `onlineStatus`, `windowSize`, `mediaQuery`, `scrollY`, `mousePosition`, `pageVisibility`, `intersection`, `keyPressed` — remove their listeners
+- `lsSignal`, `ssSignal`, `cookieSignal`, `urlParam`, `hashSignal` — stop mirroring writes
+- `debounced`, `throttled`, `delayed` — clear their pending timers
+- `polled` — clear the refresh interval
+
+You don't have to call any cleanup manually.
+
+### Module-scope vs in-component
+
+Global signals (one for the whole app) work best at module scope:
+
+```ts
+// app/state.ts
+export const theme = lsSignal('theme', 'light');
+export const online = onlineStatus();
+```
+
+Per-component signals (one per instance) belong in fields:
+
+```ts
+class SearchPage extends FlintElement {
+  query = signal('');
+  debouncedQuery = debounced(this.query, 300);
+}
+```
+
+---
+
+## See also
+
+- **[Custom signals (cookbook)](/en/extensions/custom-signals/)** — same patterns explained, plus more variants and naming conventions
+- **[`@flint/store`](/en/packages/store/)** — `persisted`, `derivedAsync`, `history` (production versions of `lsSignal` + `loadable` + ad-hoc undo/redo)
+- **[`@flint/core`](/en/core/signals/)** — the four primitives all of these are built from

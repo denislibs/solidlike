@@ -97,4 +97,28 @@ describe('mount', () => {
     mount(host, html`<p>${'world'}</p>`);
     expect(host.textContent).toBe('world');
   });
+
+  it('combines literal text with one interpolation in class attribute', () => {
+    const host = document.createElement('div');
+    mount(host, html`<p class="static ${'dynamic'}"></p>`);
+    expect(host.querySelector('p')!.getAttribute('class')).toBe('static dynamic');
+  });
+
+  it('combines multiple interpolations with literals in class attribute', () => {
+    const host = document.createElement('div');
+    mount(host, html`<p class="${'a'} mid ${'b'}"></p>`);
+    expect(host.querySelector('p')!.getAttribute('class')).toBe('a mid b');
+  });
+
+  it('treats false/null in mixed-class attribute as empty string', () => {
+    const host = document.createElement('div');
+    mount(host, html`<p class="base ${false} ${null} end"></p>`);
+    expect(host.querySelector('p')!.getAttribute('class')).toBe('base   end');
+  });
+
+  it('throws clearer error when mixing literal text with interpolation in event/boolean/property', () => {
+    expect(() => parseTemplate(html`<p ?hidden="x ${true}"></p>`)).toThrow(/cannot mix literal text/);
+    expect(() => parseTemplate(html`<p .foo="x ${1}"></p>`)).toThrow(/cannot mix literal text/);
+    expect(() => parseTemplate(html`<p @click="x ${() => {}}"></p>`)).toThrow(/cannot mix literal text/);
+  });
 });

@@ -1,0 +1,470 @@
+---
+title: '@flint/forms'
+description: Реактивные примитивы форм — контролы, группы, массивы, компонент <form-field> и валидация через valibot.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/forms` даёт реактивные примитивы форм с **типизированными значениями**, **точечным трекингом валидности** и **schema-валидацией**. Вдохновлён Angular Reactive Forms, но построен на сигналах, а не Observable.
+
+```bash
+pnpm add @flint/forms valibot
+```
+
+## Кирпичики
+
+| Класс | Фабрика | Назначение |
+|---|---|---|
+| `FormControl<T>` | `control()` | Одно поле |
+| `FormGroup<T>` | `group()` / `createForm()` | Запись именованных контролов |
+| `FormArray<T>` | `array()` | Динамический список контролов |
+| `FormField` | — (Web Component `<form-field>`) | Авто-биндит slotted `<input>` к контролу |
+| `valibotToValidator()` | функция | Конвертация valibot-схемы в sync-валидатор |
+
+---
+
+## `FormControl<T>` / `control()`
+
+Одно реактивное поле. Трекает значение, валидность и состояние взаимодействия.
+
+<FlintIsland tag="demo-form-control" label="Живое: введите и снимите фокус — touched/dirty/valid обновляются" />
+
+### Создание
+
+```ts
+import { control } from '@flint/forms';
+
+const email = control('', undefined, {
+  validators: [
+    (v: string) => v.trim() === '' ? 'Email обязателен' : null,
+    (v: string) => v.includes('@')   ? null : 'Должен содержать @',
+  ],
+});
+```
+
+Сигнатура фабрики: `control(initialValue, schema?, options?)`:
+- **`initialValue`** задаёт тип и стартовое значение
+- **`schema`** — опциональная valibot-схема; внутри конвертится через `valibotToValidator`
+- **`options`** — см. [`ControlOptions`](#controloptions)
+
+Можно создавать класс напрямую:
+```ts
+import { FormControl } from '@flint/forms';
+const email = new FormControl('', undefined, { /* options */ });
+```
+
+### Реактивные свойства
+
+Каждое свойство — это `Signal<T>`. Читаются в шаблонах, для derived, для subscribe.
+
+| Свойство | Тип | Описание |
+|---|---|---|
+| `value` | `Signal<T>` | Текущее значение (read-only — пишите через `setValue`) |
+| `touched` | `Signal<boolean>` | True после `markTouched()` |
+| `untouched` | `Signal<boolean>` | `!touched` |
+| `dirty` | `Signal<boolean>` | True когда значение отличается от initial (или последнего `reset(value)`) |
+| `pristine` | `Signal<boolean>` | `!dirty` |
+| `disabled` | `Signal<boolean>` | True после `disable()` |
+| `enabled` | `Signal<boolean>` | `!disabled` |
+| `errors` | `Signal<readonly string[]>` | Все текущие ошибки (sync + async + group + server) |
+| `error` | `Signal<string \| null>` | Первая ошибка или `null` |
+| `valid` | `Signal<boolean>` | `errors.length === 0 && !pending` |
+| `invalid` | `Signal<boolean>` | `!valid` |
+| `pending` | `Signal<boolean>` | True пока работают async-валидаторы |
+
+### Методы
+
+```ts
+email.setValue('me@example.com')   // записать значение
+email.patchValue('me@example.com') // алиас setValue
+email.reset()                      // к initial конструктора; снять touched/server-ошибки
+email.reset('new@baseline')        // также сдвигает «initial» — dirty считается заново
+
+email.markTouched()                // обычно вызывают на blur
+email.markUntouched()
+
+email.enable()
+email.disable()
+
+email.setError('Email уже занят')   // от сервера
+email.clearErrors()                 // снимает только server-ошибки
+```
+
+### `ControlOptions`
+
+```ts
+interface ControlOptions<T> {
+  validators?: SyncValidator<T>[];
+  asyncValidators?: AsyncValidator<T>[];
+  asyncDebounce?: number;     // по умолчанию 300мс
+  disabled?: boolean;
+  updateOn?: 'change' | 'blur' | 'submit';
+}
+
+type SyncValidator<T>  = (value: T) => string | null;
+type AsyncValidator<T> = (value: T) => Promise<string | null>;
+```
+
+Каждый валидатор возвращает `null` если всё ок, или строку-сообщение. Порядок: sync-валидаторы (в порядке объявления), потом server-ошибки, потом async-ошибки, потом group-distributed.
+
+### Async-валидация
+
+```ts
+const username = control('', undefined, {
+  asyncValidators: [
+    async (v) => {
+      if (!v) return null;
+      const r = await fetch(`/api/check-username?u=${encodeURIComponent(v)}`);
+      return r.ok ? null : 'Имя занято';
+    },
+  ],
+  asyncDebounce: 500,
+});
+
+// Пока запрос в полёте:
+username.pending.value === true;
+username.valid.value === false;   // pending считается «ещё не валидно»
+```
+
+Async-валидаторы дебаунсятся (по умолчанию 300мс) и race-safe — выигрывает только последний результат.
+
+### Server-side ошибки
+
+Когда сервер отвергает submit — пробрасывайте через `setError()`:
+
+```ts
+async function onSubmit() {
+  try {
+    await api.signUp(email.value);
+  } catch (err) {
+    email.setError(err.message);   // попадёт в errors[]
+  }
+}
+```
+
+`setError()`-ошибки **автоматически снимаются при следующем `setValue()`** — пользователь начал печатать → ошибка ушла.
+
+---
+
+## `FormGroup<T>` / `group()` / `createForm()`
+
+Запись именованных контролов. Аггрегирует их состояние.
+
+<FlintIsland tag="demo-form-group" label="Живая регистрация: cross-field валидация и handleSubmit" />
+
+### Создание
+
+```ts
+import { group, control } from '@flint/forms';
+
+const profile = group<{ email: string; displayName: string }>(
+  {
+    email:       control('', undefined, { validators: [emailValidator] }),
+    displayName: control('', undefined, { validators: [requiredValidator] }),
+  },
+);
+```
+
+`group(controls, options?)` возвращает `FormGroup<T>`. `createForm()` — длинный алиас для тех, кто любит явные имена.
+
+### Реактивные свойства
+
+| Свойство | Тип | Описание |
+|---|---|---|
+| `value` | `Signal<T>` | Снапшот `{ [k]: control.value.value }` |
+| `valid` | `Signal<boolean>` | Все дети валидны И нет group-ошибок |
+| `invalid` | `Signal<boolean>` | `!valid` |
+| `dirty` | `Signal<boolean>` | Какой-то ребёнок dirty |
+| `touched` | `Signal<boolean>` | Какой-то ребёнок touched |
+| `pending` | `Signal<boolean>` | У какого-то ребёнка работают async-валидаторы |
+| `disabled` | `Signal<boolean>` | Все дети disabled |
+| `enabled` | `Signal<boolean>` | `!disabled` |
+| `submitting` | `Signal<boolean>` | True пока выполняется callback `handleSubmit` |
+| `errors` | `Signal<readonly string[]>` | Group-ошибки (через `setError`) |
+| `error` | `Signal<string \| null>` | Первая group-ошибка |
+| `controls` | `{ [K]: AnyControl }` | Прямой доступ к детям |
+
+### Cross-field валидация
+
+`GroupValidator<T>` возвращает либо `null` (всё ок), либо `Record<keyof T, string>` — поле к ошибке. Группа **разносит** эти ошибки по детям — они появляются в `child.errors`:
+
+```ts
+const signup = group<{ password: string; confirm: string }>(
+  {
+    password: control(''),
+    confirm:  control(''),
+  },
+  {
+    validators: [
+      (v) => v.password !== v.confirm
+        ? { confirm: 'Пароли не совпадают' }
+        : null,
+    ],
+  },
+);
+
+// Ошибка попадёт в signup.controls.confirm.errors
+```
+
+### Методы
+
+```ts
+profile.addControl('newField', control(''))
+profile.removeControl('newField')
+profile.contains('email')              // boolean
+
+profile.reset()                        // рекурсивный сброс всех детей
+profile.markAllTouched()               // обычно перед submit, чтобы показать все ошибки
+profile.setError('Общая ошибка')       // group-уровень
+profile.clearErrors()
+```
+
+### `handleSubmit()`
+
+Самый чистый способ обработать submit. Возвращает `(SubmitEvent) => void`, который:
+1. Вызывает `e.preventDefault()`
+2. Вызывает `markAllTouched()` — все ошибки становятся видимыми
+3. Прерывает submit если `valid === false`
+4. Ждёт если у кого-то `pending`
+5. Ставит `submitting=true`, вызывает ваш handler с типизированными значениями, затем сбрасывает `submitting`
+
+```ts
+@Component({ selector: 'signup-page', shadow: 'none' })
+export class SignupPage extends FlintElement {
+  form = group({
+    email: control(''),
+    password: control(''),
+  });
+
+  #onSubmit = this.form.handleSubmit(async (values) => {
+    await api.signUp(values);
+  });
+
+  render() {
+    return html`
+      <form @submit=${this.#onSubmit}>
+        ...
+        <button ?disabled=${() => this.form.submitting.value}>
+          ${() => this.form.submitting.value ? 'Отправка…' : 'Зарегистрироваться'}
+        </button>
+      </form>
+    `;
+  }
+}
+```
+
+---
+
+## `FormArray<T>` / `array()`
+
+Динамический список контролов. Для тегов, адресов, line items.
+
+<FlintIsland tag="demo-form-array" label="Живое: добавляйте/удаляйте теги, каждый — валидируемый FormControl" />
+
+### Создание
+
+```ts
+import { array, control } from '@flint/forms';
+
+const tags = array<string>(
+  () => control('', undefined, {
+    validators: [(v) => v.trim() === '' ? 'Не может быть пустым' : null],
+  }),
+  ['flint', 'web-components'],   // опциональные начальные значения
+);
+```
+
+`array(itemFactory, initial?)` — фабрика вызывается на каждое добавление. Каждый элемент — свой `FormControl` со своими валидаторами и состоянием.
+
+### Реактивные свойства
+
+| Свойство | Тип | Описание |
+|---|---|---|
+| `controls` | `Signal<readonly FormControl<T>[]>` | Список контролов |
+| `value` | `Signal<readonly T[]>` | Снапшот значений всех детей |
+| `length` | `Signal<number>` | То же что `controls.value.length` |
+| `valid` | `Signal<boolean>` | Все дети валидны |
+| `invalid`, `dirty`, `touched`, `pending`, `disabled`, `enabled` | `Signal<boolean>` | Аггрегировано из детей |
+| `errors`, `error` | — | Array-level ошибки (через `setError`) |
+
+### Методы
+
+```ts
+tags.at(0)              // FormControl<T> | undefined
+tags.push('newTag')     // добавить новый, построенный фабрикой
+tags.insert(0, 'top')   // вставить по индексу
+tags.removeAt(2)
+tags.swap(0, 1)         // поменять местами
+tags.clear()            // очистить
+tags.reset()            // обратно к initial
+tags.setError('Слишком мало тегов')
+tags.clearErrors()
+```
+
+---
+
+## `<form-field>` (FormField)
+
+Web Component, который оборачивает slotted нативный `<input>` / `<textarea>` / `<select>` и автоматически связывает его с `FormControl`. Избавляет от ритуала `.value=` / `@input=` / `@blur=`.
+
+<FlintIsland tag="demo-form-field" label="Живое: нативные input'ы авто-связаны через <form-field>" />
+
+```ts
+import { control, FormField } from '@flint/forms';
+
+const username = control('', undefined, {
+  validators: [(v) => v.length < 3 ? 'Минимум 3 символа' : null],
+});
+
+html`
+  <form-field .control=${username} label="Username" showErrorOn="touched">
+    <input placeholder="например, ada_lovelace" />
+  </form-field>
+`
+```
+
+### Inputs
+
+| Input | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `control` | `FormControl<unknown>` | `null` | Контрол для биндинга |
+| `label` | `string` | `''` | Рендерится над input если непустой |
+| `hint` | `string` | `''` | (Зарезервировано) |
+| `showErrorOn` | `'touched' \| 'always' \| 'submitted'` | `'touched'` | Когда показывать ошибку |
+
+### Что делает
+
+При mount'е находит первый `<input>`, `<textarea>` или `<select>` в слоте и:
+1. Ставит `value` и `disabled` на элемент из сигналов контрола
+2. Слушает `input` → вызывает `control.setValue(target.value)`
+3. Слушает `blur` → вызывает `control.markTouched()`
+4. Подписывается на `control.value` и `control.disabled`, синхронизируя элемент
+
+Если slotted-input добавили позже (мутация) — `<form-field>` пере-биндит через `MutationObserver`.
+
+### Зачем именно Web Component?
+
+Совместимо с уже существующими native-формами, third-party UI-компонентами (любой элемент с `value`/`disabled`), и DOM остаётся чистым без обёрток.
+
+---
+
+## Интеграция с valibot
+
+[valibot](https://valibot.dev) — крошечный schema-валидатор (~2 KB). `@flint/forms` поставляет адаптер:
+
+```ts
+import { object, string, email, minLength, parse } from 'valibot';
+import { control, group, valibotToValidator } from '@flint/forms';
+
+// Per-field схема
+const emailCtrl = control(
+  '',
+  string([email('Некорректный email')]),
+);
+
+// Или как ручной валидатор
+const passwordSchema = string([minLength(8, 'Минимум 8 символов')]);
+const passwordCtrl = control('', undefined, {
+  validators: [valibotToValidator(passwordSchema)],
+});
+```
+
+`valibotToValidator(schema)` возвращает `SyncValidator<T>` — `message` первой issue становится строкой ошибки.
+
+Для **общей** валидации формы:
+
+```ts
+import { object } from 'valibot';
+
+const FormSchema = object({
+  email: string([email()]),
+  password: string([minLength(8)]),
+});
+
+const form = group({
+  email: control('', undefined, { validators: [valibotToValidator(string([email()]))] }),
+  password: control('', undefined, { validators: [valibotToValidator(string([minLength(8)]))] }),
+});
+```
+
+Чище — per-field схемы. Одну `object`-схему сложно мапить обратно в `Record<field, message>` без дополнительной обработки.
+
+---
+
+## Экспортируемые типы
+
+```ts
+type SyncValidator<T>          = (value: T) => string | null;
+type AsyncValidator<T>         = (value: T) => Promise<string | null>;
+type GroupValidator<T>         = (value: T) => Record<string, string> | null;
+type AsyncGroupValidator<T>    = (value: T) => Promise<Record<string, string> | null>;
+type UpdateOn                  = 'change' | 'blur' | 'submit';
+
+interface ControlOptions<T>    { validators?, asyncValidators?, asyncDebounce?, disabled?, updateOn? }
+interface GroupOptions<T>      { validators?, asyncValidators?, updateOn? }
+interface ArrayOptions<T>      { validators?, minLength?, maxLength?, updateOn? }
+```
+
+---
+
+## Частые паттерны
+
+### Reset на новый baseline
+
+```ts
+// Пользователь успешно сохранил — текущие значения становятся «pristine»
+form.controls.email.reset(form.controls.email.value.value);
+```
+
+### Disable во время submit
+
+```ts
+const onSubmit = form.handleSubmit(async (values) => {
+  // submitting=true здесь автоматически
+  await api.save(values);
+});
+
+// В шаблоне:
+html`<input ?disabled=${() => form.submitting.value} ... />`
+```
+
+### Условные валидаторы
+
+Меняйте набор контролов:
+
+```ts
+const tier = signal<'free' | 'pro'>('free');
+effect(() => {
+  if (tier.value === 'pro') {
+    form.addControl('billingAddress', control('', undefined, { validators: [requiredValidator] }));
+  } else {
+    form.removeControl('billingAddress');
+  }
+});
+```
+
+### Server-distributed ошибки
+
+Маппинг 422-ответа на контролы:
+
+```ts
+try {
+  await api.save(form.value.value);
+} catch (e) {
+  if (e.status === 422 && e.fieldErrors) {
+    for (const [k, msg] of Object.entries(e.fieldErrors)) {
+      form.controls[k]?.setError(msg);
+    }
+  }
+}
+```
+
+---
+
+## Частые ошибки
+
+- **Попытка `email.value = '...'`** — `value` это read-only `Signal`. Используйте `email.setValue('...')`.
+- **Забыть `markTouched()` перед показом ошибок** — большинство приложений ставят `showErrorOn="touched"` (дефолт `<form-field>`), чтобы юзеры не видели ошибки до того как начали печатать.
+- **Мутация `tags.value.value` массива на месте** — `value` derived из контролов. Меняйте через `tags.push()`, `tags.removeAt()`.
+- **Async-валидаторы без debounce** — отправляют запрос на каждый keystroke. Дефолт `asyncDebounce: 300` или больше.
+- **Схема для `group()`** — фабрика `group()` не принимает schema. Применяйте схемы пер-контрол.

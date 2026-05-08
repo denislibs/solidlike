@@ -15,9 +15,8 @@ import { FavoritesService } from './application/favorites.service.js';
 import { OrderService } from './application/order.service.js';
 import { AuthService } from './application/auth.service.js';
 import { SellerService } from './application/seller.service.js';
-import './ui/layout/header.js';
-import './ui/layout/footer.js';
-
+import { AppHeader } from './ui/layout/header.js';
+import { AppFooter } from './ui/layout/footer.js';
 @Component({
   selector: 'app-root',
   shadow: 'none',
@@ -38,8 +37,7 @@ import './ui/layout/footer.js';
     FavoritesService,
     OrderService,
     SellerService,
-  ],
-})
+  ], imports: [AppHeader, AppFooter] })
 export class AppRoot extends FlintElement {
   render() {
     return html`

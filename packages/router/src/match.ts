@@ -23,7 +23,13 @@ export function matchRoute(routes: RouteRecord[], pathname: string): MatchResult
 
 function splitPath(p: string): string[] {
   if (p === '/' || p === '') return [];
-  return p.replace(/^\//, '').replace(/\/$/, '').split('/');
+  return p.replace(/^\//, '').replace(/\/$/, '').split('/').map(decodeSegment);
+}
+
+function decodeSegment(s: string): string {
+  // Decode percent-encoded segment so params and literals are compared in the
+  // same form. Falls back to the raw segment on malformed input.
+  try { return decodeURIComponent(s); } catch { return s; }
 }
 
 function joinPath(parent: string, child: string): string {

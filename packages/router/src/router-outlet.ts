@@ -1,4 +1,4 @@
-import { Component, FlintElement, html, untrack, inject, getComponentSelector } from '@flint/core';
+import { Component, FlintElement, html, untrack, inject, getComponentSelector, effect } from '@flint/core';
 import type { OnMount } from '@flint/core';
 import { OutletDepth } from './outlet-depth.js';
 import { RouterService } from './router-service.js';
@@ -23,7 +23,7 @@ export class RouterOutlet extends FlintElement implements OnMount {
 
   onMount(): void {
     const d = this.#depth.value;
-    this.effect(() => {
+    effect(() => {
       const route = this.#router.route.value;
       const record = route?.matched[d];
 

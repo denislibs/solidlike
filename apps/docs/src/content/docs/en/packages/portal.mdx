@@ -1,0 +1,302 @@
+---
+title: '@flint/portal'
+description: Render content elsewhere in the DOM — modals, tooltips, dropdowns that escape overflow:hidden, z-index, and transform stacking contexts.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/portal` solves the **stacking context** problem. Modals, tooltips, dropdowns, popovers — they all need to render at the top of the DOM, not nested inside whatever component declared them. Otherwise `overflow: hidden`, `z-index`, and `transform` ancestors clip and stack them incorrectly.
+
+```bash
+pnpm add @flint/portal
+```
+
+Two APIs ship — pick the one that fits the use case:
+
+- **[`portal()`](#imperative-api-portal)** — imperative helper. Best for show/hide modals controlled by state.
+- **[`<flint-portal>`](#declarative-api-flint-portal)** — Web Component. Best for static content that should always render in body.
+
+## The problem
+
+<FlintIsland tag="demo-portal" label="Live: open modal — it escapes the dashed-bordered container's overflow:hidden and stacking context" />
+
+A child rendered inside a parent with `overflow: hidden` is clipped. A child inside a parent with `transform: translateZ(0)` creates a new stacking context, so its `z-index` can't reach above siblings of the parent. A modal needs to ignore both.
+
+The fix: move the modal's DOM into `document.body` (or another high-level container), away from these problematic ancestors.
+
+---
+
+## Imperative API: `portal()`
+
+```ts
+function portal(
+  content: TemplateResult | null,
+  options?: PortalOptions,
+): PortalHandle;
+
+interface PortalOptions {
+  /** CSS selector or Element. Default: `document.body`. */
+  target?: string | Element;
+}
+
+interface PortalHandle {
+  update(content: TemplateResult | null): void;
+  dispose(): void;
+}
+```
+
+### Basic usage
+
+```ts
+import { Component, FlintElement, html, signal } from '@flint/core';
+import { portal, type PortalHandle } from '@flint/portal';
+
+@Component({ selector: 'my-button', shadow: 'none' })
+export class MyButton extends FlintElement implements OnMount, OnUnmount {
+  open = signal(false);
+  #handle: PortalHandle | null = null;
+
+  onMount() {
+    effect(() => {
+      if (this.open.value) {
+        if (this.#handle) {
+          this.#handle.update(this.#renderModal());
+        } else {
+          this.#handle = portal(this.#renderModal());
+        }
+      } else if (this.#handle) {
+        this.#handle.dispose();
+        this.#handle = null;
+      }
+    });
+  }
+
+  onUnmount() {
+    this.#handle?.dispose();
+  }
+
+  #renderModal() {
+    return html`
+      <div class="modal-overlay" @click=${() => { this.open.value = false; }}>
+        <div class="modal-content" @click=${(e: Event) => e.stopPropagation()}>
+          <h2>Modal title</h2>
+          <p>Body</p>
+          <button @click=${() => { this.open.value = false; }}>Close</button>
+        </div>
+      </div>
+    `;
+  }
+
+  render() {
+    return html`
+      <button @click=${() => { this.open.value = true; }}>Open modal</button>
+    `;
+  }
+}
+```
+
+### How it works
+
+`portal()`:
+
+1. Resolves the `target` (default `document.body`)
+2. Creates a `<flint-portal-host>` custom element, attaches your `TemplateResult` to it
+3. Appends it to the target
+4. Returns a `PortalHandle` for further updates / disposal
+5. Auto-disposes when the calling component unmounts (via `Injector.registerCleanup`)
+
+The portal's content runs the full Flint reactive lifecycle. Signals you use inside the template behave normally — no special wiring needed.
+
+### `update(content)`
+
+Replace the rendered content reactively. The host's internal `content` signal is updated, the template re-renders.
+
+```ts
+const handle = portal(html`<div>v1</div>`);
+handle.update(html`<div>v2</div>`);   // swaps in place
+handle.update(null);                   // renders nothing (handle still alive)
+handle.dispose();                      // removes from DOM
+```
+
+### `dispose()`
+
+Removes the portal host from the DOM and triggers its disconnect lifecycle. Idempotent — calling twice is safe.
+
+### Auto-disposal
+
+If `portal()` is called from inside a Flint component's render or lifecycle hook, it registers a cleanup with the **current injector**. When the component unmounts, the portal disposes automatically — you don't need to track the handle.
+
+```ts
+class TooltipTrigger extends FlintElement implements OnMount {
+  onMount() {
+    portal(html`<div class="tooltip">Hi</div>`);
+    // No need to dispose — it's tied to this component's injector
+  }
+}
+```
+
+For long-lived portals controlled by state, keep the handle and call `dispose()` explicitly so you can re-create later.
+
+### Custom target
+
+```ts
+const handle = portal(html`<div>...</div>`, { target: '#tooltip-layer' });
+const handle2 = portal(html`<div>...</div>`, { target: someElement });
+```
+
+Useful if you want a dedicated layer above some sub-tree but below the rest of the page (e.g., a fullscreen modal that goes above a chat sidebar).
+
+---
+
+## Declarative API: `<flint-portal>`
+
+```ts
+import '@flint/portal';   // side-effect: registers <flint-portal>
+
+html`
+  <flint-portal to="body">
+    <div class="modal">...</div>
+  </flint-portal>
+`
+```
+
+The element captures its light-DOM children on connect, moves them to a fresh container appended to the `to` selector, and removes the container on disconnect.
+
+### Inputs
+
+| Input | Type | Default | Description |
+|---|---|---|---|
+| `to` | `string` | `'body'` | CSS selector for the portal's host parent. Falls back to `document.body` if not found. |
+
+### When to use which API
+
+| | `portal()` | `<flint-portal>` |
+|---|---|---|
+| Conditional show/hide | ✔ ergonomic with `effect` | Awkward — needs conditional thunk |
+| Static "always teleport this" content | Possible | ✔ idiomatic |
+| Multiple updates | ✔ via `handle.update()` | ✔ if children are reactive thunks |
+| Imported via side effect only | — | ✔ |
+
+If in doubt, use `portal()` — it's more flexible.
+
+---
+
+## Building a modal component
+
+A reusable modal that takes its content via slot/property and handles open state internally:
+
+```ts
+import { Component, FlintElement, html, input, signal, output } from '@flint/core';
+import { portal, type PortalHandle } from '@flint/portal';
+import type { OnMount, OnUnmount } from '@flint/core';
+
+@Component({ selector: 'my-modal', shadow: 'none' })
+export class MyModal extends FlintElement implements OnMount, OnUnmount {
+  open = input<boolean>(false);
+  closed = output<void>();
+
+  #handle: PortalHandle | null = null;
+
+  onMount() {
+    effect(() => {
+      if (this.open.value) {
+        if (!this.#handle) this.#handle = portal(this.#tpl());
+        else this.#handle.update(this.#tpl());
+      } else if (this.#handle) {
+        this.#handle.dispose();
+        this.#handle = null;
+      }
+    });
+  }
+
+  onUnmount() { this.#handle?.dispose(); }
+
+  #close = () => { this.closed.emit(); };
+
+  #tpl() {
+    return html`
+      <div class="modal-overlay" @click=${this.#close}>
+        <div class="modal-content" @click=${(e: Event) => e.stopPropagation()}>
+          ${this.children.length > 0
+            ? Array.from(this.children).map(c => c.cloneNode(true))
+            : html`<div>Modal content</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  render() { return html``; }
+}
+```
+
+Usage:
+
+```ts
+const open = signal(false);
+
+html`
+  <my-modal .open=${open} @closed=${() => { open.value = false; }}>
+    <h2>Hello</h2>
+    <p>This is in a portal.</p>
+  </my-modal>
+`
+```
+
+For a more advanced modal — focus trap, body scroll lock, escape key — you'd combine with `keyPressed('Escape')` from `@flint/utils` and a focus-trap helper.
+
+---
+
+## Composition with `<flint-transition>`
+
+A modal that fades in and out cleanly:
+
+```ts
+import { portal } from '@flint/portal';
+import '@flint/animations';
+
+class ModalDemo extends FlintElement implements OnMount {
+  open = signal(false);
+
+  onMount() {
+    portal(html`
+      <flint-transition
+        .show=${this.open}
+        .enter=${{ opacity: [0, 1] }}
+        .leave=${{ opacity: [1, 0] }}
+        .duration=${200}
+      >
+        <div class="modal-overlay">
+          <div class="modal-content">...</div>
+        </div>
+      </flint-transition>
+    `);
+  }
+}
+```
+
+The transition's `show` signal flips, the leave animation plays, then `display:none` hides it — all while staying mounted in `document.body`.
+
+---
+
+## Accessibility checklist
+
+`@flint/portal` only handles DOM placement. For a modal to be accessible, you also need:
+
+- **`role="dialog"`** and **`aria-modal="true"`** on the modal container
+- **`aria-labelledby`** pointing at the title element
+- **Focus trap** — keyboard focus stays inside the modal until closed
+- **Restore focus** — return focus to the trigger when the modal closes
+- **Escape key** — close the modal
+- **Body scroll lock** — `overflow: hidden` on `<html>` or `<body>` while open
+
+These are out of scope for the portal package itself, but easy to add as a wrapper component.
+
+---
+
+## Common mistakes
+
+- **Forgetting `dispose()`** — without it, multiple portals stack up in `document.body` over time. Either keep the handle and dispose when done, OR rely on auto-disposal by calling `portal()` inside a component's lifecycle.
+- **Adding children to `<flint-portal>` AFTER mount via direct DOM manipulation** — they're moved by the MutationObserver, but reactive parts created by Flint won't track them. Prefer using `portal()` with reactive content.
+- **Setting `target` to an element that doesn't exist yet** — the helper falls back to `document.body`. Make sure your custom target is in the DOM before calling `portal()`.
+- **Reading `document.body.children` and finding portal hosts** — they're `<flint-portal-host>` and `<div data-flint-portal>` elements. Don't confuse them with your app structure.
+- **Z-index races** — multiple portals at the same target stack in DOM order. The most recent appears on top. If you need explicit ordering (modal above tooltip), set `z-index` on the inner content explicitly.

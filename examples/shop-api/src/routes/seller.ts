@@ -171,3 +171,183 @@ sellerRouter.delete('/products/:id', (req, res) => {
   deleteProductSql.run(req.params.id, req.session.userId);
   res.json({ ok: true });
 });
+
+// ─── Orders ────────────────────────────────────────────────────────────────
+// Orders containing at least one item from one of the seller's stores.
+
+interface OrderRow {
+  id: string; user_id: string; status: string;
+  delivery_method: string; delivery_address: string | null; pickup_point_id: string | null;
+  contact_name: string; contact_phone: string; contact_email: string;
+  payment_method: string;
+  subtotal: number; shipping: number; total: number;
+  created_at: string;
+  paid_at: string | null; assembled_at: string | null; packed_at: string | null;
+  shipped_at: string | null; delivered_at: string | null; cancelled_at: string | null;
+}
+interface OrderItemRow { order_id: string; product_id: string; quantity: number; price: number; product_name: string; product_image: string }
+
+const listSellerOrders = db.prepare(`
+  SELECT DISTINCT o.* FROM orders o
+  JOIN order_items oi ON oi.order_id = o.id
+  JOIN products p ON p.id = oi.product_id
+  JOIN stores s ON s.id = p.store_id
+  WHERE s.owner_id = ?
+  ORDER BY o.created_at DESC
+`);
+
+const orderItemsWithOwnership = db.prepare(`
+  SELECT oi.*,
+    CASE WHEN s.owner_id = ? THEN 1 ELSE 0 END AS is_mine,
+    s.name AS store_name
+  FROM order_items oi
+  LEFT JOIN products p ON p.id = oi.product_id
+  LEFT JOIN stores s ON s.id = p.store_id
+  WHERE oi.order_id = ?
+`);
+
+const orderById = db.prepare(`SELECT * FROM orders WHERE id = ?`);
+const orderHasMine = db.prepare(`
+  SELECT 1 FROM order_items oi
+  JOIN products p ON p.id = oi.product_id
+  JOIN stores s ON s.id = p.store_id
+  WHERE oi.order_id = ? AND s.owner_id = ?
+  LIMIT 1
+`);
+const updateOrderStatus = db.prepare(`
+  UPDATE orders SET status = ?,
+    paid_at = ?, assembled_at = ?, packed_at = ?,
+    shipped_at = ?, delivered_at = ?, cancelled_at = ?
+  WHERE id = ?
+`);
+
+interface SellerOrderItem {
+  productId: string;
+  quantity: number;
+  price: number;
+  name: string;
+  image: string;
+  isMine: boolean;
+  storeName: string;
+}
+
+function shapeSellerOrder(row: OrderRow, items: SellerOrderItem[]) {
+  const mine = items.filter(i => i.isMine);
+  const myTotal = mine.reduce((acc, i) => acc + i.price * i.quantity, 0);
+  return {
+    id: row.id, status: row.status,
+    deliveryMethod: row.delivery_method,
+    deliveryAddress: row.delivery_address,
+    pickupPointId: row.pickup_point_id,
+    contactName: row.contact_name,
+    contactPhone: row.contact_phone,
+    contactEmail: row.contact_email,
+    paymentMethod: row.payment_method,
+    subtotal: row.subtotal, shipping: row.shipping, total: row.total,
+    createdAt: row.created_at,
+    paidAt: row.paid_at,
+    assembledAt: row.assembled_at,
+    packedAt: row.packed_at,
+    shippedAt: row.shipped_at,
+    deliveredAt: row.delivered_at,
+    cancelledAt: row.cancelled_at,
+    items,
+    myItemsCount: mine.length,
+    myItemsTotal: myTotal,
+  };
+}
+
+sellerRouter.get('/orders', (req, res) => {
+  const userId = req.session.userId!;
+  const orders = listSellerOrders.all(userId) as OrderRow[];
+  const out = orders.map(o => {
+    const itemRows = orderItemsWithOwnership.all(userId, o.id) as Array<OrderItemRow & { is_mine: number; store_name: string }>;
+    const items: SellerOrderItem[] = itemRows.map(r => ({
+      productId: r.product_id,
+      quantity: r.quantity,
+      price: r.price,
+      name: r.product_name,
+      image: r.product_image,
+      isMine: r.is_mine === 1,
+      storeName: r.store_name,
+    }));
+    return shapeSellerOrder(o, items);
+  });
+  res.json(out);
+});
+
+function loadShapedOrder(userId: string, orderId: string) {
+  const updated = orderById.get(orderId) as OrderRow;
+  const itemRows = orderItemsWithOwnership.all(userId, orderId) as Array<OrderItemRow & { is_mine: number; store_name: string }>;
+  const items = itemRows.map(r => ({
+    productId: r.product_id, quantity: r.quantity, price: r.price,
+    name: r.product_name, image: r.product_image,
+    isMine: r.is_mine === 1, storeName: r.store_name,
+  }));
+  return shapeSellerOrder(updated, items);
+}
+
+const SELLER_NEXT_STATUS: Record<string, string> = {
+  pending:    'paid',
+  paid:       'assembling',
+  assembling: 'packed',
+  packed:     'shipped',
+  shipped:    'delivered',
+};
+
+sellerRouter.get('/orders/:id', (req, res) => {
+  const userId = req.session.userId!;
+  const row = orderById.get(req.params.id) as OrderRow | undefined;
+  if (!row) { res.status(404).json({ error: 'Order not found' }); return; }
+  if (!orderHasMine.get(row.id, userId)) {
+    res.status(403).json({ error: 'Order does not contain your items' });
+    return;
+  }
+  res.json(loadShapedOrder(userId, row.id));
+});
+
+sellerRouter.post('/orders/:id/advance', (req, res) => {
+  const userId = req.session.userId!;
+  const row = orderById.get(req.params.id) as OrderRow | undefined;
+  if (!row) { res.status(404).json({ error: 'Order not found' }); return; }
+  if (!orderHasMine.get(row.id, userId)) {
+    res.status(403).json({ error: 'Order does not contain your items' });
+    return;
+  }
+  const nextStatus = SELLER_NEXT_STATUS[row.status];
+  if (!nextStatus) { res.status(400).json({ error: 'Cannot advance further' }); return; }
+  const now = new Date().toISOString();
+  updateOrderStatus.run(
+    nextStatus,
+    row.paid_at       ?? (nextStatus === 'paid'       ? now : null),
+    row.assembled_at  ?? (nextStatus === 'assembling' ? now : null),
+    row.packed_at     ?? (nextStatus === 'packed'     ? now : null),
+    row.shipped_at    ?? (nextStatus === 'shipped'    ? now : null),
+    row.delivered_at  ?? (nextStatus === 'delivered'  ? now : null),
+    null,
+    row.id,
+  );
+  res.json(loadShapedOrder(userId, row.id));
+});
+
+sellerRouter.post('/orders/:id/cancel', (req, res) => {
+  const userId = req.session.userId!;
+  const row = orderById.get(req.params.id) as OrderRow | undefined;
+  if (!row) { res.status(404).json({ error: 'Order not found' }); return; }
+  if (!orderHasMine.get(row.id, userId)) {
+    res.status(403).json({ error: 'Order does not contain your items' });
+    return;
+  }
+  if (row.status !== 'pending' && row.status !== 'paid' && row.status !== 'assembling') {
+    res.status(400).json({ error: 'Cannot cancel this order' });
+    return;
+  }
+  updateOrderStatus.run(
+    'cancelled',
+    row.paid_at, row.assembled_at, row.packed_at,
+    row.shipped_at, row.delivered_at,
+    new Date().toISOString(),
+    row.id,
+  );
+  res.json(loadShapedOrder(userId, row.id));
+});

@@ -1,0 +1,339 @@
+---
+title: '@flint/store'
+description: Three signal extensions — persisted, derivedAsync, history.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/store` is a tiny utility belt of three composable extensions over `signal`:
+
+| Function | Purpose |
+|---|---|
+| [`persisted()`](#persisted) | Sync a signal with `localStorage` / `sessionStorage` |
+| [`derivedAsync()`](#derivedasync) | A signal whose value is computed asynchronously |
+| [`history()`](#history) | Wrap a value with an undo/redo stack |
+
+```bash
+pnpm add @flint/store
+```
+
+There is no global "store" object — every Flint app uses **dependency injection** for shared state instead. These primitives target specific real needs that DI alone doesn't solve.
+
+---
+
+## `persisted()`
+
+Synchronise an existing signal with the browser's storage. On creation, it tries to hydrate the signal from storage. After that, every write to the signal is mirrored back.
+
+<FlintIsland tag="demo-persisted" label="Live: increment, then reload the page — your count survives" />
+
+### Signature
+
+```ts
+function persisted<T>(
+  signal: Signal<T>,
+  options: PersistedOptions<T>,
+): Signal<T>;
+
+interface PersistedOptions<T> {
+  /** Storage key (also stores `<key>__v` alongside for version tracking). */
+  key: string;
+  /** `'local'` (across tabs) or `'session'` (per tab). Default: `'local'`. */
+  storage?: 'local' | 'session';
+  /** Bump to invalidate stored values when shape changes. */
+  version?: number;
+  /** Custom serializer; defaults to `JSON.stringify`. */
+  serialize?: (v: T) => string;
+  /** Custom deserializer; defaults to `JSON.parse`. */
+  deserialize?: (s: string) => T;
+}
+```
+
+**The function returns the same signal you passed in**, so you can chain or assign:
+
+```ts
+import { signal } from '@flint/core';
+import { persisted } from '@flint/store';
+
+const cart = persisted(signal<CartItem[]>([]), { key: 'cart', version: 1 });
+
+cart.value = [...cart.value, { id: 1, qty: 2 }];
+// Storage immediately written.
+
+// Reload page → cart is restored from storage.
+```
+
+### Versioning
+
+When the persisted shape changes (you add a field, rename one, etc.), bump `version`:
+
+```ts
+// v1
+const settings = persisted(signal({ theme: 'light' }), { key: 'settings', version: 1 });
+
+// v2 — added `density`
+const settings = persisted(
+  signal({ theme: 'light', density: 'comfortable' }),
+  { key: 'settings', version: 2 },
+);
+```
+
+When the stored version doesn't match `expectedVersion`, the entry is **dropped** and the signal keeps its current (default) value. There's no `migrate` function — if you need migration, do it yourself before calling `persisted`:
+
+```ts
+function migrate(): Settings {
+  const raw = localStorage.getItem('settings');
+  if (!raw) return DEFAULTS;
+  const ver = Number(localStorage.getItem('settings__v') ?? 0);
+  if (ver === 1) {
+    const v1 = JSON.parse(raw) as { theme: string };
+    return { ...v1, density: 'comfortable' };
+  }
+  return JSON.parse(raw);
+}
+
+const settings = persisted(signal(migrate()), { key: 'settings', version: 2 });
+```
+
+### `sessionStorage`
+
+Per-tab state that disappears when the tab closes:
+
+```ts
+const draft = persisted(signal(''), {
+  key: 'compose-draft',
+  storage: 'session',
+});
+```
+
+### Custom serializers
+
+Default `JSON.stringify` doesn't handle `Map`, `Set`, `Date`, or compressed payloads. Override:
+
+```ts
+const m = persisted(signal(new Map<string, number>()), {
+  key: 'counters',
+  serialize: (v) => JSON.stringify([...v.entries()]),
+  deserialize: (s) => new Map(JSON.parse(s)),
+});
+```
+
+### Failure modes
+
+`persisted` is **defensive**:
+- Storage unavailable (private mode, SSR) → silent no-op; the signal works without persistence
+- Corrupted JSON → ignored; first write overwrites it
+- `QuotaExceededError` on write → swallowed silently (your app keeps running)
+
+This is intentional: persistence is a "nice to have," not a correctness requirement. If you need a hard guarantee, use IndexedDB.
+
+### Cross-tab sync
+
+Currently **not** built in — `persisted` doesn't listen to the `storage` event. Add it manually if needed:
+
+```ts
+window.addEventListener('storage', (e) => {
+  if (e.key === 'cart' && e.newValue) {
+    cart.value = JSON.parse(e.newValue);
+  }
+});
+```
+
+---
+
+## `derivedAsync()`
+
+A lightweight async signal: `value` + `loading` only. Use when you have an async source and don't need `error` / `AbortSignal` / explicit `dispose()`.
+
+<FlintIsland tag="demo-derived-async" label="Live: pick a name → 400ms fake fetch → result" />
+
+### Signature
+
+```ts
+function derivedAsync<T>(
+  fetcher: () => Promise<T>,
+  initial?: T,
+): DerivedAsync<T>;
+
+interface DerivedAsync<T> {
+  readonly value: Signal<T | undefined>;
+  readonly loading: Signal<boolean>;
+  refetch(): void;
+}
+```
+
+### Reactive fetcher
+
+If `fetcher` reads signals, the result is recomputed when those signals change. Race-safe via an internal token:
+
+```ts
+import { signal } from '@flint/core';
+import { derivedAsync } from '@flint/store';
+
+const id = signal('alice');
+
+const profile = derivedAsync(async () => {
+  const r = await fetch(`/u/${id.value}`);
+  return r.json() as Promise<Profile>;
+});
+
+profile.value.value;     // Profile | undefined
+profile.loading.value;   // boolean
+profile.refetch();       // re-run with current signal values
+```
+
+### When to use which
+
+|  | `derivedAsync` | `resource` (from `@flint/core`) |
+|---|---|---|
+| `error` signal | ❌ | ✔ |
+| `AbortSignal` for fetcher | ❌ | ✔ |
+| `dispose()` method | ❌ (auto on unmount) | ✔ |
+| API surface | tiny | richer |
+
+Pick `derivedAsync` for cheap, idempotent fetches where a transient failure can simply leave the previous value in place. Pick `resource` for production data fetching where you need cancellation and error UI.
+
+### Important: errors are silently swallowed
+
+```ts
+const data = derivedAsync(async () => {
+  throw new Error('boom');
+});
+// data.value.value === undefined (or initial)
+// data.loading.value === false
+// no error signal exists — log inside the fetcher if you need it
+```
+
+If silently dropping errors isn't what you want, use `resource` instead.
+
+---
+
+## `history()`
+
+Undo/redo for a value. Useful for editors, drawing tools, anywhere users press Cmd-Z.
+
+<FlintIsland tag="demo-history" label="Live: type, then Undo/Redo (every keystroke is a history step)" />
+
+### Signature
+
+```ts
+function history<T>(initial: T, options?: HistoryOptions): HistorySignal<T>;
+
+interface HistoryOptions {
+  /** Maximum undo entries kept. Defaults to 100. */
+  limit?: number;
+}
+
+interface HistorySignal<T> {
+  readonly value: Signal<T>;          // read-only — use `set()` to write
+  readonly canUndo: Signal<boolean>;
+  readonly canRedo: Signal<boolean>;
+  set(next: T): void;                 // push current onto undo stack, clear redo
+  undo(): void;
+  redo(): void;
+  reset(next: T): void;               // clear both stacks, set value
+}
+```
+
+### Usage
+
+```ts
+import { history } from '@flint/store';
+
+const filters = history({ q: '', sort: 'popularity' as const });
+
+filters.set({ q: 'phone', sort: 'price-asc' });
+filters.undo();           // back to { q: '', sort: 'popularity' }
+filters.canRedo.value;    // true
+filters.redo();           // forward to { q: 'phone', ... }
+filters.reset({ q: '' }); // clear stacks, set value to {q: ''}
+```
+
+### Common pitfall: don't write to `value`
+
+```ts
+const text = history('');
+
+text.value = 'hello';   // ❌ TS error — value is read-only
+text.set('hello');      // ✔
+```
+
+Direct writes would bypass the history stack, defeating the point. The signal is exposed read-only so you can compose with derived/effect/templates.
+
+### Coarse-grained vs fine-grained history
+
+`history()` snapshots the **whole value** on every `set()`. For text editors, a per-keystroke history fills up fast. Strategies:
+
+```ts
+// Debounced commits — accumulate keystrokes, push to history every 500ms
+const draft = signal('');
+const text = history('');
+
+let timer: ReturnType<typeof setTimeout> | null = null;
+effect(() => {
+  const v = draft.value;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => text.set(v), 500);
+});
+```
+
+Or use immutable structural sharing (e.g. immer patches) so each entry is small.
+
+### Limits
+
+- `set()` collapses identical writes? **No** — `set(x)` followed by `set(x)` creates two history entries. If you want dedup, do it yourself.
+- Undo/redo stacks are **per-instance** — each `history()` call has its own.
+- The `limit` option is for the undo stack; the redo stack is bounded only by total `set()` calls between undo and the next forward.
+
+---
+
+## Patterns
+
+### Persisted + history
+
+Persist the current value, but not the undo stack:
+
+```ts
+const text = history('');
+const persistedText = persisted(text.value, { key: 'draft' });
+// `text.set(...)` updates the history; the persisted layer mirrors `text.value` to storage.
+```
+
+The reverse — persisting the history stack — would need a custom serialiser; usually overkill.
+
+### Recently viewed list
+
+```ts
+import { signal } from '@flint/core';
+import { persisted } from '@flint/store';
+
+class RecentProducts {
+  ids = persisted(signal<number[]>([]), { key: 'recent', version: 1 });
+
+  add(id: number) {
+    const current = this.ids.value.filter(x => x !== id);
+    this.ids.value = [id, ...current].slice(0, 10);
+  }
+}
+```
+
+### Live data with refresh
+
+```ts
+const news = derivedAsync(() =>
+  fetch('/api/news').then(r => r.json()),
+);
+
+// Refresh every minute
+effect(() => {
+  const id = setInterval(() => news.refetch(), 60_000);
+  return () => clearInterval(id);
+});
+
+html`
+  <div>
+    ${() => news.loading.value ? html`<spinner></spinner>` : null}
+    ${() => news.value.value?.map(item => html`<news-item .item=${item}></news-item>`)}
+  </div>
+`
+```

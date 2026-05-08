@@ -1,0 +1,470 @@
+---
+title: '@flint/forms'
+description: Reactive form primitives — controls, groups, arrays, the <form-field> component, and valibot validation.
+---
+
+import FlintIsland from '../../../../components/FlintIsland.astro';
+
+`@flint/forms` provides reactive form primitives with **type-safe values**, **fine-grained validity tracking**, and **schema validation**. Inspired by Angular Reactive Forms but built on signals, not Observables.
+
+```bash
+pnpm add @flint/forms valibot
+```
+
+## Building blocks
+
+| Class | Factory | Purpose |
+|---|---|---|
+| `FormControl<T>` | `control()` | A single field |
+| `FormGroup<T>` | `group()` / `createForm()` | A record of named controls |
+| `FormArray<T>` | `array()` | A dynamic list of controls |
+| `FormField` | — (`<form-field>` Web Component) | Auto-binds a slotted `<input>` to a control |
+| `valibotToValidator()` | function | Convert a valibot schema into a sync validator |
+
+---
+
+## `FormControl<T>` / `control()`
+
+A single reactive field. Tracks its value, validity, and interaction state.
+
+<FlintIsland tag="demo-form-control" label="Live: type then blur — watch touched/dirty/valid update" />
+
+### Create
+
+```ts
+import { control } from '@flint/forms';
+
+const email = control('', undefined, {
+  validators: [
+    (v: string) => v.trim() === '' ? 'Email is required' : null,
+    (v: string) => v.includes('@')   ? null : 'Must contain @',
+  ],
+});
+```
+
+The factory is `control(initialValue, schema?, options?)`:
+- **`initialValue`** sets the type and starting value
+- **`schema`** — optional valibot schema; converted internally via `valibotToValidator`
+- **`options`** — see [`ControlOptions`](#controloptions)
+
+You can also instantiate the class directly:
+```ts
+import { FormControl } from '@flint/forms';
+const email = new FormControl('', undefined, { /* options */ });
+```
+
+### Reactive properties
+
+Every property is a `Signal<T>` — read in templates, derive from, subscribe to.
+
+| Property | Type | Description |
+|---|---|---|
+| `value` | `Signal<T>` | Current value (read-only — use `setValue` to write) |
+| `touched` | `Signal<boolean>` | True after `markTouched()` is called |
+| `untouched` | `Signal<boolean>` | `!touched` |
+| `dirty` | `Signal<boolean>` | True when current value differs from initial (or last `reset(value)`) |
+| `pristine` | `Signal<boolean>` | `!dirty` |
+| `disabled` | `Signal<boolean>` | True after `disable()` |
+| `enabled` | `Signal<boolean>` | `!disabled` |
+| `errors` | `Signal<readonly string[]>` | All current error messages (sync + async + group + server) |
+| `error` | `Signal<string \| null>` | First error, or `null` |
+| `valid` | `Signal<boolean>` | `errors.length === 0 && !pending` |
+| `invalid` | `Signal<boolean>` | `!valid` |
+| `pending` | `Signal<boolean>` | True while async validators are running |
+
+### Methods
+
+```ts
+email.setValue('me@example.com')   // write the value
+email.patchValue('me@example.com') // alias for setValue
+email.reset()                      // back to constructor initial; clear touched/server errors
+email.reset('new@baseline')        // also rebases "initial" so dirty calculations restart
+
+email.markTouched()                // typically called on blur
+email.markUntouched()
+
+email.enable()
+email.disable()
+
+email.setError('Email already taken')   // from a server response
+email.clearErrors()                     // clears server-set errors only
+```
+
+### `ControlOptions`
+
+```ts
+interface ControlOptions<T> {
+  validators?: SyncValidator<T>[];
+  asyncValidators?: AsyncValidator<T>[];
+  asyncDebounce?: number;     // default 300ms
+  disabled?: boolean;
+  updateOn?: 'change' | 'blur' | 'submit';
+}
+
+type SyncValidator<T>  = (value: T) => string | null;
+type AsyncValidator<T> = (value: T) => Promise<string | null>;
+```
+
+Each validator returns `null` for valid, or an error message string. Run order: sync validators in declaration order, then server errors, then async errors, then group-distributed errors.
+
+### Async validation
+
+```ts
+const username = control('', undefined, {
+  asyncValidators: [
+    async (v) => {
+      if (!v) return null;
+      const r = await fetch(`/api/check-username?u=${encodeURIComponent(v)}`);
+      return r.ok ? null : 'Username taken';
+    },
+  ],
+  asyncDebounce: 500,
+});
+
+// While the request is in flight:
+username.pending.value === true;
+username.valid.value === false;   // pending counts as not-yet-valid
+```
+
+Async validators are debounced (default 300ms) and race-safe — only the latest result wins.
+
+### Server-side errors
+
+When the server rejects a submission, surface its message via `setError()`:
+
+```ts
+async function onSubmit() {
+  try {
+    await api.signUp(email.value);
+  } catch (err) {
+    email.setError(err.message);   // shown in errors[]
+  }
+}
+```
+
+`setError()` errors are **automatically cleared on the next `setValue()`** — so the user just typing makes them disappear.
+
+---
+
+## `FormGroup<T>` / `group()` / `createForm()`
+
+A record of named controls. Aggregates their state.
+
+<FlintIsland tag="demo-form-group" label="Live signup form: cross-field validation, submit handling" />
+
+### Create
+
+```ts
+import { group, control } from '@flint/forms';
+
+const profile = group<{ email: string; displayName: string }>(
+  {
+    email:       control('', undefined, { validators: [emailValidator] }),
+    displayName: control('', undefined, { validators: [requiredValidator] }),
+  },
+);
+```
+
+`group(controls, options?)` returns a `FormGroup<T>`. `createForm()` is a longer alias kept for code-style preference.
+
+### Reactive properties
+
+| Property | Type | Description |
+|---|---|---|
+| `value` | `Signal<T>` | `{ [k]: control.value.value }` snapshot |
+| `valid` | `Signal<boolean>` | All children valid AND no group-level error |
+| `invalid` | `Signal<boolean>` | `!valid` |
+| `dirty` | `Signal<boolean>` | Some child dirty |
+| `touched` | `Signal<boolean>` | Some child touched |
+| `pending` | `Signal<boolean>` | Some child has async validators running |
+| `disabled` | `Signal<boolean>` | All children disabled |
+| `enabled` | `Signal<boolean>` | `!disabled` |
+| `submitting` | `Signal<boolean>` | True while `handleSubmit` callback is running |
+| `errors` | `Signal<readonly string[]>` | Group-level errors (set via `setError`) |
+| `error` | `Signal<string \| null>` | First group-level error |
+| `controls` | `{ [K]: AnyControl }` | Direct access to children |
+
+### Cross-field validation
+
+`GroupValidator<T>` returns either `null` (valid) or `Record<keyof T, string>` mapping fields to error messages. The group **distributes** those errors to each named child — they show up in `child.errors`:
+
+```ts
+const signup = group<{ password: string; confirm: string }>(
+  {
+    password: control(''),
+    confirm:  control(''),
+  },
+  {
+    validators: [
+      (v) => v.password !== v.confirm
+        ? { confirm: 'Passwords do not match' }
+        : null,
+    ],
+  },
+);
+
+// Errors land on signup.controls.confirm.errors
+```
+
+### Methods
+
+```ts
+profile.addControl('newField', control(''))
+profile.removeControl('newField')
+profile.contains('email')              // boolean
+
+profile.reset()                        // recursively reset all children
+profile.markAllTouched()               // typically before submit, to surface all errors
+profile.setError('General error')      // group-level
+profile.clearErrors()
+```
+
+### `handleSubmit()`
+
+The cleanest way to wire submission. Returns a `(SubmitEvent) => void` that:
+1. Calls `e.preventDefault()`
+2. Calls `markAllTouched()` so all errors become visible
+3. Aborts if `valid` is false
+4. Waits if any async validator is `pending`
+5. Sets `submitting=true`, calls your handler with the typed values, then resets `submitting`
+
+```ts
+@Component({ selector: 'signup-page', shadow: 'none' })
+export class SignupPage extends FlintElement {
+  form = group({
+    email: control(''),
+    password: control(''),
+  });
+
+  #onSubmit = this.form.handleSubmit(async (values) => {
+    await api.signUp(values);
+  });
+
+  render() {
+    return html`
+      <form @submit=${this.#onSubmit}>
+        ...
+        <button ?disabled=${() => this.form.submitting.value}>
+          ${() => this.form.submitting.value ? 'Submitting…' : 'Sign up'}
+        </button>
+      </form>
+    `;
+  }
+}
+```
+
+---
+
+## `FormArray<T>` / `array()`
+
+A dynamic list of controls. Use for tags, addresses, line items.
+
+<FlintIsland tag="demo-form-array" label="Live: add/remove tags, each is a validated FormControl" />
+
+### Create
+
+```ts
+import { array, control } from '@flint/forms';
+
+const tags = array<string>(
+  () => control('', undefined, {
+    validators: [(v) => v.trim() === '' ? 'Cannot be empty' : null],
+  }),
+  ['flint', 'web-components'],   // optional initial values
+);
+```
+
+`array(itemFactory, initial?)` — the factory is called every time a new item is added. Each item is its own `FormControl`, so it has its own validators and state.
+
+### Reactive properties
+
+| Property | Type | Description |
+|---|---|---|
+| `controls` | `Signal<readonly FormControl<T>[]>` | The list of controls |
+| `value` | `Signal<readonly T[]>` | Snapshot of every child's value |
+| `length` | `Signal<number>` | Same as `controls.value.length` |
+| `valid` | `Signal<boolean>` | All children valid |
+| `invalid`, `dirty`, `touched`, `pending`, `disabled`, `enabled` | `Signal<boolean>` | Aggregated from children |
+| `errors`, `error` | — | Array-level errors (set via `setError`) |
+
+### Methods
+
+```ts
+tags.at(0)              // FormControl<T> | undefined
+tags.push('newTag')     // appends a new factory-built control with this value
+tags.insert(0, 'top')   // insert at index
+tags.removeAt(2)
+tags.swap(0, 1)         // reorder
+tags.clear()            // empty
+tags.reset()            // back to initial values
+tags.setError('Too few tags')
+tags.clearErrors()
+```
+
+---
+
+## `<form-field>` (FormField)
+
+A Web Component that wraps a slotted native `<input>` / `<textarea>` / `<select>` and auto-wires it to a `FormControl`. Saves you from repeating the `.value=` / `@input=` / `@blur=` ceremony.
+
+<FlintIsland tag="demo-form-field" label="Live: native inputs auto-bound by <form-field>" />
+
+```ts
+import { control, FormField } from '@flint/forms';
+
+const username = control('', undefined, {
+  validators: [(v) => v.length < 3 ? 'Must be at least 3 chars' : null],
+});
+
+html`
+  <form-field .control=${username} label="Username" showErrorOn="touched">
+    <input placeholder="e.g. ada_lovelace" />
+  </form-field>
+`
+```
+
+### Inputs
+
+| Input | Type | Default | Description |
+|---|---|---|---|
+| `control` | `FormControl<unknown>` | `null` | The control to bind to |
+| `label` | `string` | `''` | Rendered above the input if non-empty |
+| `hint` | `string` | `''` | (Reserved for future use) |
+| `showErrorOn` | `'touched' \| 'always' \| 'submitted'` | `'touched'` | When to render the error message |
+
+### What it does
+
+On mount, finds the first `<input>`, `<textarea>`, or `<select>` inside its slot and:
+1. Sets the element's `value` and `disabled` from the control's signals
+2. Listens for `input` events → calls `control.setValue(target.value)`
+3. Listens for `blur` events → calls `control.markTouched()`
+4. Subscribes to `control.value` and `control.disabled` to keep the element in sync
+
+If the slotted input is added later (mutation), `<form-field>` re-binds via a `MutationObserver`.
+
+### Why a Web Component?
+
+It can interoperate with existing native forms libraries, third-party UI components (any element exposing `value`/`disabled`), and you get a clean DOM without wrapper divs.
+
+---
+
+## valibot integration
+
+[valibot](https://valibot.dev) is a tiny schema validator (~2 KB). `@flint/forms` ships an adapter:
+
+```ts
+import { object, string, email, minLength, parse } from 'valibot';
+import { control, group, valibotToValidator } from '@flint/forms';
+
+// Per-field schema
+const emailCtrl = control(
+  '',
+  string([email('Invalid email')]),
+);
+
+// Or as a manual validator
+const passwordSchema = string([minLength(8, 'At least 8 characters')]);
+const passwordCtrl = control('', undefined, {
+  validators: [valibotToValidator(passwordSchema)],
+});
+```
+
+`valibotToValidator(schema)` returns `SyncValidator<T>` — the first issue's `message` becomes the error string.
+
+For **whole-form** validation:
+
+```ts
+import { object } from 'valibot';
+
+const FormSchema = object({
+  email: string([email()]),
+  password: string([minLength(8)]),
+});
+
+const form = group({
+  email: control('', undefined, { validators: [valibotToValidator(string([email()]))] }),
+  password: control('', undefined, { validators: [valibotToValidator(string([minLength(8)]))] }),
+});
+```
+
+The cleaner pattern is per-field schemas — a single object schema is hard to map back to `Record<field, message>` without extra tooling.
+
+---
+
+## Exported types
+
+```ts
+type SyncValidator<T>          = (value: T) => string | null;
+type AsyncValidator<T>         = (value: T) => Promise<string | null>;
+type GroupValidator<T>         = (value: T) => Record<string, string> | null;
+type AsyncGroupValidator<T>    = (value: T) => Promise<Record<string, string> | null>;
+type UpdateOn                  = 'change' | 'blur' | 'submit';
+
+interface ControlOptions<T>    { validators?, asyncValidators?, asyncDebounce?, disabled?, updateOn? }
+interface GroupOptions<T>      { validators?, asyncValidators?, updateOn? }
+interface ArrayOptions<T>      { validators?, minLength?, maxLength?, updateOn? }
+```
+
+---
+
+## Common patterns
+
+### Reset to a new baseline
+
+```ts
+// User saves successfully — make current values the new "pristine" state
+form.controls.email.reset(form.controls.email.value.value);
+```
+
+### Disable while submitting
+
+```ts
+const onSubmit = form.handleSubmit(async (values) => {
+  // submitting=true here; you don't need to disable manually
+  await api.save(values);
+});
+
+// In template:
+html`<input ?disabled=${() => form.submitting.value} ... />`
+```
+
+### Conditional validators
+
+Add/remove validators by replacing the control:
+
+```ts
+const tier = signal<'free' | 'pro'>('free');
+effect(() => {
+  if (tier.value === 'pro') {
+    form.addControl('billingAddress', control('', undefined, { validators: [requiredValidator] }));
+  } else {
+    form.removeControl('billingAddress');
+  }
+});
+```
+
+### Server-distributed errors
+
+Map a 422 response to controls:
+
+```ts
+try {
+  await api.save(form.value.value);
+} catch (e) {
+  if (e.status === 422 && e.fieldErrors) {
+    for (const [k, msg] of Object.entries(e.fieldErrors)) {
+      form.controls[k]?.setError(msg);
+    }
+  }
+}
+```
+
+---
+
+## Common mistakes
+
+- **Trying to write `email.value = '...'`** — `value` is a read-only `Signal`. Use `email.setValue('...')`.
+- **Forgetting `markTouched()` before showing errors** — most apps use `showErrorOn="touched"` (the `<form-field>` default) so users don't see a flash of errors before they've typed.
+- **Mutating `tags.value.value` array in place** — `value` reflects derived state from controls. Modify via `tags.push()`, `tags.removeAt()`.
+- **Async validators without debounce** — fires a request per keystroke. Use the default `asyncDebounce: 300` or higher.
+- **Schema applied to a `group()`** — the factory `group()` doesn't accept a schema. Apply schemas per-control instead.

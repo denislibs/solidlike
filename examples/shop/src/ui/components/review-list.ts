@@ -1,8 +1,7 @@
 import { Component, FlintElement, html, input } from '@flint/core';
 import type { Review } from '../../domain/review.js';
-import './review-card.js';
-
-@Component({ selector: 'review-list', shadow: 'none' })
+import { ReviewCard } from './review-card.js';
+@Component({ selector: 'review-list', shadow: 'none', imports: [ReviewCard] })
 export class ReviewList extends FlintElement {
   reviews = input<Review[]>([], { type: Array });
 

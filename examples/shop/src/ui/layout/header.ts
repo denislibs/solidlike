@@ -1,14 +1,13 @@
-import { Component, FlintElement, html, signal, inject } from '@flint/core';
+import { Component, FlintElement, html, signal, inject, effect } from '@flint/core';
 import type { OnMount, OnUnmount } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { FavoritesService } from '../../application/favorites.service.js';
 import { OrderService } from '../../application/order.service.js';
 import { CatalogService } from '../../application/catalog.service.js';
 import { RouterService } from '@flint/router';
-import '../components/category-menu.js';
-import '../components/user-menu.js';
-
-@Component({ selector: 'app-header', shadow: 'none' })
+import { CategoryMenu } from '../components/category-menu.js';
+import { UserMenu } from '../components/user-menu.js';
+@Component({ selector: 'app-header', shadow: 'none', imports: [CategoryMenu, UserMenu] })
 export class AppHeader extends FlintElement implements OnMount, OnUnmount {
   #cart = inject(CartService);
   #favorites = inject(FavoritesService);
@@ -21,7 +20,7 @@ export class AppHeader extends FlintElement implements OnMount, OnUnmount {
 
   onMount() {
     document.addEventListener('click', this.#onDocClick);
-    this.effect(() => {
+    effect(() => {
       const path = this.#router.route.value?.path ?? null;
       if (this.#lastPath !== null && path !== this.#lastPath) {
         this.#menuOpen.value = false;
