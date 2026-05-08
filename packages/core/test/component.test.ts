@@ -616,6 +616,91 @@ describe('imports + dev warning (registration)', () => {
     warnSpy.mockRestore();
   });
 
+  it('slot content does not trigger a warning on the parent', async () => {
+    // Wrapper with a default <slot>. Page puts an unknown tag inside it.
+    // The page should NOT warn — slot content is a black box from the
+    // page's POV (the wrapper owns what gets projected).
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    @Component({ selector: 'wrap-slot-1', shadow: 'none' })
+    class Wrapper extends ComponentBase {
+      render() { return html`<div class="wrap"><slot></slot></div>`; }
+    }
+    @Component({ selector: 'page-slot-1', shadow: 'none', imports: [Wrapper] })
+    class Page extends ComponentBase {
+      render() {
+        return html`
+          <wrap-slot-1>
+            <unknown-passthrough></unknown-passthrough>
+          </wrap-slot-1>
+        `;
+      }
+    }
+    void Page;
+    await flushMicrotasks();
+
+    const el = document.createElement('page-slot-1');
+    document.body.appendChild(el);
+
+    // No warning even though <unknown-passthrough> is unregistered —
+    // it's slot content of <wrap-slot-1>, not page-slot-1's territory.
+    const calls = warnSpy.mock.calls.filter((c) =>
+      String(c[0] ?? '').includes('unknown-passthrough'),
+    );
+    expect(calls.length).toBe(0);
+    warnSpy.mockRestore();
+  });
+
+  it('does not warn for tags inside an imported child component', async () => {
+    // The wrapper's rendered template uses <inner-detail-1> (which is in
+    // the wrapper's own imports). The page's validator should NOT descend
+    // into the wrapper to check its internals.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    @Component({ selector: 'inner-detail-1', shadow: 'none' })
+    class Inner extends ComponentBase {
+      render() { return html`<span>inner</span>`; }
+    }
+    @Component({ selector: 'wrap-detail-1', shadow: 'none', imports: [Inner] })
+    class Wrapper extends ComponentBase {
+      render() { return html`<inner-detail-1></inner-detail-1>`; }
+    }
+    @Component({ selector: 'page-detail-1', shadow: 'none', imports: [Wrapper] })
+    class Page extends ComponentBase {
+      render() { return html`<wrap-detail-1></wrap-detail-1>`; }
+    }
+    void Page;
+    await flushMicrotasks();
+
+    const el = document.createElement('page-detail-1');
+    document.body.appendChild(el);
+
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it('still warns when a top-level tag in this component is missing', async () => {
+    // Sanity: the relaxation only affects descent. Direct children of
+    // this component's rendered template are still validated.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    @Component({ selector: 'page-direct-1', shadow: 'none' })
+    class Page extends ComponentBase {
+      render() { return html`<missing-direct></missing-direct>`; }
+    }
+    void Page;
+    await flushMicrotasks();
+
+    const el = document.createElement('page-direct-1');
+    document.body.appendChild(el);
+
+    const calls = warnSpy.mock.calls.filter((c) =>
+      String(c[0] ?? '').includes('missing-direct'),
+    );
+    expect(calls.length).toBeGreaterThan(0);
+    warnSpy.mockRestore();
+  });
+
   it('setDevMode(false) silences the warning', async () => {
     const { setDevMode } = await import('../src/dev.js');
     const { _resetWarnings } = await import('../src/dev.js');

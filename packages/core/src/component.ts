@@ -162,9 +162,17 @@ export abstract class Component extends HTMLElement {
 
       if (lightChildren !== null) projectLightDomSlots(this, lightChildren);
 
-      // Dev-only: log a warning for any custom-element-named tag in our
-      // rendered subtree that isn't registered. Catches missing imports.
-      validateRegisteredTags(useShadow ? this.shadowRoot! : this, config.selector);
+      // Dev-only: walk our rendered subtree and warn about custom-element
+      // tags that aren't registered. We exclude light-DOM children captured
+      // before mount — those came from the parent's render and are its
+      // responsibility, not ours. The walker also stops at custom elements
+      // (their own validator handles their template), so slot-projected
+      // content inside child components never triggers warnings here.
+      validateRegisteredTags(
+        useShadow ? this.shadowRoot! : this,
+        config.selector,
+        lightChildren !== null ? new Set<Node>(lightChildren) : undefined,
+      );
     }
 
     if (typeof (this as unknown as Partial<OnMount>).onMount === 'function') {

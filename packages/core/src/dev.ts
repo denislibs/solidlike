@@ -35,21 +35,48 @@ export function _resetWarnings(): void {
 
 /**
  * Walk a host's rendered subtree, log a warning for every custom-element-named
- * tag (contains a dash) that hasn't been registered yet. This catches the
+ * tag (contains a dash) that hasn't been registered yet. Catches the
  * "forgot to add to imports" mistake at first paint, with one warning per
  * unique tag name.
+ *
+ * Scope rules:
+ * - Walk descends through native HTML elements, but **stops at custom
+ *   elements** (their internal tags are their own component's responsibility).
+ *   This makes slot pass-through transparent: when `<my-page>` puts content
+ *   inside `<my-card>`, the page's validator visits `<my-card>` and skips
+ *   descent — slot-projected children inside the card never blame the page.
+ * - Light-DOM children captured before mount (passed via `excludeNodes`)
+ *   are also skipped. They came from the parent's render — the parent is
+ *   responsible for them. The receiving component never validates slot
+ *   content it didn't itself produce.
  */
-export function validateRegisteredTags(host: Element | ShadowRoot, ownerSelector: string): void {
+export function validateRegisteredTags(
+  host: Element | ShadowRoot,
+  ownerSelector: string,
+  excludeNodes?: ReadonlySet<Node>,
+): void {
   if (!devMode) return;
   if (typeof customElements === 'undefined') return;
-  const all = host.querySelectorAll('*');
-  for (const el of all) {
-    const tag = el.tagName.toLowerCase();
-    if (!tag.includes('-')) continue;
-    if (customElements.get(tag) != null) continue;
-    warnOnce(
-      `unknown:${tag}:${ownerSelector}`,
-      `<${tag}> is not registered. <${ownerSelector}> uses it but didn't list it in imports: [...]. Add the class to imports, or import the module that defines it.`,
-    );
-  }
+
+  const visit = (parent: Element | ShadowRoot): void => {
+    for (const child of parent.children) {
+      if (excludeNodes && excludeNodes.has(child)) continue;
+      const tag = child.tagName.toLowerCase();
+      const isCustom = tag.includes('-');
+      if (isCustom) {
+        if (customElements.get(tag) == null) {
+          warnOnce(
+            `unknown:${tag}:${ownerSelector}`,
+            `<${tag}> is not registered. <${ownerSelector}> uses it but didn't list it in imports: [...]. Add the class to imports, or import the module that defines it.`,
+          );
+        }
+        // Don't descend into custom elements — their own connectedCallback
+        // validates their template independently.
+        continue;
+      }
+      visit(child);
+    }
+  };
+
+  visit(host);
 }
