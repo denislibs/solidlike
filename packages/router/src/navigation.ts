@@ -6,6 +6,7 @@ import type {
   Route, RouteLocation, RouteRecord, NavigationResult, ScrollPosition
 } from './types.js';
 import type { Router } from './create-router.js';
+import { ensureRegisteredDeep } from '@flint/core';
 import type { Component } from '@flint/core';
 
 export function resolveLocation(routes: RouteRecord[], to: string | RouteLocation): Route | null {
@@ -148,6 +149,10 @@ async function navigateImpl(
     } else {
       record._resolved = comp as typeof Component;
     }
+    // Force-register the resolved component (and its imports). Route targets
+    // aren't listed in any parent's `imports`, so we anchor them here at
+    // resolve time. Idempotent — no-op if already registered.
+    if (record._resolved) ensureRegisteredDeep(record._resolved);
   }
 
   // 4. Save current scroll on history.state so back-nav can restore it.
