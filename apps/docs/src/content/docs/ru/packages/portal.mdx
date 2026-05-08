@@ -151,13 +151,18 @@ const handle2 = portal(html`<div>...</div>`, { target: someElement });
 ## Декларативное API: `<flint-portal>`
 
 ```ts
-import '@flint/portal';   // side-effect: регистрирует <flint-portal>
+import { FlintPortal } from '@flint/portal';
 
-html`
-  <flint-portal to="body">
-    <div class="modal">...</div>
-  </flint-portal>
-`
+@Component({ selector: 'my-page', shadow: 'none', imports: [FlintPortal] })
+class MyPage extends FlintElement {
+  render() {
+    return html`
+      <flint-portal to="body">
+        <div class="modal">...</div>
+      </flint-portal>
+    `;
+  }
+}
 ```
 
 Элемент захватывает light-DOM детей при connect, перемещает их в свежий контейнер, append'нутый под селектор `to`, и удаляет контейнер при disconnect.
@@ -252,7 +257,7 @@ html`
 
 ```ts
 import { portal } from '@flint/portal';
-import '@flint/animations';
+import { FlintTransition } from '@flint/animations';
 
 class ModalDemo extends FlintElement implements OnMount {
   open = signal(false);

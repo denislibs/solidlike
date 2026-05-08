@@ -310,17 +310,23 @@ Web Component, который оборачивает slotted нативный `<
 <FlintIsland tag="demo-form-field" label="Живое: нативные input'ы авто-связаны через <form-field>" />
 
 ```ts
+import { Component, FlintElement, html } from '@flint/core';
 import { control, FormField } from '@flint/forms';
 
-const username = control('', undefined, {
-  validators: [(v) => v.length < 3 ? 'Минимум 3 символа' : null],
-});
+@Component({ selector: 'signup-form', shadow: 'none', imports: [FormField] })
+class SignupForm extends FlintElement {
+  username = control('', undefined, {
+    validators: [(v) => v.length < 3 ? 'Минимум 3 символа' : null],
+  });
 
-html`
-  <form-field .control=${username} label="Username" showErrorOn="touched">
-    <input placeholder="например, ada_lovelace" />
-  </form-field>
-`
+  render() {
+    return html`
+      <form-field .control=${this.username} label="Username" showErrorOn="touched">
+        <input placeholder="например, ada_lovelace" />
+      </form-field>
+    `;
+  }
+}
 ```
 
 ### Inputs

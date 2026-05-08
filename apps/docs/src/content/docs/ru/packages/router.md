@@ -12,8 +12,9 @@ pnpm add @flint/router
 ## Setup
 
 ```ts
+import { bootstrap } from '@flint/core';
 import { createRouter } from '@flint/router';
-import './pages/app-root.js';   // ваш <app-root> custom element
+import { AppRoot } from './pages/app-root.js';
 
 createRouter([
   { path: '/',              component: () => import('./pages/home.js') },
@@ -25,12 +26,35 @@ createRouter([
   { path: '/:pathMatch(.*)*', component: () => import('./pages/not-found.js') },
 ]);
 
-document.body.append(document.createElement('app-root'));
+bootstrap(AppRoot);
 ```
 
 `createRouter()` возвращает `RouterService` и **одновременно регистрирует его в корневом injector'е** — любой компонент может сделать `inject(RouterService)`.
 
 Сигнатура: `createRouter(routes, options?)` — `routes` идёт **первым** позиционным аргументом, не вложенным в options.
+
+`AppRoot` — ваш топ-уровневый компонент (обычно рендерит `<router-outlet>` и обвязку). Должен задекларировать `RouterOutlet` в своём `imports`:
+
+```ts
+import { Component, FlintElement, html } from '@flint/core';
+import { RouterOutlet } from '@flint/router';
+
+@Component({
+  selector: 'app-root',
+  shadow: 'none',
+  imports: [RouterOutlet],
+})
+export class AppRoot extends FlintElement {
+  render() {
+    return html`
+      <header>...</header>
+      <main><router-outlet></router-outlet></main>
+    `;
+  }
+}
+```
+
+То же правило для `<router-link>` — каждая страница, использующая его, должна задекларировать `RouterLink` в своём `imports`. Нет никакой неявной регистрации.
 
 ---
 

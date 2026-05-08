@@ -12,8 +12,9 @@ pnpm add @flint/router
 ## Setup
 
 ```ts
+import { bootstrap } from '@flint/core';
 import { createRouter } from '@flint/router';
-import './pages/app-root.js';   // your <app-root> custom element
+import { AppRoot } from './pages/app-root.js';
 
 createRouter([
   { path: '/',              component: () => import('./pages/home.js') },
@@ -25,12 +26,35 @@ createRouter([
   { path: '/:pathMatch(.*)*', component: () => import('./pages/not-found.js') },
 ]);
 
-document.body.append(document.createElement('app-root'));
+bootstrap(AppRoot);
 ```
 
 `createRouter()` returns a `RouterService` and **simultaneously provides it in the root injector**, so any component can `inject(RouterService)`.
 
 The signature is `createRouter(routes, options?)` — note `routes` is the **first** positional argument, not nested under an options object.
+
+`AppRoot` is your top-level component (typically renders `<router-outlet>` and chrome). It must declare `RouterOutlet` in its `imports`:
+
+```ts
+import { Component, FlintElement, html } from '@flint/core';
+import { RouterOutlet } from '@flint/router';
+
+@Component({
+  selector: 'app-root',
+  shadow: 'none',
+  imports: [RouterOutlet],
+})
+export class AppRoot extends FlintElement {
+  render() {
+    return html`
+      <header>...</header>
+      <main><router-outlet></router-outlet></main>
+    `;
+  }
+}
+```
+
+Same rule for `<router-link>` — every page that uses it must declare `RouterLink` in its `imports`. There is no implicit registration anywhere.
 
 ---
 

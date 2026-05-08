@@ -1,13 +1,15 @@
 ---
 title: Quickstart
-description: Build your first reactive Flint component in five minutes.
+description: Build your first reactive Flint component in five minutes — explicit, no magic.
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
 
-This guide walks you from zero to a working reactive component in about five minutes. We'll use no build step at all — just an HTML file and a `<script type="module">`.
+This guide walks you from zero to a working reactive component in about five minutes. Flint is **explicit by design**: every component you use is declared, every registration is intentional, no implicit module-load side effects.
 
-## Option A — zero-config, in a single HTML file
+<FlintIsland tag="demo-counter" label="The thing we'll build (live, in this page)" />
+
+## A single HTML file
 
 Save this as `index.html` and open it in any modern browser.
 
@@ -17,7 +19,7 @@ Save this as `index.html` and open it in any modern browser.
 <title>My first Flint app</title>
 
 <script type="module">
-  import { Component, FlintElement, html, signal } from 'https://esm.sh/@flint/core';
+  import { Component, FlintElement, html, signal, bootstrap } from 'https://esm.sh/@flint/core';
 
   @Component({ selector: 'my-counter', shadow: 'none' })
   class MyCounter extends FlintElement {
@@ -30,18 +32,18 @@ Save this as `index.html` and open it in any modern browser.
       `;
     }
   }
-</script>
 
-<my-counter></my-counter>
+  bootstrap(MyCounter);
+</script>
 ```
 
-Open the file. Click the buttons. The number updates without any rerender, mount/unmount, or diff.
+Open the file. Click the buttons. The number updates — no rerender, no mount/unmount, no diff.
 
-<FlintIsland tag="demo-counter" label="The same component, running in this page" />
+`bootstrap(MyCounter)` is the entry point. It registers `<my-counter>` with the browser, creates the element, and appends it to `document.body`.
 
-## Option B — full project with pnpm + Vite
+## A real project
 
-When you want HMR, type-checking, and routing, scaffold a real project:
+For HMR, type-checking, routing, and modular layout, scaffold a real project:
 
 ```bash
 pnpm create flint-app my-app
@@ -50,7 +52,7 @@ pnpm dev
 ```
 
 The starter ships with:
-- `@flint/core` — signals, components, templates, DI
+- `@flint/core` — signals, components, templates, DI, **`bootstrap`**
 - `@flint/router` — client-side routing
 - TypeScript with `verbatimModuleSyntax`
 - Vite for HMR
@@ -59,42 +61,105 @@ The starter ships with:
 `create-flint-app` is on the near-term roadmap. Until it lands, copy the `examples/shop/` folder from the [monorepo](https://github.com/flint-fw/flint) and rename.
 :::
 
-## What you just wrote, line by line
+A typical `main.ts` in a real project:
 
 ```ts
-import { Component, FlintElement, html, signal } from '@flint/core';
+import { bootstrap } from '@flint/core';
+import { createRouter } from '@flint/router';
+import { routes } from './routes.js';
+import { AppRoot } from './app-root.js';
+
+createRouter(routes);
+bootstrap(AppRoot);
 ```
-- `Component` — class decorator that wires the class up as a custom element
-- `FlintElement` — base class extending `HTMLElement`
-- `html` — tagged template literal that produces a `TemplateResult`
-- `signal` — reactive container; `.value` reads/writes
+
+`AppRoot` is your top-level component. Everything below it is registered transitively via its `imports: [...]` declaration.
+
+## How registration works
+
+This is the part most frameworks hide. Flint makes it explicit:
+
+1. **Decorating with `@Component({ selector: 'foo' })` does NOT register `<foo>`.** It only stores the component's config.
+2. **Registration happens when:**
+   - The class is in another component's `imports: [...]` and that component mounts (transitive — children of children too).
+   - The class is the root passed to `bootstrap(AppRoot)`.
+   - You call `ensureRegistered(MyClass)` directly (rare; for tests, lazy routes, library code).
+
+The result: by reading any component's `imports` field, you know **exactly** which child components it uses. No globals, no side-effect imports.
+
+## A two-component example
+
+```ts
+import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
+
+@Component({ selector: 'fancy-button', shadow: 'none' })
+class FancyButton extends FlintElement {
+  render() {
+    return html`<button class="rounded bg-orange-500 text-white px-3 py-1"><slot></slot></button>`;
+  }
+}
+
+@Component({
+  selector: 'app-counter',
+  shadow: 'none',
+  imports: [FancyButton],   // ← declared here
+})
+class AppCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return html`
+      <fancy-button @click=${() => this.count.value++}>
+        Clicked ${this.count} times
+      </fancy-button>
+    `;
+  }
+}
+
+bootstrap(AppCounter);
+```
+
+`AppCounter` declares it uses `FancyButton`. When `bootstrap(AppCounter)` runs:
+1. It walks `AppCounter`'s `imports` recursively — registers `FancyButton` synchronously
+2. Registers `AppCounter`
+3. Creates `<app-counter>` and appends to `document.body`
+4. Mounts the tree
+
+If you forget `imports: [FancyButton]`, dev mode prints:
+```
+[Flint] <fancy-button> is used in <app-counter>'s template but not declared
+in its imports: [...]. Add the class to imports.
+```
+
+That's the **only** way the warning happens — there's no global registry that "happens to have it". The framework tells you exactly what's missing.
+
+## Walk through the counter
+
+```ts
+import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
+```
+Five named imports. No side-effect imports anywhere.
 
 ```ts
 @Component({ selector: 'my-counter', shadow: 'none' })
 ```
-The selector must contain a dash (Custom Elements requirement). `shadow: 'none'` opts out of Shadow DOM so global CSS like Tailwind works directly.
+Stores config. The selector must contain a dash (Custom Elements requirement). `shadow: 'none'` opts out of Shadow DOM so global CSS works directly.
 
 ```ts
-count = signal(0);
-```
-A class field. Each instance of `<my-counter>` gets its own signal.
-
-```ts
-render() {
-  return html`
-    <button @click=${() => this.count.value--}>−</button>
-    <span>${this.count}</span>
-    <button @click=${() => this.count.value++}>+</button>
-  `;
+class MyCounter extends FlintElement {
+  count = signal(0);
+  render() { ... }
 }
 ```
-- `@click=${fn}` — event listener
-- `${this.count}` — passing a signal directly subscribes the text node to it
-- The result is a *template*, not a DOM tree — Flint mounts it once, then updates only the parts that change
+A class field. Each `<my-counter>` instance gets its own signal.
+
+```ts
+bootstrap(MyCounter);
+```
+Registers `<my-counter>`, creates an instance, appends it to `document.body`. This is **the** entry point.
 
 ## Where to go next
 
 - **[Signals](/en/core/signals/)** — `signal`, `derived`, `effect`, `untrack`
-- **[Components](/en/core/components/)** — lifecycle, props, events, refs
-- **[Templates](/en/core/templates/)** — bindings, properties, refs in detail
+- **[Components](/en/core/components/)** — lifecycle, props, events, refs, the `imports` field
+- **[Composition](/en/core/composition/)** — slots, children, how parent and child responsibilities split
 - **[Counter recipe](/en/recipes/counter/)** — the same example fully unpacked

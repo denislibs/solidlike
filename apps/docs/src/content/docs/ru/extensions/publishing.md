@@ -46,43 +46,53 @@ my-flint-component/
 
 - **`type: "module"`** — только ESM
 - **`peerDependencies`** на `@flint/core`, чтобы потребитель контролировал версию
-- **`sideEffects: false`** — но **только если** их действительно нет. **Компоненты с side-effect декораторами `@Component` имеют side-эффекты** — выставляйте `["./src/**/*.ts", "./dist/**/*.js"]`.
+- **`sideEffects: false`** — Flint-компоненты **не имеют side-эффектов при загрузке модуля**. Декоратор `@Component` только сохраняет config, не регистрирует элемент. Поэтому `sideEffects: false` — корректное значение, бандлеры могут tree-shake-нуть неиспользуемые экспорты.
 - **`files`** — что попадёт в npm-tarball, держит его маленьким
 
-## Side-эффекты и tree-shaking
+## Tree-shaking и явные импорты
 
-Декоратор `@Component({ selector: 'my-thing' })` **регистрирует custom-элемент при импорте**. Это побочный эффект.
+Это намеренное дизайн-решение фреймворка: **импорт класса Flint-компонента сам по себе ничего не делает**. Элемент регистрируется в браузере только когда потребитель:
 
-Если бездумно выставить `sideEffects: false`, бандлеры могут tree-shake-нуть компонент, когда потребитель пишет `import { MyThing } from '@you/my-flint-component'`, но прямо на него не ссылается (а реальная регистрация — в side-эффекте).
+- перечисляет ваш класс в своём `imports: [...]`, ИЛИ
+- вызывает `bootstrap(YourClass)` (если ваш класс — корень приложения), ИЛИ
+- вызывает `ensureRegistered(YourClass)` напрямую
 
-Два варианта:
+Что это значит:
 
-**A) Пометить модуль компонента как side-effecting:**
+- ✅ `sideEffects: false` безопасно — ваша библиотека дружит с tree-shaking
+- ✅ Потребитель может импортить сотню имён классов из пакета, в registry попадут только те, что реально используются
+- ✅ Никаких гонок порядка загрузки модулей
 
-```json
-{
-  "sideEffects": ["./dist/my-component.js", "./src/my-component.ts"]
-}
-```
-
-**B) Сделать отдельный «register» entrypoint**, который потребитель явно импортит:
-
-```json
-{
-  "exports": {
-    ".": "./dist/index.js",                    // чистые экспорты, без эффектов
-    "./register": "./dist/register.js"         // регистрирует элемент
-  },
-  "sideEffects": ["./dist/register.js"]
-}
-```
+Ваша задача как издателя — просто **экспортировать класс как named-экспорт**:
 
 ```ts
-// dist/register.js
-import './my-component.js';                    // импорт ради side-эффекта
+// my-component.ts
+import { Component, FlintElement, html } from '@flint/core';
+
+@Component({ selector: 'my-thing', shadow: 'none' })
+export class MyThing extends FlintElement {
+  render() { return html`<div>Hi</div>`; }
+}
+
+// index.ts
+export { MyThing } from './my-component.js';
 ```
 
-Потребитель либо `import '@you/my-flint-component/register'`, либо импортирует класс напрямую.
+Потребитель пишет:
+
+```ts
+import { Component, FlintElement, html } from '@flint/core';
+import { MyThing } from '@you/my-flint-component';
+
+@Component({
+  selector: 'my-page',
+  shadow: 'none',
+  imports: [MyThing],   // ← так оно регистрируется
+})
+export class MyPage extends FlintElement {
+  render() { return html`<my-thing></my-thing>`; }
+}
+```
 
 ## Типы
 

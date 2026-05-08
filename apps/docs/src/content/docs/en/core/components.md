@@ -31,13 +31,9 @@ interface ComponentConfig {
 }
 ```
 
-### `imports`
+### `imports` — required for every child component
 
-Other Flint component classes used in this component's template. Listing them here:
-
-1. **Forces a real ESM import** — no `import './foo.js'` side-effect-only lines
-2. **Guarantees synchronous registration** before this component renders, so nested custom elements upgrade immediately
-3. **Documents the dependency graph** — the dev-mode warning catches unknown tags by checking against this list
+Every custom-element tag your template uses (the ones with a `-` in the name) **must** correspond to a class listed in `imports`. There is no implicit auto-registration anywhere — listing in `imports` is **how** the framework registers the tag with the browser.
 
 ```ts
 import { Component, FlintElement, html } from '@flint/core';
@@ -47,7 +43,7 @@ import { Pagination } from './pagination.js';
 @Component({
   selector: 'product-list',
   shadow: 'none',
-  imports: [ProductCard, Pagination],
+  imports: [ProductCard, Pagination],   // ← every <tag> below must be here
 })
 export class ProductList extends FlintElement {
   render() {
@@ -59,9 +55,50 @@ export class ProductList extends FlintElement {
 }
 ```
 
-Recursive: imports of an imported component are also force-registered. Listing top-level components is enough — transitive dependencies are picked up automatically.
+Three things `imports` does:
 
-In dev mode (default), if you reference a custom-element-named tag in your template that isn't registered, Flint prints a one-time console warning: `<some-tag> is not registered. <product-list> uses it but didn't list it in imports`. Disable in production with `setDevMode(false)` from `@flint/core`.
+1. **Registers the tag with the browser.** When this component mounts, every class in `imports` is force-registered via `customElements.define()` — recursively for their `imports` too. By the time the template renders, all child custom elements are valid.
+2. **Documents the dependency graph.** Reading the `imports` array tells you exactly which child components this one uses. No globals to inspect.
+3. **Catches typos in dev.** If you write `<product-cardd>` but only `ProductCard` is in `imports`, dev mode prints:
+   ```
+   [Flint] <product-cardd> is used in <product-list>'s template but not declared
+   in its imports: [...]. Add the class to imports.
+   ```
+
+Disable the warning in production with `setDevMode(false)` from `@flint/core`.
+
+### Tags from packages — same rule
+
+Components from `@flint/router`, `@flint/forms`, `@flint/animations`, etc. are no different. Use `<router-link>` in your template? List `RouterLink` in `imports`:
+
+```ts
+import { Component, FlintElement, html } from '@flint/core';
+import { RouterLink } from '@flint/router';
+
+@Component({
+  selector: 'site-header',
+  shadow: 'none',
+  imports: [RouterLink],
+})
+export class SiteHeader extends FlintElement {
+  render() {
+    return html`
+      <header>
+        <router-link to="/">Home</router-link>
+        <router-link to="/products">Products</router-link>
+      </header>
+    `;
+  }
+}
+```
+
+Importing a package does **not** register its components globally. The class must be in some `imports` declaration in your code (or registered via `bootstrap()` / `ensureRegistered()`).
+
+### Transitive registration
+
+If `<product-list>` imports `[ProductCard]`, and `ProductCard` itself imports `[FavoriteButton, PriceTag]`, you only need to list `ProductCard` in `<product-list>`'s `imports`. The framework recursively registers the whole graph.
+
+Listing only what your **own template** uses is enough. Don't list grandchildren — that would leak implementation details of `ProductCard` into `ProductList`.
 
 ### Selector rules
 
@@ -97,6 +134,40 @@ import { css } from '@flint/core';
   styles: css`button { background: orange; }`,
 })
 ```
+
+## Mounting your app — `bootstrap()`
+
+A Flint app has exactly one root anchor: a single `bootstrap(RootClass)` call at startup. It registers the root and its transitive `imports`, creates the element, and appends it to a host.
+
+```ts
+import { bootstrap } from '@flint/core';
+import { createRouter } from '@flint/router';
+import { routes } from './routes.js';
+import { AppRoot } from './app-root.js';
+
+createRouter(routes);
+bootstrap(AppRoot);                    // → appends to document.body
+// bootstrap(AppRoot, '#app');         // → CSS selector
+// bootstrap(AppRoot, someElement);    // → Element instance
+```
+
+`bootstrap` is the **only** explicit entry point. Once called, the rest of your tree comes alive through `imports` declarations — no further globals, no further side effects.
+
+### Library / lazy-route situations
+
+Two niche cases where `imports` doesn't cover you:
+
+1. **Lazy route components** — they're loaded via `() => import('./page.js')`, so their class isn't in any parent's `imports` at startup. Register them explicitly when the router resolves them, or call `ensureRegistered(PageClass)` in `main.ts` for known routes.
+2. **Library code creating elements imperatively** — e.g., `document.createElement('my-toast')` from a service. Call `ensureRegistered(MyToast)` once during the service's setup.
+
+```ts
+import { ensureRegistered } from '@flint/core';
+import { ToastList } from './toast-list.js';
+
+ensureRegistered(ToastList);   // explicit; same effect as listing in some imports[]
+```
+
+That's the whole API: `bootstrap` for the root, `imports` for declared children, `ensureRegistered` for everything else.
 
 ## Lifecycle
 

@@ -46,43 +46,53 @@ Key points:
 
 - **`type: "module"`** — ESM only
 - **`peerDependencies`** for `@flint/core` so consumers control the version
-- **`sideEffects: false`** — but only if your package truly has none. **Components with side-effecting `@Component` decorators have side effects** — set this to `["./src/**/*.ts", "./dist/**/*.js"]` instead.
+- **`sideEffects: false`** — Flint components are **side-effect-free at module load**. The `@Component` decorator only stores config; it does not register the element. So `sideEffects: false` is correct — bundlers can tree-shake unused exports without breaking anything.
 - **`files`** lists what's published — keeps the npm tarball small
 
-## Side effects and tree-shaking
+## Tree-shaking and explicit imports
 
-The `@Component({ selector: 'my-thing' })` decorator **registers a custom element on import**. That's a side effect.
+This is one of the framework's deliberate design choices: **importing a Flint component class does nothing on its own**. The element is registered with the browser only when the consumer:
 
-If you set `sideEffects: false` carelessly, bundlers may tree-shake your component away when consumers `import { MyThing } from '@you/my-flint-component'` but never directly reference it (because the side effect is what mounts it).
+- lists your class in their component's `imports: [...]`, OR
+- calls `bootstrap(YourClass)` (if your class is the app root), OR
+- calls `ensureRegistered(YourClass)` directly
 
-Two options:
+This means:
 
-**A) Mark the component module as side-effecting:**
+- ✅ `sideEffects: false` is safe — your library plays nice with tree-shaking
+- ✅ Consumers can import a hundred class names from your package, only the ones they actually use end up in the registry
+- ✅ No race conditions on module load order
 
-```json
-{
-  "sideEffects": ["./dist/my-component.js", "./src/my-component.ts"]
-}
-```
-
-**B) Provide a separate "auto-register" entry point** consumers must import:
-
-```json
-{
-  "exports": {
-    ".": "./dist/index.js",                    // pure exports, no side effects
-    "./register": "./dist/register.js"         // registers the element
-  },
-  "sideEffects": ["./dist/register.js"]
-}
-```
+Your job as the publisher is just to **export the class as a named export**:
 
 ```ts
-// dist/register.js
-import './my-component.js';                    // side-effect import
+// my-component.ts
+import { Component, FlintElement, html } from '@flint/core';
+
+@Component({ selector: 'my-thing', shadow: 'none' })
+export class MyThing extends FlintElement {
+  render() { return html`<div>Hi</div>`; }
+}
+
+// index.ts
+export { MyThing } from './my-component.js';
 ```
 
-Consumers either `import '@you/my-flint-component/register'` or import the class directly.
+The consumer then writes:
+
+```ts
+import { Component, FlintElement, html } from '@flint/core';
+import { MyThing } from '@you/my-flint-component';
+
+@Component({
+  selector: 'my-page',
+  shadow: 'none',
+  imports: [MyThing],   // ← that's how it gets registered
+})
+export class MyPage extends FlintElement {
+  render() { return html`<my-thing></my-thing>`; }
+}
+```
 
 ## Types
 

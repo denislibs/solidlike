@@ -11,11 +11,7 @@ import FlintIsland from '../../../../components/FlintIsland.astro';
 pnpm add @flint/head
 ```
 
-```ts
-import '@flint/head';   // side-effect: registers <flint-head>
-```
-
-That's enough — `<flint-head>` is now a usable element anywhere in your app. The `HeadService` it depends on is auto-registered in the root injector on first inject.
+`<flint-head>` is a normal Flint Web Component — declare it in `imports: [...]` of every component that uses it. The `HeadService` it depends on is auto-registered in the root injector on first inject.
 
 ## Quick start
 
@@ -23,9 +19,9 @@ That's enough — `<flint-head>` is now a usable element anywhere in your app. T
 
 ```ts
 import { Component, FlintElement, html } from '@flint/core';
-import '@flint/head';
+import { FlintHead } from '@flint/head';
 
-@Component({ selector: 'product-page', shadow: 'none' })
+@Component({ selector: 'product-page', shadow: 'none', imports: [FlintHead] })
 export class ProductPage extends FlintElement {
   product = signal({ name: 'Sapphire Pendant', price: 199 });
 
@@ -286,7 +282,7 @@ const locale = signal<'en' | 'ru'>('en');
 ## Common mistakes
 
 - **Naming the input `title`** — would clash with `HTMLElement.title` (tooltip). Use `pageTitle`.
-- **Forgetting `import '@flint/head'`** — without the side-effect import, the `<flint-head>` element isn't registered.
+- **Forgetting to add `FlintHead` to `imports`** — the `<flint-head>` element won't be registered, and dev mode warns explicitly.
 - **Setting up `og` with a string** — it's an object with structured keys (`og.title`, `og.image`).
 - **Trying to read `<head>` and use it as state** — `@flint/head` is one-way (signal → DOM). Reading `document.head` directly bypasses the merging logic.
 - **Multiple canonicals** — only the latest contribution's `canonical` is rendered, by design (one canonical per page).

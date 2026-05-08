@@ -11,11 +11,7 @@ import FlintIsland from '../../../../components/FlintIsland.astro';
 pnpm add @flint/head
 ```
 
-```ts
-import '@flint/head';   // side-effect: регистрирует <flint-head>
-```
-
-Этого достаточно — `<flint-head>` теперь доступен как элемент. `HeadService`, на который он опирается, авто-регистрируется в корневом injector'е при первом inject.
+`<flint-head>` — обычный Flint Web Component. Декларируйте `FlintHead` в `imports: [...]` каждого компонента, который его использует. `HeadService` авто-регистрируется в корневом injector'е при первом inject.
 
 ## Быстрый старт
 
@@ -23,9 +19,9 @@ import '@flint/head';   // side-effect: регистрирует <flint-head>
 
 ```ts
 import { Component, FlintElement, html } from '@flint/core';
-import '@flint/head';
+import { FlintHead } from '@flint/head';
 
-@Component({ selector: 'product-page', shadow: 'none' })
+@Component({ selector: 'product-page', shadow: 'none', imports: [FlintHead] })
 export class ProductPage extends FlintElement {
   product = signal({ name: 'Sapphire Pendant', price: 199 });
 
@@ -286,7 +282,7 @@ const locale = signal<'en' | 'ru'>('en');
 ## Частые ошибки
 
 - **Назвать input `title`** — конфликт с `HTMLElement.title` (tooltip). Используйте `pageTitle`.
-- **Забыть `import '@flint/head'`** — без side-effect импорта элемент `<flint-head>` не зарегистрирован.
+- **Забыть добавить `FlintHead` в `imports`** — `<flint-head>` не будет зарегистрирован, dev-mode явно warning'ит.
 - **Передать `og` строкой** — это объект со структурированными ключами (`og.title`, `og.image`).
 - **Читать `<head>` и использовать как state** — `@flint/head` односторонний (сигнал → DOM). Прямое чтение `document.head` обходит логику слияния.
 - **Несколько canonical** — рендерится только последний вклад, по дизайну (одна canonical на страницу).

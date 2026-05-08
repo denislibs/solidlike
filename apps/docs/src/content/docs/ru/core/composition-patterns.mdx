@@ -188,10 +188,10 @@ html`
 // modal-shell.ts
 import { Component, FlintElement, html, input, output, effect } from '@flint/core';
 import { portal, type PortalHandle } from '@flint/portal';
-import '@flint/animations';
+import { FlintTransition } from '@flint/animations';
 import type { OnMount, OnUnmount } from '@flint/core';
 
-@Component({ selector: 'modal-shell', shadow: 'none' })
+@Component({ selector: 'modal-shell', shadow: 'none', imports: [FlintTransition] })
 export class ModalShell extends FlintElement implements OnMount, OnUnmount {
   open = input<boolean>(false);
   closed = output<void>();

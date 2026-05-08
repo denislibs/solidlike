@@ -31,13 +31,9 @@ interface ComponentConfig {
 }
 ```
 
-### `imports`
+### `imports` — обязательно для каждого дочернего компонента
 
-Другие классы Flint-компонентов, используемые в шаблоне. Перечисление их здесь:
-
-1. **Принуждает к реальному ESM-импорту** — никаких `import './foo.js'` исключительно ради side-effect
-2. **Гарантирует синхронную регистрацию** до рендера компонента, чтобы вложенные custom-элементы апгрейдились мгновенно
-3. **Документирует граф зависимостей** — dev-warning ловит неизвестные тэги, сверяясь с этим списком
+Каждый custom-element-тэг в шаблоне (с `-` в имени) **должен** соответствовать классу из `imports`. Никакой неявной авто-регистрации в фреймворке нет — перечисление в `imports` это **способ** регистрации тэга в браузере.
 
 ```ts
 import { Component, FlintElement, html } from '@flint/core';
@@ -47,7 +43,7 @@ import { Pagination } from './pagination.js';
 @Component({
   selector: 'product-list',
   shadow: 'none',
-  imports: [ProductCard, Pagination],
+  imports: [ProductCard, Pagination],   // ← каждый <tag> ниже должен быть здесь
 })
 export class ProductList extends FlintElement {
   render() {
@@ -59,9 +55,50 @@ export class ProductList extends FlintElement {
 }
 ```
 
-Рекурсивно: imports импортированного компонента тоже force-регистрируются. Достаточно перечислить компоненты верхнего уровня — транзитивные зависимости подхватятся автоматически.
+Что делает `imports`:
 
-В dev-режиме (по умолчанию) если в шаблоне встречается тэг-custom-элемент, который не зарегистрирован — Flint один раз пишет в консоль: `<some-tag> is not registered. <product-list> uses it but didn't list it in imports`. Отключить в production: `setDevMode(false)` из `@flint/core`.
+1. **Регистрирует тэг в браузере.** При mount'е этого компонента каждый класс из `imports` force-регистрируется через `customElements.define()` — рекурсивно для их `imports` тоже. К моменту рендера все дочерние custom-элементы валидны.
+2. **Документирует граф зависимостей.** Чтение массива `imports` показывает, какие дочерние компоненты использует этот. Никаких глобалов проверять.
+3. **Ловит опечатки в dev-режиме.** Если написали `<product-cardd>` но в `imports` только `ProductCard`, dev напишет:
+   ```
+   [Flint] <product-cardd> is used in <product-list>'s template but not declared
+   in its imports: [...]. Add the class to imports.
+   ```
+
+Отключить warning в production — `setDevMode(false)` из `@flint/core`.
+
+### Тэги из пакетов — то же правило
+
+Компоненты из `@flint/router`, `@flint/forms`, `@flint/animations` и т.д. — никаких особенностей. Используете `<router-link>` в шаблоне? Перечислите `RouterLink` в `imports`:
+
+```ts
+import { Component, FlintElement, html } from '@flint/core';
+import { RouterLink } from '@flint/router';
+
+@Component({
+  selector: 'site-header',
+  shadow: 'none',
+  imports: [RouterLink],
+})
+export class SiteHeader extends FlintElement {
+  render() {
+    return html`
+      <header>
+        <router-link to="/">Home</router-link>
+        <router-link to="/products">Products</router-link>
+      </header>
+    `;
+  }
+}
+```
+
+Импорт пакета **не** регистрирует его компоненты глобально. Класс должен быть в каком-то `imports`-объявлении в вашем коде (или зарегистрирован через `bootstrap()` / `ensureRegistered()`).
+
+### Транзитивная регистрация
+
+Если `<product-list>` имеет `imports: [ProductCard]`, а сам `ProductCard` — `imports: [FavoriteButton, PriceTag]`, то достаточно перечислить `ProductCard` в `imports` `<product-list>`. Фреймворк рекурсивно зарегистрирует весь граф.
+
+Достаточно списка того, что **ваш** шаблон использует. Не перечисляйте «внуков» — это утечка деталей реализации `ProductCard` в `ProductList`.
 
 ### Правила селектора
 
@@ -97,6 +134,40 @@ import { css } from '@flint/core';
   styles: css`button { background: orange; }`,
 })
 ```
+
+## Запуск приложения — `bootstrap()`
+
+У Flint-приложения ровно один корневой якорь: один вызов `bootstrap(RootClass)` при старте. Регистрирует root и его транзитивные `imports`, создаёт элемент, добавляет в host.
+
+```ts
+import { bootstrap } from '@flint/core';
+import { createRouter } from '@flint/router';
+import { routes } from './routes.js';
+import { AppRoot } from './app-root.js';
+
+createRouter(routes);
+bootstrap(AppRoot);                    // → в document.body
+// bootstrap(AppRoot, '#app');         // → CSS-селектор
+// bootstrap(AppRoot, someElement);    // → конкретный Element
+```
+
+`bootstrap` — **единственная** явная точка входа. После вызова остальное дерево оживает через декларации `imports` — никаких больше глобалов, никаких больше side-effect'ов.
+
+### Library / lazy-route ситуации
+
+Два редких случая когда `imports` не покрывает:
+
+1. **Lazy-route компоненты** — загружаются через `() => import('./page.js')`, их класс не в чьих-то `imports` при старте. Регистрируйте явно когда роутер их резолвит, или вызовите `ensureRegistered(PageClass)` в `main.ts` для известных маршрутов.
+2. **Library-код, создающий элементы императивно** — например `document.createElement('my-toast')` из сервиса. Вызовите `ensureRegistered(MyToast)` один раз при setup'е сервиса.
+
+```ts
+import { ensureRegistered } from '@flint/core';
+import { ToastList } from './toast-list.js';
+
+ensureRegistered(ToastList);   // явно; тот же эффект что и в imports[] кого-то
+```
+
+Это всё API: `bootstrap` для root'а, `imports` для задекларированных детей, `ensureRegistered` для всего остального.
 
 ## Lifecycle
 
