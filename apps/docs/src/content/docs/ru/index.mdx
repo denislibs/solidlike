@@ -24,7 +24,7 @@ import FlintIsland from '../../../components/FlintIsland.astro';
 <FlintIsland tag="demo-counter" label="Живой счётчик — полностью реактивный Web Component" />
 
 ```ts
-import { Component, FlintElement, html, signal } from '@flint/core';
+import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
 
 @Component({ selector: 'demo-counter', shadow: 'none' })
 export class DemoCounter extends FlintElement {
@@ -37,6 +37,8 @@ export class DemoCounter extends FlintElement {
     `;
   }
 }
+
+bootstrap(DemoCounter);
 ```
 
 ## Почему Flint
@@ -51,11 +53,11 @@ export class DemoCounter extends FlintElement {
   <Card title="Web Components first" icon="puzzle">
     Компоненты ЯВЛЯЮТСЯ custom-элементами. Совместимы с чем угодно. Встраиваются в любое приложение.
   </Card>
-  <Card title="Без билда (опционально)" icon="setting">
-    Tagged template literals — работают прямо из `<script type="module">`. Vite добавляйте когда нужен HMR.
+  <Card title="Явное по дизайну" icon="approve-check">
+    Никаких неявных регистраций. Каждый дочерний компонент задекларирован в `imports: [...]`. Один `bootstrap()` на приложение. Что видишь — то и работает.
   </Card>
   <Card title="Батарейки в комплекте" icon="open-book">
-    Router, forms, store, animations, testing — шесть маленьких пакетов и одна ментальная модель.
+    Router, forms, store, animations, head/SEO, портал, 50+ utility-сигналов, testing — девять фокусных пакетов, одна ментальная модель.
   </Card>
   <Card title="Честные типы" icon="seti:typescript">
     First-class TypeScript. `verbatimModuleSyntax`, `exactOptionalPropertyTypes` и далее по списку.
@@ -64,12 +66,22 @@ export class DemoCounter extends FlintElement {
 
 ## Что внутри
 
-- **`@flint/core`** — сигналы, компоненты, шаблоны, DI, ресурсы
-- **`@flint/router`** — маршрутизация с ленивой загрузкой, `isPending`, view-transitions
-- **`@flint/forms`** — типизированные контролы, группы, массивы + интеграция с valibot
-- **`@flint/store`** — async-derived, история, persisted с миграциями
-- **`@flint/animations`** — `animate`, `flipList`, `<flint-transition>`
-- **`@flint/testing`** — `mount`, `flushEffects`, `mockSignal`
+**Ядро:**
+- **`@flint/core`** — `signal`, `derived`, `effect`, `resource`, компоненты, шаблоны, DI, **`bootstrap()`**
+
+**Сборка приложения:**
+- **`@flint/router`** — маршрутизация с ленивой загрузкой, `isPending`, guards, view-transitions
+- **`@flint/forms`** — типизированные контролы, группы, массивы, `<form-field>` + интеграция с valibot
+- **`@flint/head`** — SEO и менеджер `<head>` — title, meta, OpenGraph, Twitter, JSON-LD
+- **`@flint/portal`** — `portal()` helper + `<flint-portal>` для модалок/тултипов, обходящих stacking contexts
+
+**Утилиты:**
+- **`@flint/store`** — `persisted` (с версионированием), `derivedAsync`, `history` (undo/redo)
+- **`@flint/utils`** — 52 signal-хелпера: время (debounced/throttled/countdown), браузер (windowSize/onlineStatus), storage, трансформации, коллекции, async, композиция, DOM
+- **`@flint/animations`** — `animate()`, `flipList()`, `<flint-transition>`
+
+**Тестирование:**
+- **`@flint/testing`** — `mount`, `flushEffects`, `mockSignal`, `provideMock`
 
 ## Дальше
 
