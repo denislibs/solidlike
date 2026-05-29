@@ -38,6 +38,7 @@ export default defineConfig({
             { slug: 'core/signals' },
             { slug: 'core/components' },
             { slug: 'core/templates' },
+            { slug: 'core/jsx' },
             { slug: 'core/composition' },
             { slug: 'core/composition-patterns' },
             { slug: 'core/dependency-injection' },
@@ -57,6 +58,7 @@ export default defineConfig({
             { slug: 'packages/head' },
             { slug: 'packages/portal' },
             { slug: 'packages/testing' },
+            { slug: 'packages/vite' },
           ],
         },
         {

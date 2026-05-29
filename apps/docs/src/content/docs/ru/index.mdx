@@ -16,12 +16,15 @@ hero:
       icon: external
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card, CardGrid, Tabs, TabItem } from '@astrojs/starlight/components';
 import FlintIsland from '../../../components/FlintIsland.astro';
 
 ## Попробуйте прямо сейчас
 
 <FlintIsland tag="demo-counter" label="Живой счётчик — полностью реактивный Web Component" />
+
+<Tabs syncKey="syntax">
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
@@ -40,6 +43,34 @@ export class DemoCounter extends FlintElement {
 
 bootstrap(DemoCounter);
 ```
+
+</TabItem>
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement, signal, bootstrap } from '@flint/core';
+
+@Component({ selector: 'demo-counter', shadow: 'none' })
+export class DemoCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return (
+      <>
+        <button onClick={() => this.count.value--}>−</button>
+        <span>{this.count}</span>
+        <button onClick={() => this.count.value++}>+</button>
+      </>
+    );
+  }
+}
+
+bootstrap(DemoCounter);
+```
+
+Требуется JSX setup — см. [`@flint/vite`](/ru/packages/vite/) или [JSX docs](/ru/core/jsx/).
+
+</TabItem>
+</Tabs>
 
 ## Почему Flint
 
@@ -67,7 +98,7 @@ bootstrap(DemoCounter);
 ## Что внутри
 
 **Ядро:**
-- **`@flint/core`** — `signal`, `derived`, `effect`, `resource`, компоненты, шаблоны, DI, **`bootstrap()`**
+- **`@flint/core`** — `signal`, `derived`, `effect`, `resource`, компоненты, шаблоны, DI, **`bootstrap()`**, опциональный JSX runtime
 
 **Сборка приложения:**
 - **`@flint/router`** — маршрутизация с ленивой загрузкой, `isPending`, guards, view-transitions
@@ -79,6 +110,10 @@ bootstrap(DemoCounter);
 - **`@flint/store`** — `persisted` (с версионированием), `derivedAsync`, `history` (undo/redo)
 - **`@flint/utils`** — 52 signal-хелпера: время (debounced/throttled/countdown), браузер (windowSize/onlineStatus), storage, трансформации, коллекции, async, композиция, DOM
 - **`@flint/animations`** — `animate()`, `flipList()`, `<flint-transition>`
+
+**Tooling (dev-only, опционально):**
+- **`@flint/vite`** — Vite plugin: SWC transform для decorators, авто-codegen, browser overlay для TS-ошибок, full-reload HMR
+- **`@flint/jsx-codegen`** — CLI/API: сканирует `@Component({ selector })`, генерирует типы для JSX intrinsic registry
 
 **Тестирование:**
 - **`@flint/testing`** — `mount`, `flushEffects`, `mockSignal`, `provideMock`

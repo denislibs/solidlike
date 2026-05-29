@@ -16,12 +16,15 @@ hero:
       icon: external
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card, CardGrid, Tabs, TabItem } from '@astrojs/starlight/components';
 import FlintIsland from '../../../components/FlintIsland.astro';
 
 ## Try it now
 
 <FlintIsland tag="demo-counter" label="Live counter — fully reactive Web Component" />
+
+<Tabs syncKey="syntax">
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
@@ -40,6 +43,34 @@ export class DemoCounter extends FlintElement {
 
 bootstrap(DemoCounter);
 ```
+
+</TabItem>
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement, signal, bootstrap } from '@flint/core';
+
+@Component({ selector: 'demo-counter', shadow: 'none' })
+export class DemoCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return (
+      <>
+        <button onClick={() => this.count.value--}>−</button>
+        <span>{this.count}</span>
+        <button onClick={() => this.count.value++}>+</button>
+      </>
+    );
+  }
+}
+
+bootstrap(DemoCounter);
+```
+
+Requires JSX setup — see [`@flint/vite`](/en/packages/vite/) or [JSX docs](/en/core/jsx/).
+
+</TabItem>
+</Tabs>
 
 ## Why Flint
 
@@ -67,7 +98,7 @@ bootstrap(DemoCounter);
 ## What's inside
 
 **Core:**
-- **`@flint/core`** — `signal`, `derived`, `effect`, `resource`, components, templates, DI, **`bootstrap()`**
+- **`@flint/core`** — `signal`, `derived`, `effect`, `resource`, components, templates, DI, **`bootstrap()`**, optional JSX runtime
 
 **App-building:**
 - **`@flint/router`** — routing with lazy loading, `isPending`, guards, view-transitions
@@ -79,6 +110,10 @@ bootstrap(DemoCounter);
 - **`@flint/store`** — `persisted` (versioned), `derivedAsync`, `history` (undo/redo)
 - **`@flint/utils`** — 52 signal helpers: time (debounced/throttled/countdown), browser (windowSize/onlineStatus), storage, transforms, collections, async, composition, DOM
 - **`@flint/animations`** — `animate()`, `flipList()`, `<flint-transition>`
+
+**Tooling (dev-only, optional):**
+- **`@flint/vite`** — Vite plugin: SWC transform for decorators, auto-codegen, browser overlay for TS errors, full-reload HMR
+- **`@flint/jsx-codegen`** — CLI/API: scans `@Component({ selector })`, generates types for the JSX intrinsic registry
 
 **Testing:**
 - **`@flint/testing`** — `mount`, `flushEffects`, `mockSignal`, `provideMock`
