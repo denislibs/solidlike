@@ -1,6 +1,6 @@
 ---
 title: JSX (optional)
-description: Use TSX syntax instead of tagged templates — same reactive engine, opt-in via tsconfig.
+description: Use TSX syntax instead of tagged templates — same reactive engine, opt-in via tsconfig. Side-by-side comparisons for every pattern.
 ---
 
 Flint supports two interchangeable template syntaxes:
@@ -15,20 +15,29 @@ render() { return <button onClick={this.inc}>{this.count}</button>; }
 
 Both go through the **same** reactive runtime: signals in expressions, parts that bind to DOM nodes, the same `imports: [...]` declarations, the same lifecycle. JSX is a stylistic choice, not a different framework.
 
+This page covers every pattern with **side-by-side examples** in both syntaxes so you can match the mental model from whichever side you're coming from.
+
 ## When to choose JSX
 
 | | Tagged template | JSX |
 |---|---|---|
 | Build step needed | No — works in plain `.ts` | Yes — TS compiler (no extra plugin) |
-| Type-checking of element props | None (`html\`<x .price=${5}>\`` is opaque to TS) | Full — `<x price={5} />` checks types |
-| Mental load on new contributors | "It's a template literal, you can read it" | "It's JSX, like React/Solid" |
-| Same syntax for components and elements | Yes | Yes |
+| Type-checking of element props | None (template literal is opaque to TS) | Full — caught at compile time |
+| `input.required<T>()` enforcement | Runtime only | **Compile error** if prop missing |
+| Mental load for new contributors | "It's a template literal, you can read it" | "It's JSX, like React/Solid" |
+| Same syntax for HTML and components | Yes | Yes |
+| IDE autocomplete on prop names | No | Yes (after codegen) |
+| Tooling required for full DX | None | TS compiler + (optional) `@flint/vite`, `@flint/jsx-codegen` |
 
-If your team uses React/Solid/Preact, JSX gives the strongest TypeScript signal-to-noise — wrong prop names and types are caught at compile time once you run the codegen (below).
+If your team comes from React / Solid / Preact and values type-safety on every prop, JSX gives the strongest signal-to-noise. If you value zero-tooling and small mental model, templates win.
+
+The framework treats both as first-class — production examples (`examples/shop`) use templates; `examples/jsx-counter` uses JSX. You won't lose features either way.
 
 ## Setup
 
-**1. tsconfig.json:**
+Three steps.
+
+**1. `tsconfig.json`:**
 
 ```json
 {
@@ -39,24 +48,62 @@ If your team uses React/Solid/Preact, JSX gives the strongest TypeScript signal-
 }
 ```
 
-TypeScript will rewrite `<div onClick={fn}>x</div>` into `jsx('div', { onClick: fn, children: 'x' })` and import the runtime from `@flint/core/jsx-runtime`.
+TypeScript rewrites `<div onClick={fn}>x</div>` into `jsx('div', { onClick: fn, children: 'x' })` and imports the runtime from `@flint/core/jsx-runtime`.
 
-**2. Bundler:** esbuild/Vite already understand `jsx: "react-jsx"` from tsconfig. For raw esbuild CLI:
+**2. Bundler** — esbuild / Vite read the tsconfig automatically. For raw esbuild:
 
 ```bash
 esbuild src/main.tsx --bundle --jsx=automatic --jsx-import-source=@flint/core --outfile=dist/main.js
 ```
 
-**3. (Recommended) Run the codegen to enable typed Custom Elements:**
+esbuild **does NOT** support TC39 Stage-3 decorators. If you use `@Component` decorators (you should) you need either:
+- The **[`@flint/vite`](/en/packages/vite/) plugin** (recommended — handles SWC transform automatically)
+- Or run SWC / Babel yourself before bundling.
+
+**3. (Recommended) Codegen for typed Custom Elements:**
 
 ```bash
 pnpm add -D @flint/jsx-codegen
-pnpm flint-jsx-codegen --src ./src --out ./src/flint-jsx.d.ts
+pnpm flint-jsx-codegen --src ./src --out ./src/flint-jsx.d.ts --watch
 ```
 
-The codegen scans your source tree for `@Component({ selector })` decorators and emits a `.d.ts` that registers them in the JSX intrinsic registry. After running it once, `<my-card price={5} />` typechecks against the `price` field of `MyCard`. Add `--watch` during development for auto-refresh.
+Without codegen, `<my-card price={5} />` isn't typed against `MyCard`'s `input`/`output` fields. After running it, every `@Component({ selector: '...' })` is registered, and JSX uses on it for type inference (including `input.required<T>()` enforcement).
 
-## Syntax reference
+The Vite plugin runs codegen automatically — you don't need to call the CLI yourself if you use it.
+
+## Minimal example — same component in both forms
+
+### Tagged template
+
+```ts
+import { Component, FlintElement, html, signal, input, output } from '@flint/core';
+
+@Component({ selector: 'my-counter', shadow: 'none' })
+export class MyCounter extends FlintElement {
+  start   = input<number>(0);
+  changed = output<number>();
+  #count  = signal(0);
+
+  onMount() { this.#count.value = this.start.value; }
+
+  #inc = () => {
+    this.#count.value++;
+    this.changed.emit(this.#count.peek());
+  };
+
+  render() {
+    return html`
+      <div class="row">
+        <button @click=${this.#inc}>+</button>
+        <span class="count">${this.#count}</span>
+        ${() => this.#count.value > 10 ? html`<em>(high)</em>` : null}
+      </div>
+    `;
+  }
+}
+```
+
+### JSX
 
 ```tsx
 import { Component, FlintElement, signal, input, output } from '@flint/core';
@@ -67,13 +114,18 @@ export class MyCounter extends FlintElement {
   changed = output<number>();
   #count  = signal(0);
 
-  #inc = () => { this.#count.value++; this.changed.emit(this.#count.peek()); };
+  onMount() { this.#count.value = this.start.value; }
+
+  #inc = () => {
+    this.#count.value++;
+    this.changed.emit(this.#count.peek());
+  };
 
   render() {
     return (
       <div class="row">
         <button onClick={this.#inc}>+</button>
-        <span>{this.#count}</span>
+        <span class="count">{this.#count}</span>
         {() => this.#count.value > 10 && <em>(high)</em>}
       </div>
     );
@@ -81,57 +133,364 @@ export class MyCounter extends FlintElement {
 }
 ```
 
-### Differences from tagged templates
+Everything outside `render()` is identical. `@Component`, decorators, fields, lifecycle, services — all framework-level concepts work the same.
 
-| Concept | Template | JSX |
-|---|---|---|
-| Static text | `<span>hi</span>` | `<span>hi</span>` |
-| Reactive text (signal) | `${signal}` | `{signal}` |
-| Reactive thunk | `${() => expr}` | `{() => expr}` |
-| Attribute | `attr="${x}"` or `attr=${x}` | `attr={x}` |
-| Boolean attribute | `?disabled=${x}` | `disabled={x}` (boolean value) |
-| JS property | `.value=${x}` | `value={x}` (auto-routed for known names) |
-| Force attribute | (default) | `attr:foo={x}` |
-| Force property | `.foo=${x}` | `prop:foo={x}` |
-| Native event | `@click=${fn}` | `onClick={fn}` (lowercased to `'click'`) |
-| Custom event (`output()`) | `@itemAdded=${fn}` | `onItemAdded={fn}` (lowercased to `'itemAdded'`) |
-| Ref | `${ref(myRef)}` / `ref=${fn}` | `ref={myRef}` / `ref={fn}` |
-| List | `${items.map(it => html\`...\`)}` | `{items.map(it => <li>...</li>)}` |
+---
 
-### Event naming rule
+## Patterns side-by-side
 
-`on<Name>` → DOM event named `<name>` with the first letter lowercased.
+### Static text and elements
 
-- `onClick` → `'click'`
-- `onMouseDown` → `'mouseDown'` (note: native is `'mousedown'` lowercase — write `onmousedown` directly if you need the native multi-word event)
-- `onItemAdded` → `'itemAdded'` — matches the `output()` field name verbatim (since v0.x there's no kebab conversion, see [`output()`](/en/core/components/#outputs))
+```ts
+// Template
+html`<h1>Hello</h1>`
+```
 
-### Smart prop routing
+```tsx
+// JSX
+<h1>Hello</h1>
+```
 
-JSX doesn't have separate `attr:` / `.prop:` prefixes like tagged templates. Flint routes each prop based on a small lookup table:
+### Reactive text from a signal
 
-1. `ref` — always treated as a ref handler.
-2. `onXxx` — event listener.
-3. `attr:foo` / `prop:foo` — explicit escape hatches that override everything else.
-4. Custom Element (tag contains `-`) — defaults to **property** (web components typically expect rich values via properties).
-5. Standard HTML element:
-   - `value`, `checked`, `selected`, `innerHTML` etc. → **property** (the source of truth for live state)
-   - `disabled`, `hidden`, `readonly` etc. → **boolean attribute** (`el.toggleAttribute`)
-   - everything else → **attribute** (`setAttribute`)
+The signal subscribes itself; updates re-write only the text node, no parent re-render.
 
-When the heuristic doesn't fit, use `attr:foo={x}` or `prop:foo={x}` explicitly.
+```ts
+// Template
+html`<span>${this.count}</span>`
+```
+
+```tsx
+// JSX
+<span>{this.count}</span>
+```
+
+### Reactive text from a computed expression (thunk)
+
+A function value subscribes to whatever signals it reads internally.
+
+```ts
+// Template
+html`<span>${() => this.count.value * 2}</span>`
+```
+
+```tsx
+// JSX
+<span>{() => this.count.value * 2}</span>
+```
+
+### Conditional rendering
+
+A thunk that returns `null` removes the subtree.
+
+```ts
+// Template
+html`
+  <div>
+    ${() => this.open.value ? html`<dialog>Hello</dialog>` : null}
+  </div>
+`
+```
+
+```tsx
+// JSX
+<div>
+  {() => this.open.value && <dialog>Hello</dialog>}
+</div>
+```
+
+Both `false` and `null` render as nothing.
+
+### Lists
+
+Both syntaxes accept arrays. Templates support `key=` for keyed reconciliation (preserves DOM identity on reorder); JSX arrays in the MVP don't.
+
+```ts
+// Template — with keyed reconciliation
+html`
+  <ul>
+    ${this.items.value.map(it => html`
+      <li key=${it.id}>${it.name}</li>
+    `)}
+  </ul>
+`
+```
+
+```tsx
+// JSX — no keyed reconciliation yet
+<ul>
+  {this.items.value.map(it => <li>{it.name}</li>)}
+</ul>
+```
+
+If your list reorders **and** you need DOM identity preserved (animations via `flipList`, focus, third-party widgets), use the template form for that list specifically. Mixing per-component is fine.
+
+### Static attributes
+
+```ts
+// Template
+html`<div class="card" id="x">…</div>`
+```
+
+```tsx
+// JSX
+<div class="card" id="x">…</div>
+```
+
+### Reactive attributes (signal as a value)
+
+The attribute is re-written whenever the signal changes.
+
+```ts
+// Template
+html`<div class=${this.cls}>…</div>`
+```
+
+```tsx
+// JSX
+<div class={this.cls}>…</div>
+```
+
+### Boolean attributes
+
+Toggled via `el.toggleAttribute(name, true/false)` based on the value's truthiness.
+
+```ts
+// Template — explicit `?` prefix
+html`<button ?disabled=${this.busy}>…</button>`
+```
+
+```tsx
+// JSX — boolean value triggers boolean-attribute routing automatically
+<button disabled={this.busy}>…</button>
+```
+
+JSX uses a static lookup table of standard HTML boolean attributes (`disabled`, `hidden`, `readonly`, `required`, `multiple`, `autofocus`, `loop`, `muted`, `open`, etc.). For non-standard boolean attributes use `attr:foo={value}` and pass `'' / null` to control presence.
+
+### JS properties (not attributes)
+
+Some properties don't have an attribute equivalent or aren't the source of truth (`value` on `<input>` after the user types, `checked`, `selected`, `indeterminate`, `innerHTML`). Templates need the `.prop=` prefix to write a property; JSX routes these automatically.
+
+```ts
+// Template — explicit `.` prefix
+html`<input .value=${this.text} />`
+```
+
+```tsx
+// JSX — property-only name → routed to property
+<input value={this.text} />
+```
+
+### Forcing property or attribute when the heuristic doesn't fit
+
+```tsx
+// JSX-only escape hatches
+<input attr:value={this.placeholder} />   {/* set HTML attribute, not the DOM property */}
+<my-card prop:internalKey={this.id} />    {/* set JS property even though name lacks dash detection */}
+```
+
+In templates the prefix syntax (`.prop=`, `attr=`) is already explicit, no escape hatch needed.
+
+### Native DOM events
+
+```ts
+// Template
+html`<button @click=${this.#onClick}>Save</button>`
+```
+
+```tsx
+// JSX — on<Event> with first letter lowercased to the DOM event name
+<button onClick={this.#onClick}>Save</button>
+```
+
+Naming rule: strip `on`, lowercase the first letter. `onMouseDown` → `'mouseDown'`. Native HTML multi-word events (`'mousedown'`, `'contextmenu'`) are already lowercase — write `onmousedown` directly if you need them.
+
+### Custom events from `output()`
+
+Field name = event name **verbatim**, no kebab conversion. In JSX, `output()` field `itemAdded` becomes prop `onItemAdded` (capitalized after the `on`).
+
+```ts
+// Defining: same in both
+class ProductCard extends FlintElement {
+  itemAdded = output<{ id: string }>();
+  /* … */
+}
+
+// Listening — template
+html`<product-card @itemAdded=${(e) => console.log(e.detail.id)}></product-card>`
+```
+
+```tsx
+// Listening — JSX
+<product-card onItemAdded={(e) => console.log(e.detail.id)} />
+```
+
+The handler receives a `CustomEvent<T>` matching the `output<T>()` payload type. The codegen wires this typing automatically.
+
+### Refs — callback form
+
+```ts
+// Template
+html`<canvas ${ref((el) => { this.#ctx = el.getContext('2d'); })}></canvas>`
+// or
+html`<canvas ref=${(el) => { this.#ctx = el.getContext('2d'); }}></canvas>`
+```
+
+```tsx
+// JSX
+<canvas ref={(el) => { this.#ctx = el.getContext('2d'); }} />
+```
+
+### Refs — RefObject form
+
+```ts
+const myRef = ref<HTMLDivElement>();
+
+// Template
+html`<div ${myRef}></div>`
+// or
+html`<div ref=${myRef}></div>`
+
+// later: myRef.current
+```
+
+```tsx
+const myRef = ref<HTMLDivElement>();
+
+// JSX
+<div ref={myRef} />
+
+// later: myRef.current
+```
+
+### Children via `<slot>`
+
+Both forms use the standard Web Components `<slot>` element. Light-DOM children passed to a component get projected into the matching `<slot>` automatically. For `shadow: 'none'` Flint polyfills the projection.
+
+Component definition — template:
+
+```ts
+@Component({ selector: 'my-card', shadow: 'none' })
+class MyCard extends FlintElement {
+  render() {
+    return html`
+      <article class="card">
+        <header><slot name="header"></slot></header>
+        <div><slot>Default content</slot></div>
+      </article>
+    `;
+  }
+}
+```
+
+Component definition — JSX:
+
+```tsx
+@Component({ selector: 'my-card', shadow: 'none' })
+class MyCard extends FlintElement {
+  render() {
+    return (
+      <article class="card">
+        <header><slot name="header"></slot></header>
+        <div><slot>Default content</slot></div>
+      </article>
+    );
+  }
+}
+```
+
+Usage — template:
+
+```ts
+html`
+  <my-card>
+    <h2 slot="header">Title</h2>
+    <p>Body content</p>
+  </my-card>
+`
+```
+
+Usage — JSX:
+
+```tsx
+<my-card>
+  <h2 slot="header">Title</h2>
+  <p>Body content</p>
+</my-card>
+```
+
+### `input` and `input.required`
+
+Same runtime semantics in both syntaxes — the difference is **compile-time enforcement** of required props.
+
+```ts
+@Component({ selector: 'my-button', shadow: 'none' })
+class MyButton extends FlintElement {
+  label   = input.required<string>();                // required — no default
+  variant = input<'primary' | 'secondary'>('primary'); // optional with default
+  pressed = output<void>();
+
+  render() { /* … */ }
+}
+```
+
+Template usage — no compile-time check. Forgetting `label` only throws at runtime:
+
+```ts
+html`<my-button @pressed=${fn}></my-button>`  // ❌ runtime: "input 'label' is required"
+html`<my-button label="Save" @pressed=${fn}></my-button>`  // ✅
+```
+
+JSX usage — TypeScript catches it at compile time:
+
+```tsx
+<my-button onPressed={fn} />              // ❌ TS error: Property 'label' is missing
+<my-button label="Save" onPressed={fn} /> // ✅
+```
+
+This is one of the biggest reasons to use JSX in a typed codebase.
+
+### Fragments
+
+```ts
+// Template — array of TemplateResults
+render() {
+  return html`${[
+    html`<a></a>`,
+    html`<b></b>`,
+  ]}`;
+}
+```
+
+```tsx
+// JSX — <>…</> fragment short-hand
+render() {
+  return (
+    <>
+      <a />
+      <b />
+    </>
+  );
+}
+```
+
+Fragments render their children directly into the parent, no wrapping element.
+
+---
 
 ## Mixing JSX and tagged templates
 
-Both forms are interchangeable in the same project, even in the same component:
+Both forms are interchangeable in the same project, **same file**, even **same render method**:
 
 ```tsx
+import { html } from '@flint/core';
+
 @Component({ selector: 'mixed-example', shadow: 'none' })
 class Mixed extends FlintElement {
   render() {
     return (
       <section>
-        {/* JSX node containing a tagged template */}
+        {/* JSX expression slot embedding a tagged template */}
         {html`<header>${this.title}</header>`}
         <my-card />
       </section>
@@ -140,30 +499,159 @@ class Mixed extends FlintElement {
 }
 ```
 
-Inside templates, JSX expressions in `${}` slots render correctly via the same materializer:
+And the other direction — a JSX node inside a template slot:
 
 ```ts
+import { jsx } from '@flint/core/jsx-runtime';
+
 html`<div>${jsx('strong', { children: 'JSX inside template' })}</div>`
 ```
 
+Both call the same mount path; the same disposal lifecycle applies to all reactive parts.
+
+This is useful when migrating a project gradually, or when one syntax fits a specific case better — e.g. a keyed list in template form embedded inside a mostly-JSX render method.
+
+---
+
+## Event naming rule (detailed)
+
+JSX strips the `on` prefix and lowercases the first letter to derive the DOM event name. The rest is left intact.
+
+| JSX prop | DOM event | Native? |
+|---|---|---|
+| `onClick` | `'click'` | ✓ |
+| `onChange` | `'change'` | ✓ |
+| `onInput` | `'input'` | ✓ |
+| `onSubmit` | `'submit'` | ✓ |
+| `onKeyDown` | `'keyDown'` | ✗ (native is `'keydown'`) |
+| `onMouseDown` | `'mouseDown'` | ✗ (native is `'mousedown'`) |
+| `onItemAdded` | `'itemAdded'` | ✓ (matches `output()` field name) |
+| `onmousedown` | `'mousedown'` | ✓ — write lowercase for multi-word natives |
+| `oncontextmenu` | `'contextmenu'` | ✓ — same reason |
+
+The framework doesn't carry a built-in list of "which DOM events are lowercased natively" — the single rule (lowercase first letter) is easier to remember than a special-case table. For native multi-word events, write the prop in HTML attribute style (`onmousedown`, `oncontextmenu`).
+
+For custom events from `output()`, the field name already matches the event name verbatim (Flint dropped kebab conversion in v0.x). So `output()` field `itemAdded` exactly equals JSX prop `onItemAdded`.
+
+---
+
+## Smart prop routing — full reference
+
+JSX doesn't have prefix syntax like `.prop=` / `?bool=` / `@event=` in templates. Flint routes each prop based on this table, in order:
+
+| Rule | Match | Effect |
+|---|---|---|
+| 1 | name is `ref` | Bind callback or RefObject |
+| 2 | name is `key` or `children` | Ignored at prop level |
+| 3 | name starts with `on` + chars | Event listener via `addEventListener` |
+| 4 | name starts with `attr:` | Force HTML attribute (`setAttribute`) |
+| 5 | name starts with `prop:` | Force JS property |
+| 6 | tag name contains `-` (Custom Element) | Default to **property** |
+| 7 | name in HTML boolean-attrs set | `toggleAttribute` |
+| 8 | name in HTML property-only set | JS property |
+| 9 | anything else on an HTML element | HTML attribute |
+
+**HTML boolean attributes set:** `disabled, hidden, readonly, required, checked, selected, multiple, autofocus, autoplay, controls, defer, loop, muted, open, reversed, async, novalidate, formnovalidate, itemscope, nomodule, allowfullscreen, default`
+
+**HTML property-only set:** `value, checked, selected, defaultValue, defaultChecked, indeterminate, innerHTML, textContent, innerText, srcObject, volume, muted, currentTime, playbackRate`
+
+(Some names overlap — property-only wins, because the live state lives on the property after user interaction.)
+
+For Web Components / Flint components (any tag with a dash), every prop is treated as a **property** by default unless it starts with `attr:` / `on` / `ref`. This is because component inputs typically accept rich values (signals, objects, callbacks) that don't survive HTML-attribute serialization.
+
+---
+
+## TypeScript integration
+
+### `IntrinsicElements` and `CustomElements`
+
+The JSX namespace exposes two extension points:
+
+```ts
+namespace JSX {
+  type IntrinsicElements =
+    & HTMLElementAttributeMap                            // standard HTML
+    & { [K in keyof CustomElements]: FlintProps<CustomElements[K]> };
+
+  interface CustomElements {
+    // User-extendable via declaration merging
+  }
+}
+```
+
+The codegen writes this `CustomElements` interface from your `@Component({ selector })` decorators:
+
+```ts
+// flint-jsx.d.ts (auto-generated)
+import type { MyCard } from './ui/my-card.js';
+
+declare module '@flint/core/jsx-runtime' {
+  interface CustomElements {
+    'my-card': MyCard;
+  }
+}
+```
+
+After that, `<my-card>` is a known JSX tag with `FlintProps<MyCard>` typing.
+
+### `FlintProps<C>` mapped type
+
+Builds the prop type from a component class:
+
+- **`input.required<T>()` fields** → **non-optional** props of type `Bindable<T> = T | Signal<T>`
+- `input<T>(default)` fields → optional props of type `Bindable<T>`
+- Plain `Signal<T>` fields → optional bindable props
+- `output<T>()` fields → optional `on<FieldName>` handlers receiving `CustomEvent<T>`
+- All standard HTML attributes (`class`, `id`, `style`, `aria-*`, `data-*`, DOM `on*` events, `ref`)
+
+### Manual registration (without codegen)
+
+If you don't run the codegen, register your components manually:
+
+```ts
+import type { MyCard } from './my-card.js';
+
+declare module '@flint/core/jsx-runtime' {
+  interface CustomElements {
+    'my-card': MyCard;
+    'svg': SVGSVGElement;     // also useful for adding non-HTML elements
+    'untyped-tag': unknown;   // bypass typing for ad-hoc tags
+  }
+}
+```
+
+### Limitations of the current type system
+
+- **Excess-property checks are weakened** by `data-*` / `attr:*` / `prop:*` index signatures on `HTMLAttributes`. Mistyped prop names on intrinsic HTML elements (`<div clss="x" />`) may slip past at compile time. A later release will tighten this.
+- **No SVG / MathML types out of the box.** Register what you need manually.
+- **`jsx()` direct calls** without going through JSX syntax bypass `IntrinsicElements` type-checking by overload resolution. Type-checking only works when TypeScript compiles `<my-card />` → `jsx('my-card', {...})`. Direct calls with computed tag strings fall back to a generic signature.
+
+---
+
 ## Limitations (current MVP)
 
-- **No keyed list reconciliation for JSX arrays** — `items.map(it => <li>{it.name}</li>)` works but reorders re-mount DOM nodes. Use a tagged template with `key=${it.id}` if list reorders matter for animations or focus preservation.
-- **Dev validation against `imports: [...]`** runs only for tagged templates — JSX-rendered children aren't statically analyzed against the import list. Misspelled tag names still throw at runtime (the Custom Element won't upgrade).
-- **TypeScript excess-property checks are weakened** by the `data-*` / `attr:*` / `prop:*` index signatures on `HTMLAttributes`. Wrong prop names on intrinsic elements may slip past at compile time. A later release will tighten this.
-- **No SVG/MathML types out of the box.** Register them manually in your own `.d.ts` if you need them:
-  ```ts
-  declare module '@flint/core/jsx-runtime' {
-    interface CustomElements {
-      'svg': SVGSVGElement;
-      'path': SVGPathElement;
-    }
-  }
-  ```
+- **No keyed list reconciliation for JSX arrays.** Use template form (`key=${id}`) for that specific list when reorders need DOM identity preservation.
+- **Dev validation against `imports: [...]`** runs only for tagged templates. JSX-rendered children aren't statically analyzed; misspelled tag names still throw at runtime (Custom Element won't upgrade).
+- **No HMR for `@Component` modules.** The Vite plugin does a full-page reload on changes to files containing `@Component` decorators (Custom Elements registry is a singleton — see [`@flint/vite` HMR section](/en/packages/vite/#why-full-reload)). Non-component code (services, signals, utils) gets standard Vite HMR.
+
+---
 
 ## Example app
 
-A minimal working JSX example lives at `examples/jsx-counter/` in the framework repo:
-- `src/counter.tsx` — a JSX component with `input()`, `output()`, signal, and event handlers
-- `src/app.tsx` — composes two counters
-- `package.json` shows the build command + codegen invocation
+`examples/jsx-counter/` in the framework repo is a working starting point:
+
+```
+examples/jsx-counter/
+├── package.json       # vite + @flint/vite + @flint/core
+├── vite.config.ts     # one flint() plugin call
+├── tsconfig.json      # jsxImportSource: "@flint/core"
+├── index.html         # <script type="module" src="/src/main.tsx">
+└── src/
+    ├── button.tsx     # reusable <my-button label="..." onPressed={...}>
+    ├── counter.tsx    # <my-counter start={N} onChanged={...}>
+    ├── app.tsx        # composes both
+    ├── main.tsx       # bootstrap(JsxCounterApp)
+    └── flint-jsx.d.ts # generated by codegen — do not edit
+```
+
+`pnpm dev` opens http://localhost:5180 with full HMR, TypeScript errors in the browser overlay, automatic codegen. Edit any `.tsx` file — see the response in <500ms.
