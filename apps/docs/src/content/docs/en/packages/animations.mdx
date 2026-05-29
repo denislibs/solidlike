@@ -4,6 +4,11 @@ description: animate(), flipList(), and the <flint-transition> component — bui
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+Examples on this page use tagged templates. In JSX use `<flint-transition show={signal} enter={{opacity:[0,1]}} duration={200}>` (no `.` prefix on properties — handled automatically). See the [JSX syntax reference](/en/core/jsx/#patterns-side-by-side).
+</Aside>
 
 `@flint/animations` is a thin layer on top of the [Web Animations API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Animations_API). No keyframe libraries, no DSL — just sensible defaults and three building blocks.
 

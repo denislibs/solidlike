@@ -4,6 +4,11 @@ description: SEO и менеджер head-тегов — title, meta, OpenGraph,
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Примеры — tagged templates. В JSX: `<flint-head pageTitle="..." og={{...}} jsonLd={{...}} />` — без `.`-префикса для свойств (auto-routing). См. [JSX syntax reference](/ru/core/jsx/#паттерны-side-by-side).
+</Aside>
 
 `@flint/head` позволяет любому компоненту декларативно вносить вклад в `<head>`. Управляет `<title>`, meta-тегами, canonical URL, OpenGraph, Twitter Cards и JSON-LD. Когда вклад вносят несколько компонентов — **самый глубоко смонтированный побеждает** для скалярных полей. Маршрут переопределяет дефолты лэйаута без координации.
 

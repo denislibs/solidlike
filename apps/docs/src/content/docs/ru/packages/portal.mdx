@@ -4,6 +4,11 @@ description: Рендер контента в произвольном мест�
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Примеры на странице — tagged templates. В JSX тот же код — `html\`<flint-portal to="body">...\`` превращается в `<flint-portal to="body">...</flint-portal>` (без `html`-тэга, JSX-дети внутри). См. [JSX syntax reference](/ru/core/jsx/#паттерны-side-by-side).
+</Aside>
 
 `@flint/portal` решает проблему **stacking context**. Модалки, тултипы, dropdown'ы, popover'ы — все должны рендериться вверху DOM, а не внутри компонента, где их объявили. Иначе `overflow: hidden`, `z-index` и `transform` у предков обрезают и складывают их неправильно.
 
