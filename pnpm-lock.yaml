@@ -94,6 +94,19 @@ importers:
         specifier: workspace:*
         version: link:../../packages/router
 
+  examples/jsx-counter:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+    devDependencies:
+      '@flint/jsx-codegen':
+        specifier: workspace:*
+        version: link:../../packages/jsx-codegen
+      esbuild:
+        specifier: ^0.21.0
+        version: 0.21.5
+
   examples/shop:
     dependencies:
       '@flint/animations':
