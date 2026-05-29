@@ -4,15 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "gen-types": "flint-jsx-codegen --src src --out src/flint-jsx.d.ts",
-    "build": "pnpm run gen-types && esbuild src/main.tsx --bundle --format=esm --target=es2020 --outfile=dist/main.js --sourcemap --jsx=automatic --jsx-import-source=@flint/core",
-    "dev": "pnpm run build && npx http-server -p 5180 -c-1 ."
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@flint/core": "workspace:*"
   },
   "devDependencies": {
-    "@flint/jsx-codegen": "workspace:*",
-    "esbuild": "^0.21.0"
+    "@flint/vite": "workspace:*",
+    "vite": "^6.0.0"
   }
 }
