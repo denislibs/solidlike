@@ -127,8 +127,34 @@ export function isJSXNode(value: unknown): value is JSXNode {
 export type { JSXChild } from './jsx-types.js';
 export type { CustomElements, FlintProps } from './jsx-flint.js';
 export type {
-  HTMLAttributes, Bindable, EventListener, RefHandler,
+  // Core typing helpers
+  HTMLAttributes, AriaAttributes, DOMEventHandlers,
+  Bindable, EventListener, RefHandler,
   HTMLElementAttributeMap,
+  // Per-element attribute interfaces — import when you need to type a
+  // pass-through props bag for a wrapper or spread.
+  HTMLAnchorAttributes,
+  HTMLInputAttributes,
+  HTMLTextAreaAttributes,
+  HTMLSelectAttributes,
+  HTMLOptionAttributes,
+  HTMLButtonAttributes,
+  HTMLFormAttributes,
+  HTMLLabelAttributes,
+  HTMLImgAttributes,
+  HTMLIframeAttributes,
+  HTMLVideoAttributes,
+  HTMLAudioAttributes,
+  HTMLLinkAttributes,
+  HTMLMetaAttributes,
+  HTMLScriptAttributes,
+  HTMLDialogAttributes,
+  HTMLDetailsAttributes,
+  HTMLProgressAttributes,
+  HTMLMeterAttributes,
+  HTMLTableAttributes,
+  HTMLOlAttributes,
+  HTMLLiAttributes,
 } from './jsx-html.js';
 
 // ─── TypeScript JSX namespace ───────────────────────────────────────────────
