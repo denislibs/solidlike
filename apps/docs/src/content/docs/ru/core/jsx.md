@@ -478,6 +478,135 @@ render() {
 
 Fragments рендерят children прямо в родителя, без wrapping элемента.
 
+### Spread props и pass-through
+
+JSX поддерживает React-style `{...obj}` spread. Компилятор эмитит `jsx('tag', { ...obj, ... })` и наш рантайм итерирует объединённые props через ту же smart-routing таблицу — events, attributes, properties, refs работают одинаково независимо от того, литерал это или spread.
+
+```tsx
+const props = { class: 'primary', disabled: true, onClick: handler };
+
+<button {...props}>Save</button>
+```
+
+Работает идентично на Custom Elements:
+
+```tsx
+const cardProps = { price: 99, onItemAdded: handler };
+<my-card {...cardProps} />
+```
+
+#### Порядок имеет значение
+
+Последнее побеждает. Spread первым, override после:
+
+```tsx
+<button {...defaults} class="override">…</button>
+{/* class === 'override' даже если defaults.class был задан */}
+```
+
+#### Типизация spread-объекта
+
+Импортируйте типы атрибутов из `@flint/core/jsx-runtime`:
+
+```tsx
+import type {
+  HTMLAttributes,           // общая база для любого элемента
+  HTMLButtonAttributes,     // <button>
+  HTMLInputAttributes,      // <input>
+  HTMLAnchorAttributes,     // <a>
+  FlintProps,               // Flint Custom Elements
+  Bindable,                 // T | Signal<T>
+} from '@flint/core/jsx-runtime';
+
+// Композируйте свой тип
+type MyButtonProps = HTMLButtonAttributes & {
+  variant?: 'primary' | 'secondary';
+  loading?: Bindable<boolean>;
+};
+
+const props: MyButtonProps = {
+  disabled: false,
+  variant: 'primary',
+  loading: someSignal,
+};
+<button {...props}>Save</button>
+
+// FlintProps<C> выводит все props (input/output/HTMLAttributes) класса
+import type { MyCard } from './my-card.js';
+type CardProps = FlintProps<MyCard>;
+
+const cardProps: CardProps = { price: 99, onItemAdded: handler };
+<my-card {...cardProps} />
+```
+
+#### Wrapper-компонент с pass-through props
+
+В Flint компоненты — классы, без function components. Идиоматичный «wrapper» использует `input`-поле для приёма bag'а пропсов и spread'ит его внутри `render()`:
+
+```tsx
+import { Component, FlintElement, input } from '@flint/core';
+import type { HTMLButtonAttributes } from '@flint/core/jsx-runtime';
+
+@Component({ selector: 'app-button', shadow: 'none' })
+export class AppButton extends FlintElement {
+  variant = input<'primary' | 'secondary'>('primary');
+  // Любой native button prop, который caller хочет передать
+  extra = input<HTMLButtonAttributes>({});
+
+  render() {
+    return (
+      <button
+        {...this.extra.value}
+        class={() => `btn btn--${this.variant.value}`}
+      >
+        <slot></slot>
+      </button>
+    );
+  }
+}
+
+// Использование:
+<app-button variant="primary" extra={{ disabled: busy, autofocus: true, onClick: save }}>
+  Save
+</app-button>
+```
+
+#### `Omit` чтобы оставить один prop под контролем wrapper'а
+
+Если wrapper владеет конкретным prop'ом (например `class`) — `Omit` его из типа pass-through, чтобы caller'ы не могли переопределить:
+
+```tsx
+@Component({ selector: 'app-button', shadow: 'none' })
+class AppButton extends FlintElement {
+  variant = input.required<'primary' | 'secondary'>();
+  extra = input<Omit<HTMLButtonAttributes, 'class'>>({});
+
+  render() {
+    return (
+      <button {...this.extra.value} class={`btn btn--${this.variant.value}`}>
+        <slot></slot>
+      </button>
+    );
+  }
+}
+```
+
+#### В tagged templates нативного spread нет
+
+У tagged templates нет spread-синтаксиса. Два пути:
+
+1. Прописать каждый bind явно:
+   ```ts
+   html`<button
+     class=${props.class}
+     ?disabled=${props.disabled}
+     @click=${props.onClick}
+   >x</button>`
+   ```
+2. Сделать JSX-spread wrapper (как `<app-button>` выше) и использовать из template — `.extra=${...}` property-биндинг передаёт весь bag, wrapper spread'ит его внутри своего JSX-`render()`.
+
+Если пишете в основном на template, но нужен spread для одного компонента — wrapper обычно меньше boilerplate'а чем переписывать каждый bind.
+
 ---
 
 ## Микширование JSX и tagged templates
