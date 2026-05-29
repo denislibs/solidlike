@@ -1,4 +1,5 @@
-import { Component, FlintElement, signal, input, output } from '@flint/core';
+import { Component, FlintElement, signal, derived, input, output, effect } from '@flint/core';
+import { MyButton } from './button.js';
 
 /**
  * A reusable counter widget written in JSX. Note:
@@ -8,7 +9,7 @@ import { Component, FlintElement, signal, input, output } from '@flint/core';
  *   - output<T>() field becomes a typed event (onChanged={...}), where the
  *     event name == the field name verbatim (no kebab conversion)
  */
-@Component({ selector: 'my-counter', shadow: 'none' })
+@Component({ selector: 'my-counter', shadow: 'none', imports: [MyButton] })
 export class MyCounter extends FlintElement {
   start = input<number>(0);
   changed = output<number>();
@@ -17,6 +18,9 @@ export class MyCounter extends FlintElement {
 
   onMount() {
     this.#count.value = this.start.value;
+    effect(() => {
+      console.log('start', this.start.peek());
+    })
   }
 
   #inc = () => {
@@ -24,7 +28,8 @@ export class MyCounter extends FlintElement {
     this.changed.emit(this.#count.peek());
   };
 
-  #dec = () => {
+  #dec = (event: CustomEvent<string>) => {
+    console.log('dec', event.detail);
     this.#count.value--;
     this.changed.emit(this.#count.peek());
   };
@@ -34,13 +39,31 @@ export class MyCounter extends FlintElement {
     this.changed.emit(this.#count.peek());
   };
 
+  // Reactive disabled bindings — the wrapper forwards them straight to the
+  // native <button disabled> via extra spread, so changes re-render without
+  // any extra plumbing in this component.
+  #atStart = derived(() => this.#count.value === this.start.value);
+  #cannotDec = derived(() => this.#count.value <= 0);
+
   render() {
     return (
       <div class="row">
-        <button onClick={this.#dec}>−</button>
+        <my-button
+          label="-"
+          extra={{ disabled: this.#cannotDec, "aria-label": "Decrement" }}
+          onPressed={this.#dec}
+        />
         <span class="count">{this.#count}</span>
-        <button onClick={this.#inc}>+</button>
-        <button onClick={this.#reset}>reset</button>
+        <my-button
+          label="+"
+          extra={{ "aria-label": "Increment" }}
+          onPressed={this.#inc}
+        />
+        <my-button
+          label="reset"
+          extra={{ disabled: this.#atStart, "aria-label": "Reset counter" }}
+          onPressed={this.#reset}
+        />
         {() => this.#count.value > 10 && <em>(high)</em>}
       </div>
     );

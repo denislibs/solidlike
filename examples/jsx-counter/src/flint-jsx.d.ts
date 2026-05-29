@@ -3,11 +3,13 @@
 // so <my-card .../> typechecks against the class's input/output fields.
 
 import type { JsxCounterApp } from './app.js';
+import type { MyButton } from './button.js';
 import type { MyCounter } from './counter.js';
 
 declare module "@flint/core/jsx-runtime" {
   interface CustomElements {
     "jsx-counter-app": JsxCounterApp;
+    "my-button": MyButton;
     "my-counter": MyCounter;
   }
 }
