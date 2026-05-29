@@ -156,6 +156,40 @@ export type {
   HTMLOlAttributes,
   HTMLLiAttributes,
 } from './jsx-html.js';
+export type {
+  // SVG typing
+  SVGAttributes, SVGCoreAttributes, SVGPresentationAttributes,
+  SVGConditionalProcessingAttributes, SVGLength, SVGPaint,
+  SVGElementAttributeMap,
+  // Containers
+  SVGSVGAttributes, SVGGAttributes, SVGDefsAttributes, SVGSymbolAttributes,
+  SVGUseAttributes, SVGSwitchAttributes, SVGForeignObjectAttributes, SVGViewAttributes,
+  // Shapes
+  SVGCircleAttributes, SVGEllipseAttributes, SVGRectAttributes, SVGLineAttributes,
+  SVGPolylineAttributes, SVGPolygonAttributes, SVGPathAttributes,
+  // Text
+  SVGTextAttributes, SVGTSpanAttributes, SVGTextPathAttributes,
+  SVGTitleAttributes, SVGDescAttributes, SVGMetadataAttributes,
+  // Image / anchor
+  SVGImageAttributes, SVGAnchorAttributes,
+  // Gradients / paint servers
+  SVGLinearGradientAttributes, SVGRadialGradientAttributes, SVGStopAttributes, SVGPatternAttributes,
+  // Clip / mask / marker
+  SVGClipPathAttributes, SVGMaskAttributes, SVGMarkerAttributes,
+  // Filter container + primitives
+  SVGFilterAttributes, SVGFilterPrimitiveAttributes,
+  SVGFEGaussianBlurAttributes, SVGFEOffsetAttributes, SVGFEFloodAttributes,
+  SVGFEBlendAttributes, SVGFEColorMatrixAttributes, SVGFEComposeAttributes,
+  SVGFEMorphologyAttributes, SVGFEMergeAttributes, SVGFEMergeNodeAttributes,
+  SVGFEDropShadowAttributes, SVGFETurbulenceAttributes, SVGFEDisplacementMapAttributes,
+  SVGFEConvolveMatrixAttributes, SVGFEComponentTransferAttributes, SVGFEFuncAttributes,
+  SVGFEDiffuseLightingAttributes, SVGFESpecularLightingAttributes,
+  SVGFEDistantLightAttributes, SVGFEPointLightAttributes, SVGFESpotLightAttributes,
+  SVGFEImageAttributes, SVGFETileAttributes,
+  // SMIL animation
+  SVGAnimationAttributes, SVGAnimateAttributes, SVGAnimateTransformAttributes,
+  SVGAnimateMotionAttributes, SVGSetAttributes, SVGMPathAttributes,
+} from './jsx-svg.js';
 
 // ─── TypeScript JSX namespace ───────────────────────────────────────────────
 // With `jsxImportSource: "@flint/core"`, TypeScript reads the JSX namespace
@@ -163,6 +197,7 @@ export type {
 // standard HTML tag types with Flint Custom Element registrations.
 
 import type { HTMLElementAttributeMap } from './jsx-html.js';
+import type { SVGElementAttributeMap } from './jsx-svg.js';
 import type { CustomElements, FlintProps } from './jsx-flint.js';
 export type { JSXNode } from './jsx-types.js';
 
@@ -200,5 +235,6 @@ export namespace JSX {
    */
   export type IntrinsicElements =
     & HTMLElementAttributeMap
+    & SVGElementAttributeMap
     & { [K in keyof CustomElements]: FlintProps<CustomElements[K]> };
 }

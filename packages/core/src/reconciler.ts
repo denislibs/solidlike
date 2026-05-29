@@ -71,7 +71,7 @@ function updateItem(item: MountedItem, next: Renderable, parent: Node): void {
     for (const sub of item.parts) disposePart(sub);
     for (const n of item.nodes) (n as ChildNode).remove?.();
     const fragment = document.createDocumentFragment();
-    const mounted = mountJSXForReconciler(next, fragment);
+    const mounted = mountJSXForReconciler(next, fragment, nsOf(parent));
     if (anchor && anchor.parentNode) {
       anchor.parentNode.insertBefore(fragment, anchor);
     } else {
@@ -85,7 +85,7 @@ function updateItem(item: MountedItem, next: Renderable, parent: Node): void {
   // Shape change — shouldn't happen if sameShape() was true. Defensive.
   for (const sub of item.parts) disposePart(sub);
   for (const n of item.nodes) (n as ChildNode).remove?.();
-  const created = createItem(next);
+  const created = createItem(next, nsOf(parent));
   for (const n of created.nodes) parent.appendChild(n);
   item.nodes = created.nodes;
   item.parts = created.parts;
@@ -122,7 +122,7 @@ export function reconcileIndexed(
         for (const sub of prev[i]!.parts) disposePart(sub);
         for (const n of prev[i]!.nodes) (n as ChildNode).remove?.();
       }
-      const created = createItem(result);
+      const created = createItem(result, nsOf(parent));
       for (const n of created.nodes) parent.insertBefore(n, marker);
       next.push(created);
     }
@@ -134,7 +134,7 @@ export function reconcileIndexed(
   return next;
 }
 
-export function createItem(result: Renderable): MountedItem {
+export function createItem(result: Renderable, parentNs?: string | null): MountedItem {
   if (isTemplateResult(result)) {
     const parsed = parseTemplate(result);
     // importNode (not cloneNode) crosses from <template>'s inert document into
@@ -146,9 +146,11 @@ export function createItem(result: Renderable): MountedItem {
     for (const part of parts) commitFromValues(part, result.values);
     return { nodes, parts, result };
   }
-  // JSXNode — mount into a fragment, return its nodes + parts.
+  // JSXNode — mount into a fragment, return its nodes + parts. `parentNs` is
+  // threaded through so children of an <svg> in a keyed list correctly mount
+  // in the SVG namespace.
   const fragment = document.createDocumentFragment();
-  const mounted = mountJSXForReconciler(result, fragment);
+  const mounted = mountJSXForReconciler(result, fragment, parentNs ?? null);
   return { nodes: mounted.nodes, parts: mounted.parts, result };
 }
 
@@ -207,7 +209,7 @@ function reconcileKeyed(
         for (const sub of item.parts) disposePart(sub);
         for (const n of item.nodes) (n as ChildNode).remove?.();
       }
-      item = createItem(result);
+      item = createItem(result, nsOf(parent));
       for (const n of item.nodes) parent.insertBefore(n, cursor);
     }
     cursor = item.nodes[0]!;
@@ -225,7 +227,7 @@ function reconcileKeyed(
 // to tree-shake JSX completely). The JSX runtime registers its mount function
 // here at module load.
 
-type JSXMountFn = (node: JSXNode, container: Node) => { nodes: Node[]; parts: Part[] };
+type JSXMountFn = (node: JSXNode, container: Node, parentNs?: string | null) => { nodes: Node[]; parts: Part[] };
 type JSXPatchFn = (node: JSXNode, target: Element) => Part[];
 
 let jsxMount: JSXMountFn | null = null;
@@ -239,14 +241,20 @@ export function _setJSXPatchForReconciler(fn: JSXPatchFn | null): void {
   jsxPatch = fn;
 }
 
-function mountJSXForReconciler(node: JSXNode, container: Node): { nodes: Node[]; parts: Part[] } {
+function mountJSXForReconciler(node: JSXNode, container: Node, parentNs?: string | null): { nodes: Node[]; parts: Part[] } {
   if (!jsxMount) {
     throw new Error(
       'Flint: JSX node in a reconciled list but the JSX runtime is not loaded. ' +
       'Import @flint/core/jsx-runtime somewhere in your entry.',
     );
   }
-  return jsxMount(node, container);
+  return jsxMount(node, container, parentNs);
+}
+
+/** Read namespace from a parent node — Element for real DOM, falls back to
+ *  null for DocumentFragment / Document parents (no namespace context). */
+function nsOf(node: Node): string | null {
+  return (node as Element).namespaceURI ?? null;
 }
 
 function patchJSXForReconciler(node: JSXNode, target: Element): Part[] {

@@ -37,10 +37,26 @@ export function mountJSX(node: JSXNode, container: Node): MountedJSX {
   return mountJSXNode(node, container);
 }
 
-function mountJSXNode(node: JSXNode, container: Node): MountedJSX {
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
+
+/** Get the XML namespace a child should inherit from this parent context.
+ *  - `<svg>` opens the SVG namespace for the whole subtree
+ *  - `<math>` opens the MathML namespace
+ *  - `<foreignObject>` inside SVG switches back to HTML for its children
+ *  - everything else propagates the parent's namespace
+ */
+function childNamespace(tag: string, current: string | null): string | null {
+  if (tag === 'svg') return SVG_NS;
+  if (tag === 'math') return MATHML_NS;
+  if (tag === 'foreignObject') return null;
+  return current;
+}
+
+function mountJSXNode(node: JSXNode, container: Node, namespace: string | null = null): MountedJSX {
   // Fragment: render children straight into the container without a wrapper.
   if (node.type === (Fragment as unknown as symbol)) {
-    return mountChildren(node.children, container);
+    return mountChildren(node.children, container, namespace);
   }
 
   if (typeof node.type !== 'string') {
@@ -53,7 +69,15 @@ function mountJSXNode(node: JSXNode, container: Node): MountedJSX {
   }
 
   const tag = node.type;
-  const el = document.createElement(tag);
+  // The element's OWN namespace is what its parent context inherits down to
+  // it, with the special case that <svg> / <math> open their own namespace
+  // (whether they appear at the top level or nested in HTML).
+  const elementNs = tag === 'svg' ? SVG_NS
+                  : tag === 'math' ? MATHML_NS
+                  : namespace;
+  const el = elementNs
+    ? document.createElementNS(elementNs, tag)
+    : document.createElement(tag);
 
   const parts: Part[] = [];
 
@@ -64,8 +88,9 @@ function mountJSXNode(node: JSXNode, container: Node): MountedJSX {
     if (part) parts.push(part);
   }
 
-  // Children: mount into the element itself, not the outer container.
-  const childResult = mountChildren(node.children, el);
+  // Children inherit the namespace context this element established.
+  const childNs = childNamespace(tag, elementNs);
+  const childResult = mountChildren(node.children, el, childNs);
   parts.push(...childResult.parts);
 
   container.appendChild(el);
@@ -123,10 +148,10 @@ function applyProp(el: Element, propName: string, value: unknown, tag: string): 
   }
 }
 
-function mountChildren(children: unknown, container: Node): MountedJSX {
+function mountChildren(children: unknown, container: Node, namespace: string | null = null): MountedJSX {
   const out: MountedJSX = { nodes: [], parts: [] };
   for (const child of normalizeChildren(children)) {
-    const sub = mountChild(child, container);
+    const sub = mountChild(child, container, namespace);
     out.nodes.push(...sub.nodes);
     out.parts.push(...sub.parts);
   }
@@ -152,10 +177,10 @@ function notEmpty(x: unknown): boolean {
   return x != null && x !== false && x !== true;
 }
 
-function mountChild(value: unknown, container: Node): MountedJSX {
+function mountChild(value: unknown, container: Node, namespace: string | null = null): MountedJSX {
   // Static JSX element — recurse directly, no reactive plumbing needed.
   if (isJSXNode(value)) {
-    return mountJSXNode(value, container);
+    return mountJSXNode(value, container, namespace);
   }
 
   // Tagged-template result embedded in JSX — delegate to the template mounter.
@@ -195,10 +220,13 @@ export function disposeJSX(mounted: MountedJSX): void {
 // Register with parts.ts so JSX nodes embedded inside tagged-template `${}`
 // slots (or signal/thunk children) render correctly. Tree-shaken away
 // alongside the rest of this file if JSX isn't imported anywhere.
-_setJSXMaterializer((raw) => {
+_setJSXMaterializer((raw, parentNs) => {
   if (!isJSXNode(raw)) return null;
   const fragment = document.createDocumentFragment();
-  const mounted = mountJSXNode(raw, fragment);
+  // Normalise XHTML → null so plain HTML still hits createElement (faster path
+  // and consistent with the explicit-null contract used internally).
+  const ns = parentNs === 'http://www.w3.org/1999/xhtml' ? null : parentNs ?? null;
+  const mounted = mountJSXNode(raw, fragment, ns);
   return { fragment, nodes: mounted.nodes, parts: mounted.parts };
 });
 
@@ -222,8 +250,14 @@ _setJSXRenderer((value, root): MountedTemplate | null => {
 
 // Register with the reconciler so it can keyed-reorder JSX nodes alongside
 // (and mixed with) tagged-template items in arrays passed to ChildPart.
-_setJSXMountForReconciler((node, container) => {
-  const mounted = mountJSXNode(node, container);
+_setJSXMountForReconciler((node, container, parentNs) => {
+  // Prefer the explicit `parentNs` passed by the reconciler (the actual list
+  // container, which may differ from `container` — the reconciler stages JSX
+  // into a DocumentFragment first). Fall back to the container's namespace
+  // for non-reconciler callers.
+  const candidate = parentNs ?? (container as Element).namespaceURI ?? null;
+  const initialNs = candidate === 'http://www.w3.org/1999/xhtml' ? null : candidate;
+  const mounted = mountJSXNode(node, container, initialNs);
   return { nodes: mounted.nodes, parts: mounted.parts };
 });
 
@@ -235,6 +269,9 @@ _setJSXMountForReconciler((node, container) => {
  * We use the new node's tag for routing (props/events/etc) but never recreate
  * the element itself — that's the whole point: DOM identity preserved across
  * keyed-reorder updates.
+ *
+ * Children inherit the namespace of the existing target — if it was an SVG
+ * element, children mount in the SVG namespace.
  */
 function patchJSXOnElement(node: JSXNode, target: Element): Part[] {
   if (typeof node.type !== 'string') {
@@ -249,9 +286,21 @@ function patchJSXOnElement(node: JSXNode, target: Element): Part[] {
     const part = applyProp(target, propName, value, tag);
     if (part) parts.push(part);
   }
-  const childResult = mountChildren(node.children, target);
+  const childNs = childNamespace(tag, namespaceOf(target));
+  const childResult = mountChildren(node.children, target, childNs);
   parts.push(...childResult.parts);
   return parts;
+}
+
+/** Read the XML namespace URI of an existing element. Returns `null` for
+ *  the default HTML namespace so we can pass it through the same APIs that
+ *  treat `null` as "use createElement, not createElementNS". */
+function namespaceOf(el: Element): string | null {
+  const ns = el.namespaceURI;
+  // HTML namespace is the default — return null so downstream code goes
+  // through createElement() instead of createElementNS(HTML_NS, ...).
+  if (ns === 'http://www.w3.org/1999/xhtml' || ns === null) return null;
+  return ns;
 }
 
 _setJSXPatchForReconciler(patchJSXOnElement);

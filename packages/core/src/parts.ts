@@ -24,11 +24,11 @@ function isRenderable(value: unknown): boolean {
  *  hard dependency on JSX — if no one imports the JSX runtime, this stays
  *  null and the cost is one undefined-check per writeChild call. */
 let jsxMaterializer:
-  | ((raw: unknown) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null)
+  | ((raw: unknown, parentNs?: string | null) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null)
   | null = null;
 
 export function _setJSXMaterializer(
-  fn: ((raw: unknown) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null) | null,
+  fn: ((raw: unknown, parentNs?: string | null) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null) | null,
 ): void {
   jsxMaterializer = fn;
 }
@@ -170,7 +170,10 @@ function writeChild(part: ChildPart, raw: unknown): void {
   // JSX node? Materializer is null unless the JSX runtime is imported somewhere
   // in the bundle — keeps parts.ts free of a hard JSX dependency.
   if (jsxMaterializer) {
-    const sub = jsxMaterializer(raw);
+    // Inherit parent's namespace so reactive JSX inside <svg>/<math> mounts in
+    // the right namespace (e.g. <svg><g>${() => jsx('circle', ...)}</g></svg>).
+    const parentNs = (part.node.parentNode as Element | null)?.namespaceURI ?? null;
+    const sub = jsxMaterializer(raw, parentNs);
     if (sub) {
       insertBefore(part, sub.fragment);
       part.mounted = sub.nodes;
