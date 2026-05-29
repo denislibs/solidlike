@@ -1,3 +1,10 @@
+/* Make the Custom Element host participate in normal block layout — by
+ * default `<todo-item>` is `display: inline`, which collapses its bounding
+ * box and breaks `flipList`'s position measurements. */
+:global(todo-item) {
+  display: block;
+}
+
 .item {
   display: flex;
   align-items: center;

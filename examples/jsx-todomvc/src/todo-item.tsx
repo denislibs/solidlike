@@ -18,9 +18,17 @@ export class TodoItem extends FlintElement {
   #textClass = derived(() => cn(classes.text, { [classes.doneText!]: this.done.value }));
   #rootClass = derived(() => cn(classes.item, { [classes.editing!]: this.#editing.value }));
 
+  // Tracks whether the enter animation has already played for this JS
+  // instance. DOM-level `insertBefore` (used by the keyed reconciler to
+  // reorder items) fires disconnect→connect, which makes Flint re-run
+  // `onMount` — we don't want the rise-from-below to replay every time
+  // a filter switch shuffles items. Instance fields survive the
+  // disconnect/connect cycle, so this gate is reliable.
+  #hasEntered = false;
+
   onMount(): void {
-    // Rise-from-below + fade — feels natural for a list that appends new
-    // items at the bottom. Respect the user's reduced-motion preference.
+    if (this.#hasEntered) return;
+    this.#hasEntered = true;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const li = this.querySelector(`.${classes.item}`);
     if (!li) return;
