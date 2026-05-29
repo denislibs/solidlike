@@ -1,7 +1,13 @@
 ---
-title: Шаблоны
-description: Tagged template literal html — биндинги, свойства, refs, события.
+title: Tagged templates
+description: Tagged template literal html — биндинги, свойства, refs, события. JSX-эквиваленты по ссылке для каждой концепции.
 ---
+
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="JSX — дефолт">
+JSX — рекомендуемый синтаксис Flint, см. [JSX](/ru/core/jsx/) для type-safe пропсов, IDE autocomplete и compile-time enforcement `input.required<T>()`. Tagged templates остаются first-class альтернативой, особенно когда нужен **zero build setup** (`<script type="module">` в обычном `.html`). Примеры на этой странице — про templates; каждая концепция 1-в-1 мапится в JSX — см. [JSX syntax reference table](/ru/core/jsx/#паттерны-side-by-side).
+</Aside>
 
 `html` — это [tagged template literal](https://developer.mozilla.org/ru/docs/Web/JavaScript/Reference/Template_literals#tagged_templates). Возвращает `TemplateResult` с описанием того, что отрендерить. Flint один раз монтирует шаблон, затем держит каждый `${expression}` («парт») подписанным на его источники.
 

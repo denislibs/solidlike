@@ -3,6 +3,8 @@ title: Resources
 description: Async data with race-safety, AbortController, and auto-cleanup.
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 `resource()` is the right primitive for async data — fetches, queries, anything that returns a promise. It handles the boring parts: AbortController on superseded calls, race-free state updates, cleanup when the owning component unmounts.
 
 ```ts
@@ -82,6 +84,35 @@ Manually destroy the resource. Aborts any in-flight request and stops watching s
 
 ## Inside components
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'product-page', shadow: 'none' })
+export class ProductPage extends FlintElement {
+  id = input.required<string>();
+
+  #productRes = resource<Product>((signal) =>
+    fetch(`/api/products/${this.id.value}`, { signal }).then(r => r.json()),
+  );
+
+  render() {
+    return (
+      <>
+        {() => this.#productRes.loading.value
+          ? <spinner />
+          : this.#productRes.error.value
+          ? <error-card err={this.#productRes.error} />
+          : <product-detail product={this.#productRes.data} />}
+      </>
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
 ```ts
 @Component({ selector: 'product-page', shadow: 'none' })
 export class ProductPage extends FlintElement {
@@ -102,6 +133,9 @@ export class ProductPage extends FlintElement {
   }
 }
 ```
+
+</TabItem>
+</Tabs>
 
 When `this.id.value` changes, the resource refetches. When `<product-page>` unmounts, the in-flight request is aborted and the resource is disposed.
 
@@ -142,9 +176,24 @@ const view = derived(() => [...items.data.value, ...local.value]);
 
 ```ts
 const items = resource<Item[]>(/* fetch */);
+```
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+<button onClick={() => items.refetch()}>Refresh</button>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
+```ts
 html`<button @click=${() => items.refetch()}>Refresh</button>`
 ```
+
+</TabItem>
+</Tabs>
 
 ## Common mistakes
 

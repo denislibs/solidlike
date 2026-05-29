@@ -1,7 +1,13 @@
 ---
-title: Templates
-description: The html tagged template literal — bindings, properties, refs, events.
+title: Tagged templates
+description: The html tagged template literal — bindings, properties, refs, events. JSX equivalents linked from every concept.
 ---
+
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="JSX is the default">
+JSX is Flint's recommended authoring syntax — see [JSX](/en/core/jsx/) for type-safe props, IDE autocomplete, and `input.required<T>()` compile-time enforcement. Tagged templates remain a first-class alternative, especially valuable when you want **zero build setup** (`<script type="module">` in a plain `.html` file). Examples on this page focus on templates; every concept maps 1-to-1 to JSX — see the [JSX syntax reference table](/en/core/jsx/#patterns-side-by-side).
+</Aside>
 
 `html` is a [tagged template literal](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Template_literals#tagged_templates). It returns a `TemplateResult` describing what to render. Flint mounts the template once, then keeps each `${expression}` (a "part") subscribed to its sources.
 

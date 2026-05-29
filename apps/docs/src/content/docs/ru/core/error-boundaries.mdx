@@ -3,6 +3,8 @@ title: Error boundaries
 description: Перехват ошибок в render() и реактивных thunk'ах.
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 Ошибки в UI неизбежны: кривые данные, сетевые сбои, неожиданный `null`. Flint ловит их на двух границах — в `render()` и в реактивных thunk'ах, — чтобы одна сломанная штука не клала всю страницу.
 
 ## Ошибки в `render()`
@@ -10,6 +12,35 @@ description: Перехват ошибок в render() и реактивных t
 Если `render()` бросает — Flint показывает встроенный fallback (красная плашка с сообщением) и логирует оригинальную ошибку в консоль.
 
 Кастомизация через `OnRenderError`:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement, type OnRenderError } from '@flint/core';
+
+@Component({ selector: 'product-card', shadow: 'none' })
+export class ProductCard extends FlintElement implements OnRenderError {
+  // …
+
+  onRenderError(err: unknown) {
+    console.error('product-card упал', err);
+    return (
+      <div class="bg-rose-50 p-4 rounded text-rose-900">
+        Не удалось показать этот товар.
+      </div>
+    );
+  }
+
+  render() {
+    if (!this.product.value) throw new Error('product is required');
+    // …
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html, type OnRenderError } from '@flint/core';
@@ -28,20 +59,36 @@ export class ProductCard extends FlintElement implements OnRenderError {
   }
 
   render() {
-    // бросаем при отсутствии данных — boundary поймает
     if (!this.product.value) throw new Error('product is required');
     // …
   }
 }
 ```
 
+</TabItem>
+</Tabs>
+
 ## Ошибки в реактивных thunk'ах
 
-Thunk внутри `${() => …}` — это маленький рендер. Если он бросает:
+Thunk внутри `${() => …}` (templates) / `{() => …}` (JSX) — это маленький рендер. Если он бросает:
 
 - Слот thunk'а в DOM заменяется на inline-сообщение об ошибке
 - Остальной родительский шаблон **продолжает работать**
 - Другие thunk'и в том же шаблоне **не затрагиваются**
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+<>
+  <header>{title}</header>          {/* безопасно */}
+  {() => riskyDerivation()}         {/* если бросит, заменится только этот слот */}
+  <footer>{count}</footer>          {/* безопасно */}
+</>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 html`
@@ -50,6 +97,9 @@ html`
   <footer>${count}</footer>          <!-- безопасно -->
 `
 ```
+
+</TabItem>
+</Tabs>
 
 Значит, одна сломанная реактивная штука не размонтирует окружающий UI.
 
@@ -77,11 +127,26 @@ effect(() => {
 
 `resource()` ловит rejection'ы промисов автоматически и кладёт в `.error.value`. Render-код проверяет этот сигнал:
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+{() => this.#productRes.error.value
+  ? <error-banner err={this.#productRes.error} />
+  : null}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
 ```ts
 ${() => this.#productRes.error.value
   ? html`<error-banner .err=${this.#productRes.error}></error-banner>`
   : null}
 ```
+
+</TabItem>
+</Tabs>
 
 Это **предпочтительный паттерн** для fetch-ошибок — не давайте им вылетать из `render()`.
 
@@ -90,6 +155,33 @@ ${() => this.#productRes.error.value
 После `onRenderError` следующее изменение сигнала перезапускает `render()` с чистого листа. Если первопричина устранена — компонент восстанавливается автоматически.
 
 Ручная кнопка «Повторить»:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'flaky-card', shadow: 'none' })
+export class FlakyCard extends FlintElement implements OnRenderError {
+  retryCounter = signal(0);
+
+  onRenderError(err: unknown) {
+    return (
+      <div>
+        <p>Ошибка: {(err as Error).message}</p>
+        <button onClick={() => this.retryCounter.value++}>Повторить</button>
+      </div>
+    );
+  }
+
+  render() {
+    void this.retryCounter.value;
+    return /* рискованная штука */;
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'flaky-card', shadow: 'none' })
@@ -106,12 +198,14 @@ export class FlakyCard extends FlintElement implements OnRenderError {
   }
 
   render() {
-    // зависим от retryCounter, чтобы клик форсил перерендер
     void this.retryCounter.value;
     return /* рискованная штука */;
   }
 }
 ```
+
+</TabItem>
+</Tabs>
 
 ## Best practices
 
