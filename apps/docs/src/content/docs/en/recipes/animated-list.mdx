@@ -3,6 +3,12 @@ title: 'Recipe: Animated list'
 description: Smooth FLIP-based reorder animations on sort and filter.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+Snippets use tagged templates. Direct JSX equivalent — replace `html\`...\`` with `(...)`, `@click=${fn}` with `onClick={fn}`. See the [JSX reference](/en/core/jsx/#patterns-side-by-side).
+</Aside>
+
 A list of items that animates smoothly when sorted or filtered, using `flipList` from `@flint/animations`.
 
 ```ts

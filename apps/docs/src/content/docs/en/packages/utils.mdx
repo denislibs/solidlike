@@ -4,6 +4,11 @@ description: 50+ ready-to-use signal utilities — time, browser, storage, trans
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+This package is signal utilities — its API is syntax-agnostic. Any `render()` snippets work in both JSX and tagged templates; see the [JSX reference](/en/core/jsx/) for the syntax mapping.
+</Aside>
 
 `@flint/utils` is a collection of **52 production-ready signal primitives** — the patterns from the [custom signals cookbook](/en/extensions/custom-signals/), packaged with TypeScript types, SSR safety, and test coverage. Drop in and use; build only what's truly project-specific yourself.
 

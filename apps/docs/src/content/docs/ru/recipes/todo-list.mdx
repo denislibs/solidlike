@@ -4,6 +4,11 @@ description: Keyed-список с derivable-счётчиком и опцион�
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Snippets — tagged templates. В JSX: `<input onInput={fn}>`, `<button onClick={fn}>`, `{items.map(it => <li key={it.id}>...)}`. Note: keyed reconciliation работает только в templates — используйте templates если порядок списка важен для DOM identity. См. [JSX reference](/ru/core/jsx/#паттерны-side-by-side).
+</Aside>
 
 Маленький, но реалистичный пример: добавить/переключить/удалить, derived-счётчик `remaining`, keyed-рендер.
 

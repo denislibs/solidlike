@@ -4,6 +4,11 @@ description: A keyed, derivable, persistable todo list.
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+Snippets use tagged templates. In JSX: `<input onInput={fn}>`, `<button onClick={fn}>`, `{items.map(it => <li key={it.id}>...)}`. Note: keyed reconciliation works in templates only — use tagged templates if list reorders need DOM identity. See [JSX reference](/en/core/jsx/#patterns-side-by-side).
+</Aside>
 
 A small but realistic example: add/toggle/remove items, derived `remaining` count, keyed list rendering.
 

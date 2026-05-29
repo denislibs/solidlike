@@ -3,6 +3,12 @@ title: '@flint/testing'
 description: mount, flushEffects, mockSignal, provideMock — testing primitives for Flint components.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+Testing primitives are syntax-agnostic — components authored in JSX or tagged templates `mount()` identically. See the [JSX reference](/en/core/jsx/) for the component-authoring syntax mapping.
+</Aside>
+
 `@flint/testing` is the recommended way to unit-test Flint components. It works with Vitest + happy-dom (also jsdom). Five small functions cover the typical needs.
 
 ```bash

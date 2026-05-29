@@ -7,7 +7,7 @@ import FlintIsland from '../../../../components/FlintIsland.astro';
 import { Aside } from '@astrojs/starlight/components';
 
 <Aside type="note" title="Syntax">
-Examples on this page use tagged templates. Same code in JSX — replace `html\`<flint-portal to="body">...\`` with `<flint-portal to="body">...</flint-portal>` (no `html` tag, JSX children inside). See the [JSX syntax reference](/en/core/jsx/#patterns-side-by-side).
+Examples on this page use tagged templates. The same `flint-portal` element and `portal()` helper work identically in JSX — drop the `html` tag, use JSX children inside the element. See the [JSX syntax reference](/en/core/jsx/#patterns-side-by-side).
 </Aside>
 
 `@flint/portal` solves the **stacking context** problem. Modals, tooltips, dropdowns, popovers — they all need to render at the top of the DOM, not nested inside whatever component declared them. Otherwise `overflow: hidden`, `z-index`, and `transform` ancestors clip and stack them incorrectly.

@@ -3,6 +3,12 @@ title: 'Рецепт: Анимированный список'
 description: Плавные FLIP-перестановки при сортировке и фильтрации.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Snippets — tagged templates. Эквивалент в JSX: замените `html\`...\`` на `(...)`, `@click=${fn}` на `onClick={fn}`. См. [JSX reference](/ru/core/jsx/#паттерны-side-by-side).
+</Aside>
+
 Список с плавной анимацией при сортировке/фильтрации через `flipList` из `@flint/animations`.
 
 ```ts

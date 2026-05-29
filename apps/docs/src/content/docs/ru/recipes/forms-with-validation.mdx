@@ -4,6 +4,11 @@ description: Регистрация на @flint/forms + valibot, с cross-field,
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Рецепт — tagged templates. В JSX: `<form-field control={form.controls.email} label="Email">` (без `.`-префикса — авто-routing). См. [JSX reference](/ru/core/jsx/#паттерны-side-by-side).
+</Aside>
 
 Реальная форма регистрации: email + password + подтверждение, schema-валидация пер-поле, cross-field проверка совпадения паролей, debounced async-проверка занятости username, корректная обработка server-ошибок.
 

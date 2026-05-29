@@ -3,6 +3,12 @@ title: 'Recipe: Protected routes'
 description: Guards with redirect to /login and an after-login bounce-back.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+Route guards are TypeScript code — syntax-agnostic. The minimal render snippets in this recipe map 1:1 to JSX; see [JSX reference](/en/core/jsx/) for the syntax.
+</Aside>
+
 Block routes for unauthenticated users and redirect them to `/login`. After login, send them back to where they came from.
 
 ## The auth service

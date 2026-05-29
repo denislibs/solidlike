@@ -7,7 +7,7 @@ import FlintIsland from '../../../../components/FlintIsland.astro';
 import { Aside } from '@astrojs/starlight/components';
 
 <Aside type="note" title="Syntax">
-Examples on this page use tagged templates. JSX works identically — replace `html\`<form-field .control=${ctrl}>\`` with `<form-field control={ctrl}>`, `@input=${fn}` with `onInput={fn}`. See the [JSX syntax reference](/en/core/jsx/#patterns-side-by-side) for the full mapping.
+Examples on this page use tagged templates. JSX works identically — `.control` becomes `control`, `@input` becomes `onInput`, prop binding on custom elements drops the leading `.`. See the [JSX syntax reference](/en/core/jsx/#patterns-side-by-side) for the full mapping.
 </Aside>
 
 `@flint/forms` provides reactive form primitives with **type-safe values**, **fine-grained validity tracking**, and **schema validation**. Inspired by Angular Reactive Forms but built on signals, not Observables.

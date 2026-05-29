@@ -4,6 +4,11 @@ description: A signup form using @flint/forms + valibot, with cross-field, async
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+Recipe uses tagged templates. In JSX: `<form-field control={form.controls.email} label="Email">` (no `.` prefix on `control` — auto-routed). See the [JSX reference](/en/core/jsx/#patterns-side-by-side).
+</Aside>
 
 A real signup form: email + password + confirmation, schema validation per field, cross-field check that passwords match, debounced async username availability check, and proper handling of server errors.
 

@@ -3,6 +3,12 @@ title: '@flint/testing'
 description: mount, flushEffects, mockSignal, provideMock — примитивы для тестирования компонентов Flint.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Testing-примитивы syntax-agnostic — компоненты, написанные в JSX или tagged templates, `mount()` идентично. См. [JSX reference](/ru/core/jsx/) для маппинга синтаксиса компонентов.
+</Aside>
+
 `@flint/testing` — рекомендуемый способ unit-тестировать компоненты Flint. Работает с Vitest + happy-dom (тоже с jsdom). Пять маленьких функций покрывают типовые задачи.
 
 ```bash

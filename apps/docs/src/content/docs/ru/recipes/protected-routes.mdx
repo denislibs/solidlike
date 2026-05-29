@@ -3,6 +3,12 @@ title: 'Рецепт: Защищённые маршруты'
 description: Guards с редиректом на /login и возвратом после авторизации.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Route guards — TypeScript-код, syntax-agnostic. Минимальные render snippets в рецепте 1:1 мапятся в JSX; см. [JSX reference](/ru/core/jsx/).
+</Aside>
+
 Блокируем маршруты для неаутентифицированных пользователей и редиректим на `/login`. После входа возвращаем туда, куда пользователь хотел.
 
 ## Auth-сервис
