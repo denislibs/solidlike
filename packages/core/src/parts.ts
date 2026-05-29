@@ -6,6 +6,23 @@ import { reconcile } from './reconciler.js';
 import type { MountedItem } from './reconciler.js';
 import { getCurrentInjector, setCurrentInjector } from './injector.js';
 
+/** Optional materializer registered by the JSX runtime (see jsx-mount.ts).
+ *  When non-null, ChildPart.writeChild calls it for any value that looks like
+ *  a JSX node; the materializer renders to a DocumentFragment and returns the
+ *  resulting nodes/parts so they participate in the same dispose lifecycle as
+ *  TemplateResult subtrees. Kept here as a back-channel so parts.ts has zero
+ *  hard dependency on JSX — if no one imports the JSX runtime, this stays
+ *  null and the cost is one undefined-check per writeChild call. */
+let jsxMaterializer:
+  | ((raw: unknown) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null)
+  | null = null;
+
+export function _setJSXMaterializer(
+  fn: ((raw: unknown) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null) | null,
+): void {
+  jsxMaterializer = fn;
+}
+
 export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
 
 export interface ChildPart {
@@ -137,6 +154,17 @@ function writeChild(part: ChildPart, raw: unknown): void {
     part.mounted = sub.nodes;
     part.subParts = sub.parts;
     return;
+  }
+  // JSX node? Materializer is null unless the JSX runtime is imported somewhere
+  // in the bundle — keeps parts.ts free of a hard JSX dependency.
+  if (jsxMaterializer) {
+    const sub = jsxMaterializer(raw);
+    if (sub) {
+      insertBefore(part, sub.fragment);
+      part.mounted = sub.nodes;
+      part.subParts = sub.parts;
+      return;
+    }
   }
   const text = String(raw);
   const t = document.createTextNode(text);
