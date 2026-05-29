@@ -1,16 +1,16 @@
 ---
-title: JSX (опционально)
-description: Используйте TSX вместо тегированных шаблонов — тот же реактивный движок, opt-in через tsconfig. Side-by-side для каждого паттерна.
+title: JSX
+description: Дефолтный синтаксис Flint — type-safe пропсы, compile-time проверки, IDE autocomplete. Side-by-side с tagged templates для каждого паттерна.
 ---
 
-Flint поддерживает два взаимозаменяемых синтаксиса шаблонов:
+Flint поддерживает два взаимозаменяемых синтаксиса — JSX рекомендуется как дефолт для типизированных проектов, tagged templates остаются для zero-build:
 
 ```ts
-// Tagged template — по умолчанию, работает без сборки
-render() { return html`<button @click=${this.inc}>${this.count}</button>`; }
-
-// JSX — opt-in через tsconfig
+// JSX — дефолт, полная type-safety на каждый prop
 render() { return <button onClick={this.inc}>{this.count}</button>; }
+
+// Tagged template — альтернатива, не нужна сборка
+render() { return html`<button @click=${this.inc}>${this.count}</button>`; }
 ```
 
 Оба идут через **один и тот же** реактивный рантайм: сигналы в выражениях, parts связанные с DOM-узлами, те же `imports: [...]`, тот же lifecycle. JSX — стилистический выбор, не отдельный фреймворк.

@@ -1,16 +1,16 @@
 ---
-title: JSX (optional)
-description: Use TSX syntax instead of tagged templates — same reactive engine, opt-in via tsconfig. Side-by-side comparisons for every pattern.
+title: JSX
+description: Default Flint authoring syntax — type-safe props, compile-time checks, IDE autocomplete. Side-by-side comparisons with tagged templates for every pattern.
 ---
 
-Flint supports two interchangeable template syntaxes:
+Flint supports two interchangeable template syntaxes — JSX is the recommended default for typed projects, tagged templates remain available for zero-build situations:
 
 ```ts
-// Tagged template — default, works without any build setup
-render() { return html`<button @click=${this.inc}>${this.count}</button>`; }
-
-// JSX — opt-in via tsconfig
+// JSX — default, full type-safety on every prop
 render() { return <button onClick={this.inc}>{this.count}</button>; }
+
+// Tagged template — alternative, no build required
+render() { return html`<button @click=${this.inc}>${this.count}</button>`; }
 ```
 
 Both go through the **same** reactive runtime: signals in expressions, parts that bind to DOM nodes, the same `imports: [...]` declarations, the same lifecycle. JSX is a stylistic choice, not a different framework.
