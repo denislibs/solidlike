@@ -702,6 +702,7 @@ The JSX namespace exposes two extension points:
 namespace JSX {
   type IntrinsicElements =
     & HTMLElementAttributeMap                            // standard HTML
+    & SVGElementAttributeMap                             // SVG (svg/g/path/...)
     & { [K in keyof CustomElements]: FlintProps<CustomElements[K]> };
 
   interface CustomElements {
@@ -735,6 +736,175 @@ Builds the prop type from a component class:
 - `output<T>()` fields → optional `on<FieldName>` handlers receiving `CustomEvent<T>`
 - All standard HTML attributes (`class`, `id`, `style`, `aria-*`, `data-*`, DOM `on*` events, `ref`)
 
+### HTML attribute types
+
+Every HTML tag in `IntrinsicElements` is typed against `HTMLAttributes<E>` (common to every element) **plus** an element-specific interface when there are unique attributes worth narrowing. All props are `Bindable<T> = T | Signal<T>` — signals are accepted everywhere.
+
+The base interface every HTML element extends:
+
+```ts
+import type { HTMLAttributes, AriaAttributes, DOMEventHandlers, Bindable, RefHandler } from '@flint/core/jsx-runtime';
+
+interface HTMLAttributes<E extends Element = Element>
+  extends AriaAttributes, DOMEventHandlers<E>
+{
+  id?:        Bindable<string>;
+  class?:     Bindable<string>;
+  className?: Bindable<string>;
+  style?:     Bindable<string>;
+  title?:     Bindable<string>;
+  lang?:      Bindable<string>;
+  dir?:       Bindable<'ltr' | 'rtl' | 'auto'>;
+  tabIndex?:  Bindable<number>;
+  hidden?:    Bindable<boolean>;
+  draggable?: Bindable<boolean | 'true' | 'false'>;
+  // ...spellcheck, translate, contentEditable, inert
+
+  ref?:      RefHandler<E>;
+  key?:      string | number;
+  children?: unknown;
+
+  // Escape hatches
+  [dataAttr:     `data-${string}`]: Bindable<string | number | boolean> | undefined;
+  [attrOverride: `attr:${string}`]: unknown;
+  [propOverride: `prop:${string}`]: unknown;
+}
+```
+
+`HTMLAttributes` already includes:
+- **All ARIA attributes** via `AriaAttributes` — `role`, `aria-label`, `aria-hidden`, `aria-expanded`, etc.
+- **All DOM events** via `DOMEventHandlers<E>` — `onClick`, `onInput`, `onKeyDown`, `onSubmit`, pointer/drag/touch/clipboard/composition events.
+- **`data-*` / `attr:*` / `prop:*`** index signatures — typed escape hatches.
+
+#### Element-specific interfaces
+
+22 element interfaces add typed attributes for tags that benefit from them. Importable from `@flint/core/jsx-runtime`:
+
+| Tag | Type |
+|-----|------|
+| `<a>` | `HTMLAnchorAttributes` |
+| `<input>` | `HTMLInputAttributes` |
+| `<textarea>` | `HTMLTextAreaAttributes` |
+| `<select>` | `HTMLSelectAttributes` |
+| `<option>` | `HTMLOptionAttributes` |
+| `<button>` | `HTMLButtonAttributes` |
+| `<form>` | `HTMLFormAttributes` |
+| `<label>` | `HTMLLabelAttributes` |
+| `<img>` | `HTMLImgAttributes` |
+| `<iframe>` | `HTMLIframeAttributes` |
+| `<video>` | `HTMLVideoAttributes` |
+| `<audio>` | `HTMLAudioAttributes` |
+| `<link>` | `HTMLLinkAttributes` |
+| `<meta>` | `HTMLMetaAttributes` |
+| `<script>` | `HTMLScriptAttributes` |
+| `<dialog>` | `HTMLDialogAttributes` |
+| `<details>` | `HTMLDetailsAttributes` |
+| `<progress>` | `HTMLProgressAttributes` |
+| `<meter>` | `HTMLMeterAttributes` |
+| `<table>` | `HTMLTableAttributes` |
+| `<ol>` | `HTMLOlAttributes` |
+| `<li>` | `HTMLLiAttributes` |
+
+Every one of these extends `HTMLAttributes<HTMLElementType>` — you get the base set plus narrowed attrs (e.g. `<input type="checkbox">` only accepts the known input types, `<button type=…>` only accepts `'button' | 'submit' | 'reset'`).
+
+Sample from `HTMLInputAttributes`:
+
+```ts
+interface HTMLInputAttributes extends HTMLAttributes<HTMLInputElement> {
+  type?: Bindable<
+    | 'text' | 'password' | 'email' | 'url' | 'tel' | 'search' | 'number'
+    | 'checkbox' | 'radio' | 'date' | 'datetime-local' | 'month' | 'time' | 'week'
+    | 'file' | 'hidden' | 'image' | 'range' | 'color' | 'submit' | 'reset' | 'button'
+  >;
+  value?:    Bindable<string | number>;
+  checked?:  Bindable<boolean>;
+  required?: Bindable<boolean>;
+  pattern?:  Bindable<string>;
+  // ...placeholder, name, disabled, readonly, min, max, step, maxLength, etc.
+}
+```
+
+#### Tags using the base `HTMLAttributes` only
+
+Tags without unique attributes — `<div>`, `<span>`, `<section>`, `<h1>`–`<h6>`, `<p>`, `<header>`, `<footer>`, `<nav>`, `<aside>`, `<main>`, `<article>`, `<ul>`, `<dl>`, `<figure>`, `<code>`, etc. — are typed as `HTMLAttributes<HTMLElement>` directly. Common props (`class`, `id`, `style`, `aria-*`, `data-*`, events, `ref`) work without any extra import.
+
+#### Picking the right type when building a wrapper
+
+Always use the element-specific interface when one exists — you get narrower autocomplete and stricter checks:
+
+```tsx
+// Bad — accepts any HTML element's props
+function badWrapper(extra: HTMLAttributes) { /* ... */ }
+
+// Good — only accepts <button> props
+function goodWrapper(extra: HTMLButtonAttributes) { /* ... */ }
+```
+
+If you need to wrap multiple elements with a shared core, intersect:
+
+```tsx
+import type { HTMLInputAttributes } from '@flint/core/jsx-runtime';
+type FieldProps = HTMLInputAttributes & { label: string };
+```
+
+### SVG support
+
+SVG is supported out of the box — the runtime opens the SVG namespace whenever it sees `<svg>` (or `<math>` for MathML), so children mount via `createElementNS` automatically. `<foreignObject>` reverts to the HTML namespace for its descendants.
+
+```tsx
+<svg width={200} height={200} viewBox="0 0 200 200">
+  <circle cx={100} cy={100} r={50} fill="tomato" />
+  <path d="M10 10 L190 190" stroke="black" stroke-width={2} />
+</svg>
+```
+
+Attribute names follow the SVG spec — **kebab-case** (`stroke-width`, `fill-opacity`, `stop-color`, `stroke-linecap`). camelCase names that the SVG spec uses (`viewBox`, `preserveAspectRatio`, `gradientUnits`) stay camelCase.
+
+All SVG element interfaces are exported from `@flint/core/jsx-runtime`:
+
+| Group | Tags | Type |
+|-------|------|------|
+| **Containers** | `<svg>` | `SVGSVGAttributes` |
+| | `<g>` `<defs>` `<symbol>` | `SVGGAttributes` / `SVGDefsAttributes` / `SVGSymbolAttributes` |
+| | `<use>` `<switch>` `<foreignObject>` `<view>` | `SVGUseAttributes` / `SVGSwitchAttributes` / `SVGForeignObjectAttributes` / `SVGViewAttributes` |
+| **Shapes** | `<circle>` | `SVGCircleAttributes` |
+| | `<ellipse>` | `SVGEllipseAttributes` |
+| | `<rect>` | `SVGRectAttributes` |
+| | `<line>` `<polyline>` `<polygon>` | `SVGLineAttributes` / `SVGPolylineAttributes` / `SVGPolygonAttributes` |
+| | `<path>` | `SVGPathAttributes` |
+| **Text** | `<text>` `<tspan>` `<textPath>` | `SVGTextAttributes` / `SVGTSpanAttributes` / `SVGTextPathAttributes` |
+| **Paint servers** | `<linearGradient>` `<radialGradient>` `<stop>` `<pattern>` | `SVGLinearGradientAttributes` / `SVGRadialGradientAttributes` / `SVGStopAttributes` / `SVGPatternAttributes` |
+| **Clip / mask / marker** | `<clipPath>` `<mask>` `<marker>` | `SVGClipPathAttributes` / `SVGMaskAttributes` / `SVGMarkerAttributes` |
+| **Image** | `<image>` | `SVGImageAttributes` |
+| **Filter** | `<filter>` | `SVGFilterAttributes` |
+| **Filter primitives** | `<feGaussianBlur>` `<feOffset>` `<feFlood>` `<feBlend>` `<feColorMatrix>` `<feComposite>` `<feMorphology>` `<feMerge>` `<feMergeNode>` `<feDropShadow>` `<feTurbulence>` `<feDisplacementMap>` `<feConvolveMatrix>` `<feComponentTransfer>` `<feFuncR/G/B/A>` `<feDiffuseLighting>` `<feSpecularLighting>` `<feDistantLight>` `<fePointLight>` `<feSpotLight>` `<feImage>` `<feTile>` | `SVGFE*Attributes` |
+| **SMIL animation** | `<animate>` `<animateTransform>` `<animateMotion>` `<set>` `<mpath>` | `SVGAnimate*Attributes` / `SVGSetAttributes` / `SVGMPathAttributes` |
+
+Every SVG element interface extends `SVGAttributes<E>`, which combines:
+- **`SVGCoreAttributes`** — `id`, `class`, `style`, `lang`, `tabIndex`, `xml:lang`, `xml:space`, ARIA attributes, all DOM events, `ref`, `key`, escape hatches.
+- **`SVGPresentationAttributes`** — kebab-case painting attrs (`fill`, `stroke`, `stroke-width`, `opacity`, `fill-rule`, `stroke-linecap`, etc.), text attrs (`font-family`, `text-anchor`, `dominant-baseline`), marker/clip/filter references.
+- **`transform`** and **`transform-origin`** — apply to nearly every element.
+
+Reactive signals work the same as on HTML attrs:
+
+```tsx
+const radius = signal(20);
+
+<svg width={200} height={200}>
+  <circle cx={100} cy={100} r={radius} fill="blue" />
+</svg>
+```
+
+Keyed reconciliation also threads the SVG namespace through, so this is safe:
+
+```tsx
+<svg viewBox="0 0 100 100">
+  {() => points.value.map(p =>
+    <circle key={p.id} cx={p.x} cy={p.y} r={3} fill="red" />
+  )}
+</svg>
+```
+
 ### Manual registration (without codegen)
 
 If you don't run the codegen, register your components manually:
@@ -745,7 +915,6 @@ import type { MyCard } from './my-card.js';
 declare module '@flint/core/jsx-runtime' {
   interface CustomElements {
     'my-card': MyCard;
-    'svg': SVGSVGElement;     // also useful for adding non-HTML elements
     'untyped-tag': unknown;   // bypass typing for ad-hoc tags
   }
 }
@@ -754,7 +923,6 @@ declare module '@flint/core/jsx-runtime' {
 ### Limitations of the current type system
 
 - **Excess-property checks are weakened** by `data-*` / `attr:*` / `prop:*` index signatures on `HTMLAttributes`. Mistyped prop names on intrinsic HTML elements (`<div clss="x" />`) may slip past at compile time. A later release will tighten this.
-- **No SVG / MathML types out of the box.** Register what you need manually.
 - **`jsx()` direct calls** without going through JSX syntax bypass `IntrinsicElements` type-checking by overload resolution. Type-checking only works when TypeScript compiles `<my-card />` → `jsx('my-card', {...})`. Direct calls with computed tag strings fall back to a generic signature.
 
 ---
