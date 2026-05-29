@@ -93,18 +93,154 @@ const logger = inject(Logger, { optional: true });
 
 Если провайдер не найден — `optional: true` вернёт `null` вместо броска ошибки.
 
-## Lifecycle и cleanup
+## Multi-провайдеры — массив под одним токеном
 
-При unmount'е компонента его `Injector` диспозится. Сервисы, **принадлежащие этому injector'у**, попадают в cleanup. У сервисов с методом `dispose()` он вызывается автоматически:
+Когда несколько источников должны вкладывать в один и тот же реестр — HTTP interceptors, route guards, analytics plugins, стратегии валидации — объявляйте каждого с `multi: true`. Injector соберёт их в массив:
 
 ```ts
-class Realtime {
-  #ws = new WebSocket(url);
-  dispose() { this.#ws.close(); }
+import { InjectionToken } from '@flint/core';
+
+interface Interceptor { intercept(req: Request): Request; }
+export const INTERCEPTORS = new InjectionToken<Interceptor[]>('INTERCEPTORS');
+
+@Component({
+  selector: 'app-root',
+  providers: [
+    { provide: INTERCEPTORS, useClass: AuthInterceptor,    multi: true },
+    { provide: INTERCEPTORS, useClass: LoggingInterceptor, multi: true },
+    { provide: INTERCEPTORS, useClass: RetryInterceptor,   multi: true },
+  ],
+})
+class AppRoot extends FlintElement { /* ... */ }
+
+class HttpClient {
+  #interceptors = inject(INTERCEPTORS);   // → Interceptor[]
 }
 ```
 
-Также можно регистрировать ручные cleanup'ы через `Injector#registerCleanup(fn)` изнутри конструктора сервиса.
+Правила:
+- Все провайдеры одного токена должны быть согласованы по `multi`. Смешивание `multi: true` и обычного провайдера для одного токена бросает ошибку при парсинге.
+- Все четыре формы работают: `useClass`, `useValue`, `useFactory`, `useExisting`.
+- Порядок в массиве — в порядке объявления в `providers: [...]`.
+- Массив закеширован: повторный `inject(TOKEN)` возвращает ту же ссылку.
+- **Multi НЕ мержится через parent → child.** Child injector со своими multi провайдерами получает только свой список, без конкатенации с parent'ом. Чтобы расширить — переобъявите на уровне child'а.
+
+Если multi-токен может не иметь провайдеров — спрашивайте optional:
+
+```ts
+const plugins = inject(PLUGINS, { optional: true }) ?? [];
+```
+
+## Запуск кода вне компонента — `runInInjectionContext`
+
+`inject()` требует активного контекста инжекции (конструктор компонента, инициализатор поля, factory). Для тестов, server-side рендеринга или любого кода которому нужно создать сервисы вне Flint-компонента — используйте `runInInjectionContext`:
+
+```ts
+import { runInInjectionContext, Injector, parseProviders, inject } from '@flint/core';
+
+// Собираем дерево injector'ов вручную:
+const inj = new Injector(null, parseProviders([CartService, HttpService]));
+
+// Внутри колбэка `inject()` работает:
+const cart = runInInjectionContext(inj, () => inject(CartService));
+cart.add('sku-1');
+```
+
+Предыдущий current injector восстанавливается когда `fn` возвращается — даже если бросает — так что вложенные вызовы работают безопасно. Это же механизм, через который фреймворк входит в per-request scope на сервере: каждый SSR-запрос получает своё дерево injector'ов, и рендер выполняется внутри `runInInjectionContext(requestInjector, ...)`.
+
+## Циклические зависимости
+
+Если два сервиса инжектят друг друга в конструкторах / инициализаторах полей — фатальная ошибка:
+
+```ts
+class A { b = inject(B); }
+class B { a = inject(A); }
+// new A() → inject(B) → new B() → inject(A), но A в процессе создания → throw
+```
+
+Flint выводит полный путь, чтобы найти петлю быстрее:
+
+```
+Flint: cyclic DI: A → B → A (use forwardRef() to break the cycle, or restructure)
+```
+
+Путь собирается через injector'ы, поэтому цикл `parent → child → parent` тоже поймается. Алиасы `useExisting`, ссылающиеся друг на друга, детектятся так же. Авто-инстанциированные классы (без явного `providers: [...]`) тоже участвуют в детекции — вместо бесконечной рекурсии получите понятную ошибку.
+
+### Разрыв цикла через `forwardRef`
+
+Когда цикл архитектурно осмыслен (event bus + подписчики, parent/child сервисы говорящие в обе стороны), оборачивайте одну сторону в `forwardRef`. Injector возвращает ленивый прокси, который резолвит реальный объект только при первом обращении к свойству — к этому моменту оба экземпляра уже созданы:
+
+```ts
+import { Component, FlintElement, inject, forwardRef } from '@flint/core';
+
+class A {
+  // Инициализатор поля выполняется при создании A. Без forwardRef это
+  // запустило бы создание B, который бы инжектил A → цикл.
+  b = inject(forwardRef(() => B));
+
+  greet(): string { return 'A says: ' + this.b.name; }
+}
+
+class B {
+  a = inject(A);
+  name = 'B';
+  describeA(): string { return 'B sees: ' + this.a.constructor.name; }
+}
+```
+
+`a.b` — это прокси: методы автоматически биндятся на реальный экземпляр, чтение/запись свойств проксируются, `instanceof` работает (`getPrototypeOf` форвардится). Для потребителя ведёт себя как обычный объект — ленивость незаметна.
+
+`forwardRef` также решает **TDZ-кейс**, когда нужный класс объявлен ниже в том же модуле:
+
+```ts
+class Consumer {
+  // `Service` ещё не объявлен в этой точке модуля —
+  // forwardRef откладывает разрешение ссылки до первого обращения.
+  service = inject(forwardRef(() => Service));
+}
+
+class Service { /* ... */ }
+```
+
+### Когда НЕ стоит использовать `forwardRef`
+
+Если тянетесь к `forwardRef` снова и снова — архитектура, скорее всего, неправильная. Два сервиса, которые взаимно зависят, почти всегда можно разделить:
+
+- Вынести общее состояние в третий сервис, от которого зависят оба.
+- Инжектить в одну сторону, а обратное направление сделать через **события** (`output()` из компонента, или dedicated event bus).
+- Поднять цикличное взаимодействие в parent-сервис, который оркестрирует обоих.
+
+`forwardRef` — для случаев, когда реструктурирование сделает только хуже, а не как «пилюля от циклов» по умолчанию.
+
+## Lifecycle и cleanup
+
+При unmount'е компонента его `Injector` диспозится. Сервисы, закешенные в этом injector'е, получают вызов `onDestroy()`, если он определён:
+
+```ts
+class Realtime implements OnDestroy {
+  #ws = new WebSocket(url);
+  onDestroy() { this.#ws.close(); }
+}
+```
+
+`onDestroy()` вызывается один раз, ПОСЛЕ того как зарегистрированные cleanup'ы injector'а (effects, resources) уже отработали — к этому моменту всё реактивное уже остановлено. Если `onDestroy()` одного сервиса бросает — ошибка логируется, остальные хуки всё равно вызовутся.
+
+Для большинства случаев лучше оборачивать setup в `effect()` — его cleanup-возвращалка автоматически вызывается при dispose injector'а:
+
+```ts
+import { effect } from '@flint/core';
+
+class Polling {
+  constructor() {
+    effect(() => {
+      const id = setInterval(() => { /* ... */ }, 5_000);
+      return () => clearInterval(id);
+    });
+  }
+}
+```
+
+`onDestroy()` оставляйте для одноразовой логики выключения, которая не вписывается в реактивный scope.
 
 ## Подмена в тестах
 

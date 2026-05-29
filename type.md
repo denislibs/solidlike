@@ -131,17 +131,6 @@
               
   P0 — без этого продакшен-приложение не построить  
               
-  1. <flint-portal> / Teleport                      
-  Модалки, тултипы, dropdown'ы должны рендериться в
-  document.body, а не внутри родителя (z-index,     
-  overflow:hidden обрезает). Сейчас приходится
-  хакать вручную.                                   
-              
-  2. Head/SEO manager (@flint/head)                 
-  <title>, <meta>, OpenGraph, JSON-LD. Без этого SSR
-   (этап 11) бесполезен — поисковики не увидят      
-  правильных мета-тегов. Должен уметь мержить
-  значения от разных компонентов вверх по дереву.   
               
   3. A11y-примитивы (@flint/a11y или часть core)    
   - focus trap (для модалок)
@@ -175,12 +164,7 @@
   7. CLI / scaffolding (create-flint-app)           
   Без этого entry barrier очень высокий. Шаблоны:
   minimal, with-router, full-stack-ssr.             
-              
-  8. Скоупированные стили                           
-  Сейчас shadow:'none' + Tailwind global.
-  Альтернатива — встроенный CSS-in-JS или поддержка 
-  <style scoped> через компилятор (требует Vite
-  plugin'а от Этапа 10). Можно отложить.            
+                
               
   9. Service Worker / PWA helper                    
   Регистрация SW, прекеш, обновление через signal
