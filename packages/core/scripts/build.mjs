@@ -1,28 +1,20 @@
 import { build } from 'esbuild';
 
+// Multi-entry build with code splitting so the JSX runtime and the main
+// entry SHARE the same `component.ts` / `parts.ts` modules (and thus the
+// same `_setJSXRenderer` / `_setJSXMaterializer` state). Without splitting,
+// each entry would bundle its own copy, and JSX hooks registered by the
+// jsx-runtime bundle would invisible to bootstrap() in the main bundle.
 await build({
-  entryPoints: ['src/index.ts'],
+  entryPoints: ['src/index.ts', 'src/jsx-runtime.ts'],
   bundle: true,
   format: 'esm',
   target: 'es2022',
-  outfile: 'dist/index.js',
+  outdir: 'dist',
+  splitting: true,
   minify: true,
   sourcemap: true,
   treeShaking: true,
 });
 
-// Separate JSX runtime entry — consumed via tsconfig's
-// `jsxImportSource: "@flint/core"`. Built as a separate bundle so
-// template-only projects don't ship JSX runtime code.
-await build({
-  entryPoints: ['src/jsx-runtime.ts'],
-  bundle: true,
-  format: 'esm',
-  target: 'es2022',
-  outfile: 'dist/jsx-runtime.js',
-  minify: true,
-  sourcemap: true,
-  treeShaking: true,
-});
-
-console.log('Built dist/index.js + dist/jsx-runtime.js');
+console.log('Built dist/index.js + dist/jsx-runtime.js (with shared chunk)');

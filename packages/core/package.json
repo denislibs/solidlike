@@ -20,7 +20,7 @@
     }
   },
   "files": ["dist", "src"],
-  "sideEffects": false,
+  "sideEffects": ["**/jsx-mount.*", "**/jsx-runtime.*"],
   "scripts": {
     "build": "node ./scripts/build.mjs && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
     "test": "vitest run",
