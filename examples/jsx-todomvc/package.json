@@ -1,0 +1,20 @@
+{
+  "name": "@flint/example-jsx-todomvc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@flint/animations": "workspace:*",
+    "@flint/core": "workspace:*",
+    "@flint/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@flint/vite": "workspace:*",
+    "vite": "^6.0.0"
+  }
+}

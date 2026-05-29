@@ -110,6 +110,25 @@ importers:
         specifier: ^6.0.0
         version: 6.4.2(@types/node@20.19.41)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.4)
 
+  examples/jsx-todomvc:
+    dependencies:
+      '@flint/animations':
+        specifier: workspace:*
+        version: link:../../packages/animations
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@flint/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
+    devDependencies:
+      '@flint/vite':
+        specifier: workspace:*
+        version: link:../../packages/vite
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.2(@types/node@20.19.41)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.4)
+
   examples/shop:
     dependencies:
       '@flint/animations':
