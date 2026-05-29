@@ -6,7 +6,9 @@ description: Vite plugin for Flint — JSX runtime auto-config, codegen on save,
 `@flint/vite` is the recommended dev tooling for Flint projects. One plugin call sets up everything:
 
 - **JSX runtime** auto-configured (`jsxImportSource: '@flint/core'` — no per-project tsconfig dance)
+- **SWC** replaces Vite's built-in esbuild for `.ts`/`.tsx` — esbuild doesn't support TC39 Stage-3 decorators that Flint uses
 - **`@flint/jsx-codegen`** runs automatically: on `vite build` (once) and on `vite dev` (watch mode)
+- **TypeScript type-check** in the background via `vite-plugin-checker` — errors show in the browser overlay AND terminal as you type
 - **Full-page reload** on edits to files containing `@Component` (Tier-1 HMR — see below)
 - **Standard Vite HMR** for everything else (services, signals, utils, stores)
 - Error overlay, source maps, fast cold start — all from Vite
@@ -84,8 +86,32 @@ flint({
   // reloadOnComponentChange: false,                 // hand back to Vite's default HMR
                                                      // (will throw on already-defined
                                                      // custom elements — for debugging)
+
+  typecheck: true,                                   // default — tsc --noEmit in background
+  // typecheck: false,                               // disable browser overlay (IDE still flags)
+  // typecheck: {
+  //   tsconfigPath: 'tsconfig.app.json',            // alternate tsconfig
+  //   overlay: false,                               // terminal only, no browser overlay
+  // },
 });
 ```
+
+### Type-check feedback loop
+
+`vite-plugin-checker` runs `tsc --noEmit` in a worker. Cold start adds ~1-2s
+to `vite dev`. After that, every save triggers an incremental re-check (typically <500ms)
+and any error shows up as:
+
+- A red overlay in the browser (clickable, opens the file in your editor)
+- A red diagnostic in the Vite terminal output
+
+This catches problems that the SWC transform pass intentionally skips —
+missing required `input.required<T>()` props, wrong types, unknown
+intrinsic tags. **You see the error before you switch to the browser tab.**
+
+Disable with `typecheck: false` if you prefer to rely solely on your IDE's
+TypeScript integration (the SWC transform itself never type-checks; it only
+strips types).
 
 ## Why full reload?
 

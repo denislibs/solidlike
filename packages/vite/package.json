@@ -24,7 +24,8 @@
   },
   "dependencies": {
     "@flint/jsx-codegen": "workspace:*",
-    "@swc/core": "^1.15.40"
+    "@swc/core": "^1.15.40",
+    "vite-plugin-checker": "^0.14.1"
   },
   "peerDependencies": {
     "@flint/core": "workspace:*",

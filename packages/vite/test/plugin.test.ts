@@ -1,32 +1,53 @@
 import { describe, it, expect } from 'vitest';
 import { flint } from '../src/index.js';
+import type { Plugin } from 'vite';
+
+function mainPluginOf(arr: Plugin[]): Plugin {
+  const p = arr.find(x => x.name === 'flint');
+  if (!p) throw new Error('flint plugin not found in returned array');
+  return p;
+}
 
 describe('flint() plugin factory', () => {
-  it('returns a Vite plugin with the expected name', () => {
-    const p = flint();
-    expect(p.name).toBe('flint');
+  it('returns an array of Vite plugins (Vite flattens these)', () => {
+    const r = flint();
+    expect(Array.isArray(r)).toBe(true);
+    expect(r.length).toBeGreaterThan(0);
   });
 
-  it('runs the config hook early (enforce: pre)', () => {
-    const p = flint();
-    expect(p.enforce).toBe('pre');
+  it('includes the main "flint" plugin', () => {
+    const r = flint();
+    expect(r.find(p => p.name === 'flint')).toBeDefined();
+  });
+
+  it('runs the main plugin early (enforce: pre)', () => {
+    const main = mainPluginOf(flint());
+    expect(main.enforce).toBe('pre');
   });
 
   it('config() disables Vite built-in esbuild (we replace it with SWC)', () => {
-    const p = flint();
-    expect(p.config).toBeTypeOf('function');
-    const result = (p.config as () => { esbuild?: unknown })();
+    const main = mainPluginOf(flint());
+    expect(main.config).toBeTypeOf('function');
+    const result = (main.config as () => { esbuild?: unknown })();
     expect(result.esbuild).toBe(false);
   });
 
-  it('exposes a transform hook for .ts/.tsx files', () => {
-    const p = flint();
-    expect(p.transform).toBeTypeOf('function');
+  it('exposes a transform hook on the main plugin', () => {
+    const main = mainPluginOf(flint());
+    expect(main.transform).toBeTypeOf('function');
   });
 
-  it('returns a fresh plugin object on each call (no shared state)', () => {
-    const a = flint();
-    const b = flint();
-    expect(a).not.toBe(b);
+  it('includes vite-plugin-checker by default (typecheck enabled)', () => {
+    const r = flint();
+    expect(r.find(p => p.name?.includes('vite-plugin-checker'))).toBeDefined();
+  });
+
+  it('omits vite-plugin-checker when typecheck: false', () => {
+    const r = flint({ typecheck: false });
+    expect(r.find(p => p.name?.includes('vite-plugin-checker'))).toBeUndefined();
+  });
+
+  it('returns a fresh array on each call (no shared state)', () => {
+    expect(flint()).not.toBe(flint());
   });
 });

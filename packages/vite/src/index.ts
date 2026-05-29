@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { relative } from 'node:path';
 import type { Plugin, UserConfig, ResolvedConfig, ViteDevServer, HmrContext, ModuleNode } from 'vite';
+import checker from 'vite-plugin-checker';
 import { resolveCodegen, runCodegen, type ResolvedCodegen } from './codegen.js';
 import { containsComponentDecorator } from './detect-component.js';
 import { transformWithSwc } from './swc-transform.js';
@@ -12,6 +13,13 @@ export interface JSXCodegenOptions {
   out?: string;
   /** Module specifier to augment. Default: '@flint/core/jsx-runtime'. */
   module?: string;
+}
+
+export interface TypecheckOptions {
+  /** Path (relative to project root) to the tsconfig. Default: `tsconfig.json`. */
+  tsconfigPath?: string;
+  /** Show errors in the browser overlay. Default: true. */
+  overlay?: boolean;
 }
 
 export interface FlintPluginOptions {
@@ -31,6 +39,17 @@ export interface FlintPluginOptions {
    * either way — this only affects component reload behaviour.
    */
   reloadOnComponentChange?: boolean;
+
+  /**
+   * Background `tsc --noEmit` on save, with errors surfaced in Vite's
+   * browser overlay. Powered by `vite-plugin-checker`.
+   *
+   * - `true` (default in dev): run typecheck, show errors in overlay
+   * - object: customize tsconfig path / overlay behaviour
+   * - `false`: disable — code editor TypeScript will still flag issues, but
+   *   nothing surfaces in the browser
+   */
+  typecheck?: boolean | TypecheckOptions;
 }
 
 /**
@@ -47,7 +66,7 @@ export interface FlintPluginOptions {
  *
  *   export default defineConfig({ plugins: [flint()] });
  */
-export function flint(options: FlintPluginOptions = {}): Plugin {
+export function flint(options: FlintPluginOptions = {}): Plugin[] {
   let resolved: ResolvedConfig | null = null;
   let codegenCfg: ResolvedCodegen | null = null;
   let watcher: FSWatcher | null = null;
@@ -58,7 +77,7 @@ export function flint(options: FlintPluginOptions = {}): Plugin {
     else console.log(msg);
   }
 
-  return {
+  const mainPlugin: Plugin = {
     name: 'flint',
     enforce: 'pre',
 
@@ -152,6 +171,35 @@ export function flint(options: FlintPluginOptions = {}): Plugin {
       });
     },
   };
+
+  // Composition: the user adds `flint()` once; we return whatever side plugins
+  // (typecheck, future codegen-as-plugin, etc.) make sense alongside the main
+  // plugin. Vite accepts Plugin[] in its `plugins` field and flattens.
+  const plugins: Plugin[] = [mainPlugin];
+
+  if (options.typecheck !== false) {
+    const typecheckOpts = options.typecheck === true || options.typecheck === undefined
+      ? {}
+      : options.typecheck;
+    // vite-plugin-checker runs tsc --noEmit in a worker, surfaces diagnostics
+    // in the browser overlay AND the terminal. No client-side typecheck cost
+    // since checks happen out-of-band.
+    plugins.push(
+      checker({
+        typescript: {
+          ...(typecheckOpts.tsconfigPath !== undefined
+            ? { tsconfigPath: typecheckOpts.tsconfigPath }
+            : {}),
+        },
+        overlay: typecheckOpts.overlay ?? true,
+        // Don't fail `vite build` on TS errors — production should compile
+        // (esbuild/SWC strip types regardless). Errors still show in CI logs.
+        enableBuild: false,
+      }) as Plugin,
+    );
+  }
+
+  return plugins;
 }
 
 export default flint;

@@ -6,7 +6,9 @@ description: Vite-плагин для Flint — auto-config JSX, codegen на с
 `@flint/vite` — рекомендуемый dev-стек для Flint-проектов. Один вызов плагина настраивает всё:
 
 - **JSX runtime** автоматически (`jsxImportSource: '@flint/core'` — никакого ручного tsconfig)
+- **SWC** заменяет встроенный esbuild для `.ts`/`.tsx` — esbuild не поддерживает TC39 Stage-3 декораторы которые использует Flint
 - **`@flint/jsx-codegen`** работает сам: на `vite build` (один раз) и на `vite dev` (watch)
+- **TypeScript type-check** в фоне через `vite-plugin-checker` — ошибки появляются в browser overlay И в терминале по мере набора
 - **Full-page reload** при изменении файлов с `@Component` (Tier-1 HMR — см. ниже)
 - **Стандартный Vite HMR** для всего остального (сервисы, signals, utils, stores)
 - Error overlay, source maps, быстрый cold start — всё из Vite
@@ -84,8 +86,31 @@ flint({
   // reloadOnComponentChange: false,                 // отдать Vite default HMR
                                                      // (упадёт на already-defined
                                                      // custom elements — для дебага)
+
+  typecheck: true,                                   // default — tsc --noEmit в фоне
+  // typecheck: false,                               // отключить browser overlay (IDE всё равно показывает)
+  // typecheck: {
+  //   tsconfigPath: 'tsconfig.app.json',            // альтернативный tsconfig
+  //   overlay: false,                               // только в терминале
+  // },
 });
 ```
+
+### Цикл обратной связи type-check
+
+`vite-plugin-checker` запускает `tsc --noEmit` в worker. Cold start добавляет ~1-2с
+к `vite dev`. Дальше каждое сохранение триггерит incremental re-check (обычно <500ms)
+и любая ошибка появляется как:
+
+- Красный overlay в браузере (clickable, открывает файл в редакторе)
+- Красный diagnostic в Vite-терминале
+
+Это ловит проблемы которые SWC transform намеренно пропускает — отсутствие
+required `input.required<T>()` props, неправильные типы, неизвестные intrinsic
+теги. **Видишь ошибку до того как переключишься в браузер.**
+
+Отключить через `typecheck: false` если предпочитаешь полагаться только на
+TypeScript-интеграцию IDE (SWC transform не делает type-check; только strip типов).
 
 ## Почему full reload?
 
