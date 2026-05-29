@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, signal, inject } from '@flint/core';
+import { Component, FlintElement, html, signal, inject, effect } from '@flint/core';
 import type { OnMount, OnUnmount } from '@flint/core';
+import { keyPressed } from '@flint/utils';
 import { AuthService } from '../../application/auth.service.js';
 import { RouterService, RouterLink } from '@flint/router';
 import { isSeller } from '../../domain/user.js';
@@ -11,9 +12,17 @@ export class UserMenu extends FlintElement implements OnMount, OnUnmount {
   #auth = inject(AuthService);
   #router = inject(RouterService);
   #open = signal<boolean>(false);
+  #escapePressed = keyPressed('Escape');
 
   onMount() {
     document.addEventListener('click', this.#onDocClick);
+
+    // Close on Escape.
+    effect(() => {
+      if (this.#escapePressed.value && this.#open.peek()) {
+        this.#open.value = false;
+      }
+    });
   }
   onUnmount() {
     document.removeEventListener('click', this.#onDocClick);

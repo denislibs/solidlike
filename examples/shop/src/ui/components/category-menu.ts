@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, signal, inject, output } from '@flint/core';
-import type { OnMount, OnUnmount } from '@flint/core';
+import { Component, FlintElement, html, signal, inject, output, resource, effect } from '@flint/core';
+import type { OnMount } from '@flint/core';
+import { keyPressed } from '@flint/utils';
 import { CategoryService } from '../../application/category.service.js';
 import { ProductRepository } from '../../infrastructure/product-repository.js';
 import type { Product } from '../../domain/product.js';
@@ -8,60 +9,49 @@ import { RouterLink } from '@flint/router';
 @Component({ selector: 'category-menu', shadow: 'none',
   imports: [RouterLink],
 })
-export class CategoryMenu extends FlintElement implements OnMount, OnUnmount {
+export class CategoryMenu extends FlintElement implements OnMount {
   #categories = inject(CategoryService);
   #repo = inject(ProductRepository);
 
   #activeId = signal<string | null>(null);
-  #featured = signal<Product[]>([]);
-  #cache = new Map<string, Product[]>();
+  #escapePressed = keyPressed('Escape');
 
   closed = output<void>();
 
-  #onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') this.closed.emit();
-  };
+  // Reactive featured products: refetches when active category changes;
+  // ProductRepository handles caching internally, so re-asks are cheap.
+  #featuredRes = resource<Product[]>(async () => {
+    const id = this.#activeId.value;
+    if (!id) return [];
+    const result = await this.#repo.query({ categoryId: id, limit: 6, sort: 'popularity' });
+    return result.items;
+  }, { initialValue: [] });
 
   onMount() {
-    document.addEventListener('keydown', this.#onKey);
-    const first = this.#categories.list.value[0];
-    if (first) {
-      this.#activeId.value = first.id;
-      void this.#loadFeatured(first.id);
-    }
-  }
+    // Seed the first category once the list is available.
+    effect(() => {
+      if (this.#activeId.peek() !== null) return;
+      const first = this.#categories.list.value[0];
+      if (first) this.#activeId.value = first.id;
+    });
 
-  onUnmount() {
-    document.removeEventListener('keydown', this.#onKey);
+    // Close on Escape — keyPressed flips true on keydown, false on keyup.
+    effect(() => {
+      if (this.#escapePressed.value) this.closed.emit();
+    });
   }
 
   #close = () => this.closed.emit();
 
-  async #loadFeatured(categoryId: string): Promise<void> {
-    const cached = this.#cache.get(categoryId);
-    if (cached) {
-      this.#featured.value = cached;
-      return;
-    }
-    const result = await this.#repo.query({ categoryId, limit: 6, sort: 'popularity' });
-    this.#cache.set(categoryId, result.items);
-    if (this.#activeId.peek() === categoryId) {
-      this.#featured.value = result.items;
-    }
-  }
-
   #setActive = (id: string) => () => {
     this.#activeId.value = id;
-    const cached = this.#cache.get(id);
-    if (cached) this.#featured.value = cached;
-    else { this.#featured.value = []; void this.#loadFeatured(id); }
   };
 
   render() {
     return html`${() => {
       const cats = this.#categories.list.value;
       const activeId = this.#activeId.value ?? cats[0]?.id ?? null;
-      const featured = this.#featured.value;
+      const featured = this.#featuredRes.data.value ?? [];
       const activeCat = cats.find(c => c.id === activeId);
 
       return html`

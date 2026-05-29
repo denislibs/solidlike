@@ -1,4 +1,4 @@
-import { Component, FlintElement, html, derived, inject, signal, effect } from '@flint/core';
+import { Component, FlintElement, html, derived, inject, signal, resource } from '@flint/core';
 import type { OnMount } from '@flint/core';
 import { CartService } from '../../application/cart.service.js';
 import { AuthService } from '../../application/auth.service.js';
@@ -9,6 +9,7 @@ import { ReviewService } from '../../application/review.service.js';
 import { ProductRepository } from '../../infrastructure/product-repository.js';
 import { RecentService } from '../../application/recent.service.js';
 import { RouterService, RouterLink } from '@flint/router';
+import { FlintHead } from '@flint/head';
 import type { Product } from '../../domain/product.js';
 import type { Review } from '../../domain/review.js';
 import { PriceTag } from '../components/price-tag.js';
@@ -20,7 +21,16 @@ import { StoreMini } from '../components/store-mini.js';
 import { ReviewList } from '../components/review-list.js';
 import { ProductRow } from '../components/product-row.js';
 import { SellerProductForm } from '../components/seller-product-form.js';
-@Component({ selector: 'product-page', shadow: 'none', imports: [PriceTag, FavoriteButton, QtyInput, ProductGallery, ProductSpecs, StoreMini, ReviewList, ProductRow, SellerProductForm, RouterLink] })
+
+interface ProductData {
+  product: Product | null;
+  similar: Product[];
+  reviews: Review[];
+}
+
+const EMPTY: ProductData = { product: null, similar: [], reviews: [] };
+
+@Component({ selector: 'product-page', shadow: 'none', imports: [PriceTag, FavoriteButton, QtyInput, ProductGallery, ProductSpecs, StoreMini, ReviewList, ProductRow, SellerProductForm, RouterLink, FlintHead] })
 export class ProductPage extends FlintElement implements OnMount {
   #cart = inject(CartService);
   #auth = inject(AuthService);
@@ -32,23 +42,36 @@ export class ProductPage extends FlintElement implements OnMount {
   #router = inject(RouterService);
   #recent = inject(RecentService);
 
-  #product = signal<Product | null>(null);
-  #loading = signal<boolean>(true);
-  #error = signal<string | null>(null);
-  #similar = signal<Product[]>([]);
-  #reviewList = signal<Review[]>([]);
   #editing = signal<boolean>(false);
 
+  // Single resource: refetches when route id changes; auto-aborts stale work.
+  #res = resource<ProductData>(async () => {
+    const id = this.#router.route.value?.params['id'];
+    if (!id) return EMPTY;
+    const product = (await this.#repo.fetchById(id)) ?? null;
+    if (!product) return EMPTY;
+    this.#recent.record(product.id);
+    const [similarRes, reviews] = await Promise.all([
+      this.#repo.query({ categoryId: product.categoryId, limit: 12 }),
+      this.#reviews.loadForProduct(product.id),
+    ]);
+    return {
+      product,
+      similar: similarRes.items.filter(x => x.id !== product.id).slice(0, 8),
+      reviews,
+    };
+  }, { initialValue: EMPTY });
+
+  product = derived(() => this.#res.data.value?.product ?? null);
+
   isOwner = derived(() => {
-    const p = this.#product.value;
+    const p = this.product.value;
     if (!p) return false;
     return this.#seller.stores.value.some(s => s.id === p.storeId);
   });
 
-  product = derived(() => this.#product.value);
-
   qty = derived(() => {
-    const p = this.#product.value;
+    const p = this.product.value;
     if (!p) return 1;
     const item = this.#cart.items.value.find(it => it.productId === p.id);
     return item?.quantity ?? 1;
@@ -56,33 +79,6 @@ export class ProductPage extends FlintElement implements OnMount {
 
   onMount() {
     window.scrollTo(0, 0);
-    effect(() => {
-      const id = this.#router.route.value?.params['id'];
-      if (!id) return;
-      void this.#loadProduct(id);
-    });
-  }
-
-  async #loadProduct(id: string): Promise<void> {
-    this.#loading.value = true;
-    this.#error.value = null;
-    try {
-      const p = await this.#repo.fetchById(id);
-      this.#product.value = p ?? null;
-      if (p) {
-        this.#recent.record(p.id);
-        const [similarRes, reviews] = await Promise.all([
-          this.#repo.query({ categoryId: p.categoryId, limit: 12 }),
-          this.#reviews.loadForProduct(p.id),
-        ]);
-        this.#similar.value = similarRes.items.filter(x => x.id !== p.id).slice(0, 8);
-        this.#reviewList.value = reviews;
-      }
-    } catch (e) {
-      this.#error.value = e instanceof Error ? e.message : String(e);
-    } finally {
-      this.#loading.value = false;
-    }
   }
 
   #onAddToCart = () => {
@@ -90,7 +86,7 @@ export class ProductPage extends FlintElement implements OnMount {
       void this.#router.push('/login');
       return;
     }
-    const p = this.#product.value;
+    const p = this.product.peek();
     if (!p || !p.inStock) return;
     if (!this.#cart.has(p.id)) void this.#cart.add(p.id);
   };
@@ -101,7 +97,7 @@ export class ProductPage extends FlintElement implements OnMount {
       return;
     }
     const next = (e as CustomEvent<number>).detail;
-    const p = this.#product.value;
+    const p = this.product.peek();
     if (!p) return;
     if (this.#cart.has(p.id)) void this.#cart.setQuantity(p.id, next);
     else void this.#cart.add(p.id, next);
@@ -113,18 +109,13 @@ export class ProductPage extends FlintElement implements OnMount {
 
   #toggleEdit = () => { this.#editing.value = !this.#editing.peek(); };
 
-  #onProductSaved = async () => {
+  #onProductSaved = () => {
     this.#editing.value = false;
-    const id = this.#product.peek()?.id;
-    if (id) {
-      // Refetch to pick up updates from cache.
-      const p = await this.#repo.fetchById(id);
-      if (p) this.#product.value = p;
-    }
+    this.#res.refetch();
   };
 
   #onDeleteProduct = async () => {
-    const p = this.#product.peek();
+    const p = this.product.peek();
     if (!p) return;
     if (!confirm(`Удалить товар «${p.name}»? Это действие необратимо.`)) return;
     await this.#seller.deleteProduct(p.id);
@@ -133,7 +124,7 @@ export class ProductPage extends FlintElement implements OnMount {
 
   render() {
     return html`${() => {
-      if (this.#loading.value) {
+      if (this.#res.loading.value && !this.product.value) {
         return html`
           <div class="max-w-7xl mx-auto px-4 py-6">
             <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 bg-white rounded-2xl shadow-sm p-6">
@@ -149,7 +140,7 @@ export class ProductPage extends FlintElement implements OnMount {
         `;
       }
 
-      const p = this.#product.value;
+      const p = this.product.value;
       if (!p) {
         return html`
           <div class="max-w-3xl mx-auto px-4 py-16 text-center">
@@ -162,11 +153,46 @@ export class ProductPage extends FlintElement implements OnMount {
 
       const cat = this.#categories.byId(p.categoryId);
       const store = this.#stores.byId(p.storeId);
-      const reviews = this.#reviewList.value;
+      const reviews = this.#res.data.value?.reviews ?? [];
+      const similar = this.#res.data.value?.similar ?? [];
       const inCart = this.#cart.has(p.id);
-      const similar = this.#similar.value;
 
+      const ogImage = p.images[0];
       return html`
+        <flint-head
+          .pageTitle=${p.name}
+          .titleTemplate=${"%s · Flint Shop"}
+          .description=${p.shortDescription}
+          .og=${{
+            type: "product",
+            title: p.name,
+            description: p.shortDescription,
+            ...(ogImage ? { image: ogImage } : {}),
+          }}
+          .jsonLd=${{
+            "@context": "https://schema.org",
+            "@type": "Product",
+            name: p.name,
+            description: p.shortDescription,
+            sku: p.sku,
+            brand: { "@type": "Brand", name: p.brand },
+            ...(p.images.length ? { image: p.images } : {}),
+            offers: {
+              "@type": "Offer",
+              price: (p.price / 100).toFixed(2),
+              priceCurrency: "RUB",
+              availability: p.inStock
+                ? "https://schema.org/InStock"
+                : "https://schema.org/OutOfStock",
+            },
+            aggregateRating: {
+              "@type": "AggregateRating",
+              ratingValue: p.rating,
+              reviewCount: reviews.length,
+            },
+          }}
+        ></flint-head>
+
         <div class="max-w-7xl mx-auto px-4 py-6 space-y-6">
           <nav class="text-sm text-slate-500 flex flex-wrap items-center gap-2">
             <router-link to="/" class="hover:text-brand-600">Главная</router-link>

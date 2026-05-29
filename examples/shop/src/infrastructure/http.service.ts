@@ -1,3 +1,6 @@
+import { inject } from '@flint/core';
+import { API_BASE_URL } from './tokens.js';
+
 export class HttpError extends Error {
   constructor(public readonly status: number, statusText: string, public readonly body?: unknown) {
     super(`HTTP ${status}: ${statusText}`);
@@ -11,25 +14,28 @@ export interface HttpRequestOptions {
   query?: Record<string, string | number | boolean | undefined>;
 }
 
-const API_BASE = (typeof window !== 'undefined' && (window as unknown as { __API_BASE?: string }).__API_BASE) || 'http://localhost:5180';
-
-function buildUrl(path: string, query?: HttpRequestOptions['query']): string {
-  const url = path.startsWith('http') ? path : (path.startsWith('/api') || path.startsWith('/uploads')) ? `${API_BASE}${path}` : path;
-  if (!query) return url;
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) {
-    if (v !== undefined && v !== null && v !== '') params.append(k, String(v));
-  }
-  const qs = params.toString();
-  return qs ? `${url}${url.includes('?') ? '&' : '?'}${qs}` : url;
-}
-
 export class HttpService {
+  #baseUrl = inject(API_BASE_URL);
   #csrfToken: string | null = null;
+
+  #buildUrl(path: string, query?: HttpRequestOptions['query']): string {
+    const url = path.startsWith('http')
+      ? path
+      : (path.startsWith('/api') || path.startsWith('/uploads'))
+        ? `${this.#baseUrl}${path}`
+        : path;
+    if (!query) return url;
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== null && v !== '') params.append(k, String(v));
+    }
+    const qs = params.toString();
+    return qs ? `${url}${url.includes('?') ? '&' : '?'}${qs}` : url;
+  }
 
   async #ensureCsrfToken(): Promise<string> {
     if (this.#csrfToken) return this.#csrfToken;
-    const res = await fetch(`${API_BASE}/api/csrf-token`, { credentials: 'include' });
+    const res = await fetch(`${this.#baseUrl}/api/csrf-token`, { credentials: 'include' });
     if (!res.ok) throw new HttpError(res.status, res.statusText);
     const { token } = await res.json() as { token: string };
     this.#csrfToken = token;
@@ -39,7 +45,7 @@ export class HttpService {
   invalidateCsrf(): void { this.#csrfToken = null; }
 
   async getJson<T>(path: string, options: HttpRequestOptions = {}): Promise<T> {
-    const url = buildUrl(path, options.query);
+    const url = this.#buildUrl(path, options.query);
     const opts: RequestInit = { credentials: 'include' };
     if (options.signal) opts.signal = options.signal;
     const [response] = await Promise.all([
@@ -53,7 +59,7 @@ export class HttpService {
   }
 
   async send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, options: HttpRequestOptions = {}): Promise<T> {
-    const url = buildUrl(path, options.query);
+    const url = this.#buildUrl(path, options.query);
     const headers: Record<string, string> = { 'x-csrf-token': await this.#ensureCsrfToken() };
     const init: RequestInit = { method, credentials: 'include', headers, signal: options.signal };
     if (body instanceof FormData) {
@@ -86,7 +92,7 @@ export class HttpService {
   uploadUrl(relative: string): string {
     if (!relative) return '';
     if (relative.startsWith('http')) return relative;
-    if (relative.startsWith('/uploads')) return `${API_BASE}${relative}`;
+    if (relative.startsWith('/uploads')) return `${this.#baseUrl}${relative}`;
     return relative;
   }
 

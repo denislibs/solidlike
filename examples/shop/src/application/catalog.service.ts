@@ -1,11 +1,11 @@
 import { signal, derived, effect, inject } from '@flint/core';
 import type { Signal } from '@flint/core';
+import { debounced } from '@flint/utils';
 import type { Product } from '../domain/product.js';
 import { ProductRepository } from '../infrastructure/product-repository.js';
+import { SEARCH_DEBOUNCE_MS } from '../infrastructure/tokens.js';
 
 export type SortBy = 'popularity' | 'price-asc' | 'price-desc' | 'name' | 'newest' | 'rating';
-
-const SEARCH_DEBOUNCE_MS = 300;
 
 export class CatalogService {
   #repo = inject(ProductRepository);
@@ -17,6 +17,8 @@ export class CatalogService {
   maxPrice = signal<number>(20_000_000);
   sortBy = signal<SortBy>('popularity');
   inStockOnly = signal<boolean>(false);
+
+  #debouncedSearch = debounced(this.search, inject(SEARCH_DEBOUNCE_MS));
 
   #items = signal<Product[]>([]);
   #total = signal<number>(0);
@@ -37,27 +39,21 @@ export class CatalogService {
   totalCount = derived(() => this.filtered.value.length);
   serverTotal = derived(() => this.#total.value);
 
-  #debounceHandle: number | null = null;
   #firstAutoRun = true;
 
   constructor() {
     void this.refresh();
     // Auto-refresh on filter changes that require server-side requery.
+    // Search is debounced via @flint/utils so keystrokes don't hammer the API.
     // Price filter is client-side only (see `filtered` derived) — not in deps.
     effect(() => {
-      // Read all signals that affect server query.
-      this.search.value;
+      this.#debouncedSearch.value;
       this.categoryId.value;
       this.storeId.value;
       this.sortBy.value;
       this.inStockOnly.value;
-      // Skip the very first run — initial refresh already kicked off in ctor.
       if (this.#firstAutoRun) { this.#firstAutoRun = false; return; }
-      if (this.#debounceHandle !== null) clearTimeout(this.#debounceHandle);
-      this.#debounceHandle = window.setTimeout(() => {
-        this.#debounceHandle = null;
-        void this.refresh();
-      }, SEARCH_DEBOUNCE_MS);
+      void this.refresh();
     });
   }
 

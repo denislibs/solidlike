@@ -1,49 +1,75 @@
 import { Component, FlintElement, html, signal, inject } from "@flint/core";
-import { AuthService } from "../../application/auth.service.js";
 import { RouterService, RouterLink } from "@flint/router";
+import { control, group, FormField, valibotToValidator } from "@flint/forms";
+import { FlintHead } from "@flint/head";
+import { pipe, string, nonEmpty, email, minLength } from "valibot";
+import { AuthService } from "../../application/auth.service.js";
 
-@Component({ selector: "login-page", shadow: "none", imports: [RouterLink] })
+interface LoginValues {
+  email: string;
+  password: string;
+}
+
+@Component({
+  selector: "login-page",
+  shadow: "none",
+  imports: [RouterLink, FormField, FlintHead],
+})
 export class LoginPage extends FlintElement {
   #auth = inject(AuthService);
   #router = inject(RouterService);
 
-  #email = signal<string>("");
-  #password = signal<string>("");
-  #error = signal<string | null>(null);
-  #submitting = signal<boolean>(false);
+  #form = group<LoginValues>({
+    email: control("", undefined, {
+      validators: [
+        valibotToValidator(
+          pipe(
+            string(),
+            nonEmpty("Введите email"),
+            email("Некорректный email"),
+          ),
+        ),
+      ],
+    }),
+    password: control("", undefined, {
+      validators: [
+        valibotToValidator(
+          pipe(string(), minLength(6, "Минимум 6 символов")),
+        ),
+      ],
+    }),
+  });
 
-  #onSubmit = async (e: Event) => {
-    e.preventDefault();
-    this.#error.value = null;
-    this.#submitting.value = true;
+  #serverError = signal<string | null>(null);
+
+  #onSubmit = this.#form.handleSubmit(async (values) => {
+    this.#serverError.value = null;
     try {
-      await this.#auth.login(this.#email.peek().trim(), this.#password.peek());
+      await this.#auth.login(values.email.trim(), values.password);
       void this.#router.push("/");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.#error.value = msg.includes("401")
+      this.#serverError.value = msg.includes("401")
         ? "Неверные email или пароль"
         : "Не удалось войти";
-    } finally {
-      this.#submitting.value = false;
     }
-  };
-
-  #onEmail = (e: Event) => {
-    this.#email.value = (e.target as HTMLInputElement).value;
-  };
-  #onPassword = (e: Event) => {
-    this.#password.value = (e.target as HTMLInputElement).value;
-  };
+  });
 
   #fillDemo = (role: "buyer" | "seller") => () => {
-    this.#email.value =
-      role === "buyer" ? "buyer@flint.shop" : "admin@flint.shop";
-    this.#password.value = "demo1234";
+    this.#form.controls.email.setValue(
+      role === "buyer" ? "buyer@flint.shop" : "admin@flint.shop",
+    );
+    this.#form.controls.password.setValue("demo1234");
   };
 
   render() {
     return html`
+      <flint-head
+        .pageTitle=${"Вход"}
+        .titleTemplate=${"%s · Flint Shop"}
+        .robots=${"noindex, nofollow"}
+      ></flint-head>
+
       <div class="max-w-md mx-auto px-4 py-12">
         <div class="bg-white rounded-2xl shadow-sm p-8">
           <h1 class="text-2xl font-bold text-slate-900 mb-2">Вход</h1>
@@ -51,59 +77,44 @@ export class LoginPage extends FlintElement {
             Войдите в свой аккаунт чтобы покупать или продавать.
           </p>
 
-          <form @submit=${this.#onSubmit} class="space-y-4">
-            <div>
-              <label
-                for="lp-email"
-                class="block text-sm font-medium text-slate-700 mb-1.5"
-                >Email</label
-              >
+          <form @submit=${this.#onSubmit} novalidate class="space-y-4">
+            <form-field .control=${this.#form.controls.email} .label=${"Email"}>
               <input
-                id="lp-email"
                 type="email"
-                required
                 autocomplete="email"
-                .value=${this.#email}
-                @input=${this.#onEmail}
                 class="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
               />
-            </div>
+            </form-field>
 
-            <div>
-              <label
-                for="lp-password"
-                class="block text-sm font-medium text-slate-700 mb-1.5"
-                >Пароль</label
-              >
+            <form-field
+              .control=${this.#form.controls.password}
+              .label=${"Пароль"}
+            >
               <input
-                id="lp-password"
                 type="password"
-                required
                 autocomplete="current-password"
-                .value=${this.#password}
-                @input=${this.#onPassword}
                 class="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
               />
-            </div>
+            </form-field>
 
             ${() =>
-              this.#error.value
+              this.#serverError.value
                 ? html`
                     <div
                       class="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
                     >
-                      ${this.#error.value}
+                      ${this.#serverError.value}
                     </div>
                   `
                 : null}
 
             <button
               type="submit"
-              .disabled=${() => this.#submitting.value}
+              .disabled=${() => this.#form.submitting.value}
               class=${() =>
-                `w-full px-4 py-3 font-medium rounded-lg transition ${this.#submitting.value ? "bg-slate-300 text-slate-500" : "bg-brand-600 text-white hover:bg-brand-700"}`}
+                `w-full px-4 py-3 font-medium rounded-lg transition ${this.#form.submitting.value ? "bg-slate-300 text-slate-500" : "bg-brand-600 text-white hover:bg-brand-700"}`}
             >
-              ${() => (this.#submitting.value ? "Входим…" : "Войти")}
+              ${() => (this.#form.submitting.value ? "Входим…" : "Войти")}
             </button>
           </form>
 

@@ -1,5 +1,7 @@
 import { Component, FlintElement, html, derived, inject } from "@flint/core";
 import type { OnMount } from "@flint/core";
+import { RouterLink } from "@flint/router";
+import { FlintHead } from "@flint/head";
 import { CatalogService } from "../../application/catalog.service.js";
 import { ProductRepository } from "../../infrastructure/product-repository.js";
 import { RecentService } from "../../application/recent.service.js";
@@ -7,11 +9,10 @@ import { CategoryGrid } from "../components/category-grid.js";
 import { ProductRow } from "../components/product-row.js";
 import { ProductCardSkeleton } from "../components/product-card-skeleton.js";
 
-import { RouterLink } from '@flint/router';
 @Component({
   selector: "home-page",
   shadow: "none",
-  imports: [CategoryGrid, ProductRow, ProductCardSkeleton, RouterLink],
+  imports: [CategoryGrid, ProductRow, ProductCardSkeleton, RouterLink, FlintHead],
 })
 export class HomePage extends FlintElement implements OnMount {
   #catalog = inject(CatalogService);
@@ -35,6 +36,18 @@ export class HomePage extends FlintElement implements OnMount {
 
   render() {
     return html`
+      <flint-head
+        .pageTitle=${"Flint Shop — гаджеты от проверенных продавцов"}
+        .titleTemplate=${"%s"}
+        .description=${"Маркетплейс электроники: смартфоны, ноутбуки, аксессуары. Гарантия, быстрая доставка, удобный возврат."}
+        .og=${{
+          type: "website",
+          title: "Flint Shop",
+          description: "Технологии, которые меняют всё",
+          siteName: "Flint Shop",
+        }}
+      ></flint-head>
+
       <div class="max-w-7xl mx-auto px-4 py-6 space-y-6">
         <section
           class="rounded-2xl bg-gradient-to-br from-brand-500 via-violet-500 to-fuchsia-500 px-6 py-10 sm:px-10 sm:py-14 text-white relative overflow-hidden"

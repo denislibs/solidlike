@@ -1,4 +1,4 @@
-import { Component, FlintElement, html, derived, inject, signal, effect } from '@flint/core';
+import { Component, FlintElement, html, derived, inject, signal, resource } from '@flint/core';
 import type { OnMount } from '@flint/core';
 import { StoreService } from '../../application/store.service.js';
 import { CategoryService } from '../../application/category.service.js';
@@ -22,25 +22,8 @@ export class StorePage extends FlintElement implements OnMount {
   #storeRepo = inject(StoreRepository);
   #router = inject(RouterService);
 
-  #products = signal<Product[]>([]);
-  #loading = signal<boolean>(false);
   #categoryFilter = signal<string | 'all'>('all');
   #sort = signal<SortBy>('popularity');
-
-  isOwner = derived(() => {
-    const s = this.store.value;
-    if (!s) return false;
-    return this.#seller.stores.value.some(own => own.id === s.id);
-  });
-
-  #onProductCreated = () => {
-    const s = this.store.peek();
-    if (s) void this.#loadProducts(s.id);
-  };
-
-  #onStoreUpdated = () => {
-    void this.#storeRepo.refresh();
-  };
 
   store = derived(() => {
     const slug = this.#router.route.value?.params['slug'];
@@ -48,44 +31,54 @@ export class StorePage extends FlintElement implements OnMount {
     return this.#stores.bySlug(slug) ?? null;
   });
 
+  // Refetches when store id or sort changes; auto-aborts stale work.
+  #res = resource<Product[]>(async () => {
+    const s = this.store.value;
+    if (!s) return [];
+    const result = await this.#productRepo.query({
+      storeId: s.id,
+      limit: 200,
+      sort: this.#sort.value,
+    });
+    return result.items;
+  }, { initialValue: [] });
+
+  isOwner = derived(() => {
+    const s = this.store.value;
+    if (!s) return false;
+    return this.#seller.stores.value.some(own => own.id === s.id);
+  });
+
   filtered = derived(() => {
     const cat = this.#categoryFilter.value;
-    const list = this.#products.value;
+    const list = this.#res.data.value ?? [];
     return cat === 'all' ? list : list.filter(p => p.categoryId === cat);
   });
 
   storeCategories = derived(() => {
-    const ids = new Set(this.#products.value.map(p => p.categoryId));
+    const list = this.#res.data.value ?? [];
+    const ids = new Set(list.map(p => p.categoryId));
     return this.#categories.list.value.filter(c => ids.has(c.id));
   });
 
   onMount() {
     window.scrollTo(0, 0);
-    effect(() => {
-      const s = this.store.value;
-      if (!s) return;
-      void this.#loadProducts(s.id);
-    });
   }
 
-  async #loadProducts(storeId: string): Promise<void> {
-    this.#loading.value = true;
-    try {
-      const result = await this.#productRepo.query({ storeId, limit: 200, sort: this.#sort.peek() });
-      this.#products.value = result.items;
-    } finally {
-      this.#loading.value = false;
-    }
-  }
+  #onProductCreated = () => {
+    this.#res.refetch();
+  };
+
+  #onStoreUpdated = () => {
+    void this.#storeRepo.refresh();
+  };
 
   #onCategoryChange = (e: Event) => {
     this.#categoryFilter.value = (e.target as HTMLSelectElement).value;
   };
 
-  #onSortChange = async (e: Event) => {
+  #onSortChange = (e: Event) => {
     this.#sort.value = (e.target as HTMLSelectElement).value as SortBy;
-    const s = this.store.peek();
-    if (s) await this.#loadProducts(s.id);
   };
 
   render() {
@@ -112,8 +105,9 @@ export class StorePage extends FlintElement implements OnMount {
         `;
       }
 
+      const allProducts = this.#res.data.value ?? [];
       const products = this.filtered.value;
-      const totalProducts = this.#products.value.length;
+      const totalProducts = allProducts.length;
       const cats = this.storeCategories.value;
 
       return html`
@@ -169,7 +163,7 @@ export class StorePage extends FlintElement implements OnMount {
                 class="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:border-brand-500">
                 <option value="all">Все (${totalProducts})</option>
                 ${cats.map(c => {
-                  const count = this.#products.value.filter(p => p.categoryId === c.id).length;
+                  const count = allProducts.filter(p => p.categoryId === c.id).length;
                   return html`<option value=${c.id}>${c.name} (${count})</option>`;
                 })}
               </select>
@@ -187,7 +181,7 @@ export class StorePage extends FlintElement implements OnMount {
             </select>
           </div>
 
-          ${this.#loading.value ? html`
+          ${this.#res.loading.value ? html`
             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
               ${Array.from({ length: 5 }).map((_, i) => html`
                 <product-card-skeleton key=${`sk-${i}`}></product-card-skeleton>

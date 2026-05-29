@@ -1,46 +1,46 @@
-import { signal, derived, inject } from '@flint/core';
+import { signal, derived, inject, resource } from '@flint/core';
 import type { PickupPoint } from '../domain/pickup-point.js';
 import { HttpService } from './http.service.js';
+import { PICKUP_POINTS_URL, PICKUP_POINTS_DEMO_DELAY_MS } from './tokens.js';
 
-const URL = '/src/data/pickup-points.json';
-const DEMO_DELAY_MS = 600;
-
+/**
+ * Pickup points are only needed on checkout / seller-order pages, so the
+ * fetch is gated by `#enabled`. Callers flip the gate with `load()` (which
+ * is idempotent — the resource won't refetch if it already has data).
+ */
 export class PickupPointRepository {
   #http = inject(HttpService);
+  #url = inject(PICKUP_POINTS_URL);
+  #delay = inject(PICKUP_POINTS_DEMO_DELAY_MS);
 
-  #points = signal<PickupPoint[]>([]);
-  #status = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  #error = signal<string | null>(null);
+  #enabled = signal(false);
 
-  isLoading = derived(() => this.#status.value === 'loading' || this.#status.value === 'idle');
-  isReady = derived(() => this.#status.value === 'ready');
-  error = derived(() => this.#error.value);
+  #res = resource<PickupPoint[]>(
+    (signal) => {
+      if (!this.#enabled.value) return Promise.resolve([] as PickupPoint[]);
+      return this.#http.getJson<PickupPoint[]>(this.#url, { delayMs: this.#delay, signal });
+    },
+    { initialValue: [] },
+  );
 
-  list(): PickupPoint[] { return this.#points.value; }
+  isLoading = derived(() => this.#enabled.value && this.#res.loading.value);
+  isReady = derived(() =>
+    this.#enabled.value && !this.#res.loading.value && this.#res.error.value === null
+  );
+  error = derived<string | null>(() => {
+    const e = this.#res.error.value;
+    if (!e) return null;
+    return e instanceof Error ? e.message : String(e);
+  });
 
-  byId(id: string): PickupPoint | undefined {
-    return this.#points.value.find(p => p.id === id);
-  }
+  list(): PickupPoint[] { return this.#res.data.value ?? []; }
+  byId(id: string): PickupPoint | undefined { return this.list().find(p => p.id === id); }
+  byCity(city: string): PickupPoint[] { return this.list().filter(p => p.city === city); }
+  cities(): string[] { return Array.from(new Set(this.list().map(p => p.city))); }
 
-  byCity(city: string): PickupPoint[] {
-    return this.#points.value.filter(p => p.city === city);
-  }
-
-  cities(): string[] {
-    return Array.from(new Set(this.#points.value.map(p => p.city)));
-  }
-
-  async load(): Promise<void> {
-    if (this.#status.peek() === 'loading' || this.#status.peek() === 'ready') return;
-    this.#status.value = 'loading';
-    this.#error.value = null;
-    try {
-      const list = await this.#http.getJson<PickupPoint[]>(URL, { delayMs: DEMO_DELAY_MS });
-      this.#points.value = list;
-      this.#status.value = 'ready';
-    } catch (e) {
-      this.#error.value = e instanceof Error ? e.message : String(e);
-      this.#status.value = 'error';
-    }
+  /** Idempotent — first call triggers a fetch, subsequent calls are no-ops. */
+  load(): void {
+    if (this.#enabled.peek()) return;
+    this.#enabled.value = true;
   }
 }

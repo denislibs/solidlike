@@ -105,12 +105,21 @@ importers:
       '@flint/forms':
         specifier: workspace:*
         version: link:../../packages/forms
+      '@flint/head':
+        specifier: workspace:*
+        version: link:../../packages/head
+      '@flint/portal':
+        specifier: workspace:*
+        version: link:../../packages/portal
       '@flint/router':
         specifier: workspace:*
         version: link:../../packages/router
       '@flint/store':
         specifier: workspace:*
         version: link:../../packages/store
+      '@flint/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
       valibot:
         specifier: ^1.0.0
         version: 1.4.0(typescript@5.9.3)

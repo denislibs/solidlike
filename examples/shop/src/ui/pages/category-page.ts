@@ -3,11 +3,12 @@ import type { OnMount, OnUnmount } from '@flint/core';
 import { CatalogService, type SortBy } from '../../application/catalog.service.js';
 import { CategoryService } from '../../application/category.service.js';
 import { RouterService, RouterLink } from '@flint/router';
+import { FlintHead } from '@flint/head';
 import { ProductCard } from '../components/product-card.js';
 import { ProductCardSkeleton } from '../components/product-card-skeleton.js';
 const SKELETON_COUNT = 8;
 
-@Component({ selector: 'category-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton, RouterLink] })
+@Component({ selector: 'category-page', shadow: 'none', imports: [ProductCard, ProductCardSkeleton, RouterLink, FlintHead] })
 export class CategoryPage extends FlintElement implements OnMount, OnUnmount {
   #catalog = inject(CatalogService);
   #categories = inject(CategoryService);
@@ -55,6 +56,19 @@ export class CategoryPage extends FlintElement implements OnMount, OnUnmount {
       }
 
       return html`
+        ${cat
+          ? html`<flint-head
+              .pageTitle=${cat.name}
+              .titleTemplate=${"%s · Flint Shop"}
+              .description=${cat.description ?? `Каталог категории ${cat.name} в Flint Shop`}
+              .og=${{
+                type: "website",
+                title: cat.name,
+                description: cat.description ?? `Каталог ${cat.name}`,
+              }}
+            ></flint-head>`
+          : null}
+
         <div class="max-w-7xl mx-auto px-4 py-6 space-y-6">
           <nav class="text-sm text-slate-500 flex items-center gap-2">
             <router-link to="/" class="hover:text-brand-600">Главная</router-link>
