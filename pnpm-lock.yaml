@@ -99,6 +99,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
     devDependencies:
       '@flint/vite':
         specifier: workspace:*

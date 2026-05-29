@@ -49,18 +49,23 @@ export class MyCounter extends FlintElement {
     return (
       <div class="row">
         <my-button
-          label="-"
+          label="−"
+          variant={"secondary"}
+          size={"sm"}
           extra={{ disabled: this.#cannotDec, "aria-label": "Decrement" }}
           onPressed={this.#dec}
         />
         <span class="count">{this.#count}</span>
         <my-button
           label="+"
+          size="sm"
           extra={{ "aria-label": "Increment" }}
           onPressed={this.#inc}
         />
         <my-button
           label="reset"
+          variant="ghost"
+          size="sm"
           extra={{ disabled: this.#atStart, "aria-label": "Reset counter" }}
           onPressed={this.#reset}
         />

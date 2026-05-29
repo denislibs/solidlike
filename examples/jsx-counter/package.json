@@ -9,7 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@flint/core": "workspace:*"
+    "@flint/core": "workspace:*",
+    "@flint/utils": "workspace:*"
   },
   "devDependencies": {
     "@flint/vite": "workspace:*",

@@ -1,0 +1,83 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0.45rem 0.95rem;
+  background: #2563eb;
+  color: white;
+  transition:
+    background-color 120ms ease,
+    border-color    120ms ease,
+    color           120ms ease,
+    transform        80ms ease,
+    box-shadow      120ms ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.btn:hover:not(:disabled) { background: #1d4ed8; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 0.35);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Variants ───────────────────────────────────────────────────────────── */
+
+.secondary {
+  background: white;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+.secondary:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+.secondary:focus-visible {
+  box-shadow: 0 0 0 3px rgb(148 163 184 / 0.45);
+}
+
+.ghost {
+  background: transparent;
+  color: #1e293b;
+  border-color: transparent;
+}
+.ghost:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.danger {
+  background: #dc2626;
+  color: white;
+}
+.danger:hover:not(:disabled) { background: #b91c1c; }
+.danger:focus-visible {
+  box-shadow: 0 0 0 3px rgb(220 38 38 / 0.4);
+}
+
+/* ── Sizes ──────────────────────────────────────────────────────────────── */
+
+.sm {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.875rem;
+  border-radius: 5px;
+}
+
+.lg {
+  padding: 0.6rem 1.2rem;
+  font-size: 1.05rem;
+  border-radius: 7px;
+}
