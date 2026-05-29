@@ -38,3 +38,7 @@ export { combineLatest, pairwise, take, skip, bridge } from './composition.js';
 // dom
 export { elementSize, boundingRect, focused, hovered, elementVisible } from './dom.js';
 export type { ElementSize } from './dom.js';
+
+// classes
+export { cn } from './classes.js';
+export type { ClassValue, ClassRecord } from './classes.js';
