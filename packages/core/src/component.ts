@@ -2,7 +2,6 @@ import { INPUT, OUTPUT, type TemplateResult } from './types.js';
 import { mount, html, type MountedTemplate } from './template.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
-import { camelToKebab } from './utils.js';
 import { getComponentConfig, getComponentSelector, ensureRegisteredDeep, collectImportSelectors } from './decorator.js';
 import { validateRegisteredTags } from './dev.js';
 import { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
@@ -121,11 +120,16 @@ export abstract class Component extends HTMLElement {
         this.disposers.push(dispose);
       }
 
-      // Late-bind output emitters: assign host and kebab-case event name.
+      // Late-bind output emitters: event name == field name verbatim, no
+      // case conversion. A field `itemAdded = output()` dispatches an event
+      // called `itemAdded`, listened to as `@itemAdded=${...}` in templates
+      // and `onItemAdded={...}` in JSX. Keeps the mental model trivial:
+      // field name → event name, with no special rules for multi-word
+      // natives like `mousedown` vs custom events.
       for (const key of Object.keys(this)) {
         const value = (this as unknown as Record<string, unknown>)[key];
         if (value && typeof value === 'object' && (value as Record<symbol, unknown>)[OUTPUT] === true) {
-          (value as OutputEmitterImpl<unknown>).__bind(this, camelToKebab(key));
+          (value as OutputEmitterImpl<unknown>).__bind(this, key);
         }
       }
 

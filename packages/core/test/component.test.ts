@@ -120,6 +120,31 @@ describe('Component lifecycle (Stage 4)', () => {
     el.remove();
   });
 
+  it('multi-word output() uses the field name verbatim — no kebab conversion', async () => {
+    // Field name == event name. `itemAdded` dispatches `itemAdded`, NOT
+    // `item-added`. Same string is used by @itemAdded in templates and
+    // onItemAdded in JSX. Single rule, no special cases.
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class TestEl extends ComponentBase {
+      itemAdded = output<string>();
+      fire = () => this.itemAdded.emit('hello');
+      render() { return html`<button @click=${this.fire}>x</button>`; }
+    }
+    ensureRegistered(TestEl);
+
+    const el = document.createElement(sel) as TestEl;
+    document.body.append(el);
+    const camelHandler = vi.fn();
+    const kebabHandler = vi.fn();
+    el.addEventListener('itemAdded', camelHandler);
+    el.addEventListener('item-added', kebabHandler);
+    el.shadowRoot!.querySelector('button')!.click();
+    expect(camelHandler).toHaveBeenCalledTimes(1);
+    expect(kebabHandler).toHaveBeenCalledTimes(0);
+    el.remove();
+  });
+
   it('input is reflected to attribute', async () => {
     const sel = uniqueSelector();
     @Component({ selector: sel })

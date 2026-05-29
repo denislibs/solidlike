@@ -257,7 +257,7 @@ export class AddToCart extends FlintElement {
 html`<add-to-cart @added=${(e) => console.log(e.detail.id)}></add-to-cart>`
 ```
 
-Имя события строится из имени поля в kebab-case (`addedToCart` → `added-to-cart`).
+Имя события **совпадает с именем поля как есть** — никакой конвертации. `addedToCart = output()` диспатчит событие `'addedToCart'`, слушается как `@addedToCart=${...}` в шаблонах и `onAddedToCart={...}` в JSX. Одно правило, без особых случаев для multi-word native событий.
 
 ## `effect()`
 

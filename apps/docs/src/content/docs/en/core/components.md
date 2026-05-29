@@ -257,7 +257,7 @@ Listen via standard DOM events:
 html`<add-to-cart @added=${(e) => console.log(e.detail.id)}></add-to-cart>`
 ```
 
-The event name is derived from the field name in kebab-case (`addedToCart` → `added-to-cart`).
+The event name **equals the field name verbatim** — no case conversion. `addedToCart = output()` dispatches a `'addedToCart'` event, listened to as `@addedToCart=${...}` in templates and `onAddedToCart={...}` in JSX. One rule, no special cases for multi-word native events.
 
 ## `effect()`
 

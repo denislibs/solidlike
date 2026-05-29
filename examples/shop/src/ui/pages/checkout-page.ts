@@ -285,7 +285,7 @@ export class CheckoutPage extends FlintElement implements OnMount {
               ` : html`
                 <pickup-point-selector
                   .selectedId=${() => this.#pickupPoint.value.value}
-                  @point-selected=${this.#onPickupSelected}>
+                  @pointSelected=${this.#onPickupSelected}>
                 </pickup-point-selector>
                 ${() => {
                   const showError = this.#pickupPoint.touched.value && this.#pickupPoint.invalid.value;

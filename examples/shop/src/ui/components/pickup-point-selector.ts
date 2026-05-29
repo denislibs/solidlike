@@ -111,7 +111,7 @@ export class PickupPointSelector extends FlintElement implements OnMount {
                   key=${p.id}
                   .point=${p}
                   ?selected=${() => this.selectedId.value === p.id}
-                  @select-point=${this.#onSelect}>
+                  @selectPoint=${this.#onSelect}>
                 </pickup-point-card>
               `)}
             </div>
