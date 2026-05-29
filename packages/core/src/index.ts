@@ -12,7 +12,7 @@ export { input } from './input.js';
 export type { InputSignal } from './input.js';
 export { output } from './output.js';
 export type { OutputEmitter } from './output.js';
-export { inject, provideRoot, InjectionToken } from './inject.js';
+export { inject, provideRoot, InjectionToken, forwardRef, ForwardRef, runInInjectionContext } from './inject.js';
 export type { ServiceToken, InjectOptions } from './inject.js';
 export { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 export type { Provider, ProviderEntry } from './injector.js';

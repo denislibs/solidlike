@@ -3,16 +3,36 @@ import type { ServiceToken } from './inject.js';
 
 export type Provider<T = unknown> =
   | (new (...args: never[]) => T)
-  | { provide: ServiceToken<T>; useClass: new (...args: never[]) => T }
-  | { provide: ServiceToken<T>; useValue: T }
-  | { provide: ServiceToken<T>; useFactory: () => T }
-  | { provide: ServiceToken<T>; useExisting: ServiceToken<T> };
+  | { provide: ServiceToken<T>; useClass: new (...args: never[]) => T; multi?: boolean }
+  | { provide: ServiceToken<T>; useValue: T; multi?: boolean }
+  | { provide: ServiceToken<T>; useFactory: () => T; multi?: boolean }
+  | { provide: ServiceToken<T>; useExisting: ServiceToken<T>; multi?: boolean };
 
-export type ProviderEntry =
+/** Single-instance entry stored after parseProviders. */
+type SingleEntry =
   | { kind: 'class';    cls: new (...args: never[]) => unknown }
   | { kind: 'value';    value: unknown }
   | { kind: 'factory';  factory: () => unknown }
   | { kind: 'existing'; target: ServiceToken<unknown> };
+
+/** Multi-provider entry: array of child entries, instantiation returns array. */
+type MultiEntry = { kind: 'multi'; entries: SingleEntry[] };
+
+export type ProviderEntry = SingleEntry | MultiEntry;
+
+function nameOfToken(token: unknown): string {
+  if (token instanceof InjectionToken) return token.name;
+  if (typeof token === 'function') return (token as { name?: string }).name ?? '<anonymous class>';
+  return '<unknown>';
+}
+
+function toSingleEntry(p: Exclude<Provider, new (...args: never[]) => unknown>): SingleEntry {
+  if ('useClass' in p)    return { kind: 'class',    cls: p.useClass as new (...args: never[]) => unknown };
+  if ('useValue' in p)    return { kind: 'value',    value: p.useValue };
+  if ('useFactory' in p)  return { kind: 'factory',  factory: p.useFactory as () => unknown };
+  if ('useExisting' in p) return { kind: 'existing', target: p.useExisting as ServiceToken<unknown> };
+  throw new Error('Flint: invalid provider config');
+}
 
 export function parseProviders(providers: readonly Provider[]): Map<unknown, ProviderEntry> {
   const map = new Map<unknown, ProviderEntry>();
@@ -21,11 +41,29 @@ export function parseProviders(providers: readonly Provider[]): Map<unknown, Pro
       map.set(p, { kind: 'class', cls: p as new (...args: never[]) => unknown });
       continue;
     }
-    if ('useClass' in p)    { map.set(p.provide, { kind: 'class',    cls: p.useClass as new (...args: never[]) => unknown }); continue; }
-    if ('useValue' in p)    { map.set(p.provide, { kind: 'value',    value: p.useValue }); continue; }
-    if ('useFactory' in p)  { map.set(p.provide, { kind: 'factory',  factory: p.useFactory as () => unknown }); continue; }
-    if ('useExisting' in p) { map.set(p.provide, { kind: 'existing', target: p.useExisting as ServiceToken<unknown> }); continue; }
-    throw new Error('Flint: invalid provider config');
+    const single = toSingleEntry(p);
+    const isMulti = 'multi' in p && p.multi === true;
+    const token = p.provide;
+    const existing = map.get(token);
+
+    if (isMulti) {
+      if (!existing) {
+        map.set(token, { kind: 'multi', entries: [single] });
+      } else if (existing.kind === 'multi') {
+        existing.entries.push(single);
+      } else {
+        throw new Error(
+          `Flint: provider for ${nameOfToken(token)} declared as both multi and single — pick one`,
+        );
+      }
+    } else {
+      if (existing && existing.kind === 'multi') {
+        throw new Error(
+          `Flint: provider for ${nameOfToken(token)} declared as both multi and single — pick one`,
+        );
+      }
+      map.set(token, single);
+    }
   }
   return map;
 }
@@ -39,9 +77,31 @@ export function setCurrentInjector(next: Injector | null): Injector | null {
   return prev;
 }
 
+// Module-level resolution stack — used for cycle detection across injectors
+// (parent chain, useExisting, rootFallback). A local Set wouldn't catch
+// A→B→A when the two services live in different injectors.
+const resolveStack: unknown[] = [];
+
+function pushResolve(token: unknown): void {
+  if (resolveStack.includes(token)) {
+    throw new Error(buildCycleMessage(token));
+  }
+  resolveStack.push(token);
+}
+
+function popResolve(): void {
+  resolveStack.pop();
+}
+
+function buildCycleMessage(repeated: unknown): string {
+  const idx = resolveStack.indexOf(repeated);
+  const cycle = resolveStack.slice(idx).concat(repeated);
+  const path = cycle.map(nameOf).join(' → ');
+  return `Flint: cyclic DI: ${path} (use forwardRef() to break the cycle, or restructure)`;
+}
+
 export class Injector {
   private cache = new Map<unknown, unknown>();
-  private resolving = new Set<unknown>();
   private cleanups: Array<() => void> = [];
 
   constructor(
@@ -70,16 +130,13 @@ export class Injector {
 
     const entry = this.providers.get(token);
     if (entry) {
-      if (this.resolving.has(token)) {
-        throw new Error(`Flint: cyclic DI for ${nameOf(token)}`);
-      }
-      this.resolving.add(token);
+      pushResolve(token);
       try {
         const instance = this._instantiate(entry);
         this.cache.set(token, instance);
         return instance;
       } finally {
-        this.resolving.delete(token);
+        popResolve();
       }
     }
 
@@ -91,6 +148,13 @@ export class Injector {
   _instantiate(entry: ProviderEntry): unknown {
     if (entry.kind === 'value') return entry.value;
     if (entry.kind === 'existing') return this._resolve(entry.target, false);
+    if (entry.kind === 'multi') {
+      // Each child entry resolves in this injector. Multi does NOT merge across
+      // parent/child boundaries — that's intentional and matches Angular: the
+      // first injector with multi providers for a token wins and serves the
+      // full array. Override at a deeper level if you need a different list.
+      return entry.entries.map((child) => this._instantiate(child));
+    }
 
     // useClass / useFactory: run in this injector's context.
     const prev = setCurrentInjector(this);
@@ -106,8 +170,15 @@ export class Injector {
     for (const cb of this.cleanups.splice(0)) {
       try { cb(); } catch (e) { console.error('Flint: cleanup threw during dispose', e); }
     }
+    // Call onDestroy() on cached service instances that opt in. This is the
+    // explicit lifecycle hook for services holding their own resources.
+    for (const instance of this.cache.values()) {
+      if (instance && typeof (instance as { onDestroy?: () => void }).onDestroy === 'function') {
+        try { (instance as { onDestroy: () => void }).onDestroy(); }
+        catch (e) { console.error('Flint: service onDestroy() threw', e); }
+      }
+    }
     this.cache.clear();
-    this.resolving.clear();
   }
 }
 
@@ -123,28 +194,34 @@ currentInjector = rootInjector;
 export function getRootInjector(): Injector { return rootInjector; }
 
 function rootFallback<T>(token: ServiceToken<T>, optional: boolean): T | undefined {
+  const rootCache = rootInjector['cache'] as Map<unknown, unknown>;
+
   // Auto-instantiate class with no explicit providers — cache as root singleton.
   if (typeof token === 'function' && (token as { prototype?: unknown }).prototype) {
-    if (rootInjector['cache'].has(token)) return rootInjector['cache'].get(token) as T;
+    if (rootCache.has(token)) return rootCache.get(token) as T;
+    pushResolve(token);
     const prev = setCurrentInjector(rootInjector);
     try {
       const instance = new (token as new () => T)();
-      rootInjector['cache'].set(token, instance);
+      rootCache.set(token, instance);
       return instance;
     } finally {
       setCurrentInjector(prev);
+      popResolve();
     }
   }
   // InjectionToken with providedIn:'root' + factory.
   if (token instanceof InjectionToken && token._factory && token._providedIn === 'root') {
-    if (rootInjector['cache'].has(token)) return rootInjector['cache'].get(token) as T;
+    if (rootCache.has(token)) return rootCache.get(token) as T;
+    pushResolve(token);
     const prev = setCurrentInjector(rootInjector);
     try {
       const instance = token._factory() as T;
-      rootInjector['cache'].set(token, instance);
+      rootCache.set(token, instance);
       return instance;
     } finally {
       setCurrentInjector(prev);
+      popResolve();
     }
   }
   if (optional) return undefined;
