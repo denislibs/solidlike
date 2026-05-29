@@ -1,5 +1,5 @@
 import type { Signal } from './types.js';
-import type { InputSignal } from './input.js';
+import type { InputSignal, RequiredInputSignal } from './input.js';
 import type { OutputEmitter } from './output.js';
 import type { HTMLAttributes, Bindable, EventListener } from './jsx-html.js';
 
@@ -27,10 +27,23 @@ type Capitalize<S extends string> = S extends `${infer F}${infer R}`
   ? `${Uppercase<F>}${R}`
   : S;
 
-/** Extract `input<T>()` fields from a class as Bindable<T> props.
- *  `count = input<number>(0)` → `{ count?: Bindable<number> }`. */
-type InputProps<C> = {
-  [K in keyof C as C[K] extends InputSignal<unknown> ? K : never]?:
+/** Extract `input.required<T>()` fields as REQUIRED (non-optional) props.
+ *  `label = input.required<string>()` → `{ label: Bindable<string> }`. */
+type RequiredInputProps<C> = {
+  [K in keyof C as C[K] extends RequiredInputSignal<unknown> ? K : never]:
+    C[K] extends RequiredInputSignal<infer T> ? Bindable<T> : never;
+};
+
+/** Extract `input<T>(default)` fields (NOT required) as optional props.
+ *  `count = input<number>(0)` → `{ count?: Bindable<number> }`.
+ *  The conditional excludes RequiredInputSignal which is handled above —
+ *  otherwise required inputs would also appear here as optional. */
+type OptionalInputProps<C> = {
+  [K in keyof C as C[K] extends RequiredInputSignal<unknown>
+    ? never
+    : C[K] extends InputSignal<unknown>
+      ? K
+      : never]?:
     C[K] extends InputSignal<infer T> ? Bindable<T> : never;
 };
 
@@ -57,12 +70,14 @@ type SignalProps<C> = {
 /**
  * Full prop type for a Flint Custom Element. Composes:
  * - HTML attributes (class, id, style, aria-*, data-*, on* DOM events, ref…)
- * - input<T>() field bindings
- * - Signal<T> field bindings
- * - output<T>() field events as onXxx handlers
+ * - input.required<T>() field bindings (NON-optional — compile error if missing)
+ * - input<T>(default) field bindings (optional)
+ * - Signal<T> field bindings (optional)
+ * - output<T>() field events as onXxx handlers (optional)
  */
 export type FlintProps<C> =
   & HTMLAttributes<C extends Element ? C : HTMLElement>
-  & InputProps<C>
+  & RequiredInputProps<C>
+  & OptionalInputProps<C>
   & SignalProps<C>
   & OutputEvents<C>;

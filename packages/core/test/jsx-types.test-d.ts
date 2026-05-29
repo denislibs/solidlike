@@ -12,7 +12,7 @@ import { signal } from '../src/signal.js';
 import { input } from '../src/input.js';
 import { output } from '../src/output.js';
 import type { OutputEmitter } from '../src/output.js';
-import type { InputSignal } from '../src/input.js';
+import type { InputSignal, RequiredInputSignal } from '../src/input.js';
 
 // ─── 1. HTML intrinsic typing ───────────────────────────────────────────────
 
@@ -114,7 +114,29 @@ jsx('my-card', {
 // signatures on HTMLAttributes. Listed as known limitations.
 jsx('my-card', { price: 99 as const, children: null });
 
-// ─── 4. Bindable utility ────────────────────────────────────────────────────
+// ─── 4. Required vs optional inputs ────────────────────────────────────────
+
+declare class MyButton extends HTMLElement {
+  label: RequiredInputSignal<string>;        // required → non-optional in JSX
+  variant: InputSignal<'primary' | 'secondary'>;  // optional with default
+}
+
+declare module '../src/jsx-runtime.js' {
+  interface CustomElements {
+    'my-button': MyButton;
+  }
+}
+
+// OK — required label provided, optional variant omitted
+jsx('my-button', { label: 'Click' });
+
+// OK — both provided
+jsx('my-button', { label: 'Click', variant: 'primary' });
+
+// @ts-expect-error — required `label` is missing
+jsx('my-button', {});
+
+// ─── 5. Bindable utility ────────────────────────────────────────────────────
 
 const _b1: Bindable<number> = 5;
 const _b2: Bindable<number> = signal(5);

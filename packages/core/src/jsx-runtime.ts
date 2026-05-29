@@ -29,7 +29,26 @@ interface PropsWithChildren {
   [key: string]: unknown;
 }
 
-/** TS automatic-runtime entry. Single-child variant (one or zero children). */
+/**
+ * TS automatic-runtime entry. Three overloads provide typed lookups:
+ *
+ * 1. **Known intrinsic tag** (HTML or registered Custom Element): props are
+ *    inferred from `JSX.IntrinsicElements[K]`, including REQUIRED inputs
+ *    (e.g. `<my-button label="..." />` won't compile without `label`).
+ * 2. **Fragment**: only children allowed.
+ * 3. **Loose fallback**: any string tag with open props (escape hatch for
+ *    dynamic-tag scenarios; loses type-checking on props).
+ */
+export function jsx<K extends keyof JSX.IntrinsicElements>(
+  type: K,
+  props: JSX.IntrinsicElements[K] & { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsx(
+  type: typeof Fragment,
+  props: { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
 export function jsx(
   type: string | typeof Fragment,
   props: PropsWithChildren,
@@ -38,9 +57,17 @@ export function jsx(
   return buildNode(type, props, key);
 }
 
-/** TS automatic-runtime entry. Multi-children variant (children is always an
- *  array). Functionally identical to `jsx()` — we don't separate the storage
- *  shape, the mount path normalises both to an array. */
+/** TS automatic-runtime entry — array-children variant. */
+export function jsxs<K extends keyof JSX.IntrinsicElements>(
+  type: K,
+  props: JSX.IntrinsicElements[K] & { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsxs(
+  type: typeof Fragment,
+  props: { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
 export function jsxs(
   type: string | typeof Fragment,
   props: PropsWithChildren,
@@ -49,8 +76,17 @@ export function jsxs(
   return buildNode(type, props, key);
 }
 
-/** Dev-mode entry (TS emits this with `jsx: "react-jsxdev"`). Currently
- *  identical to `jsx()`; reserved for future source-location wiring. */
+/** Dev-mode entry (TS emits this with `jsx: "react-jsxdev"`). */
+export function jsxDEV<K extends keyof JSX.IntrinsicElements>(
+  type: K,
+  props: JSX.IntrinsicElements[K] & { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsxDEV(
+  type: typeof Fragment,
+  props: { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
 export function jsxDEV(
   type: string | typeof Fragment,
   props: PropsWithChildren,
