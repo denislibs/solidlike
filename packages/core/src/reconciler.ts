@@ -59,9 +59,14 @@ function updateItem(item: MountedItem, next: Renderable, parent: Node): void {
     const rootEl = singleElementRoot(item.nodes);
     if (rootEl && typeof next.type === 'string') {
       for (const sub of item.parts) disposePart(sub);
-      // Clear existing children before re-applying — JSX patch will mount
-      // the new children into the (now empty) element.
-      while (rootEl.firstChild) rootEl.removeChild(rootEl.firstChild);
+      // Custom Elements own their light/shadow DOM content — calling render()
+      // is their job, and the props we re-apply below will trigger reactive
+      // re-render via their `input()` signals. Clearing children here would
+      // wipe the component's rendered output. For plain HTML, we still need
+      // to clear so the new JSX children replace the old ones.
+      if (!(next.type as string).includes('-')) {
+        while (rootEl.firstChild) rootEl.removeChild(rootEl.firstChild);
+      }
       item.parts = patchJSXForReconciler(next, rootEl);
       item.result = next;
       return;

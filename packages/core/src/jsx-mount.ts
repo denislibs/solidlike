@@ -286,9 +286,16 @@ function patchJSXOnElement(node: JSXNode, target: Element): Part[] {
     const part = applyProp(target, propName, value, tag);
     if (part) parts.push(part);
   }
-  const childNs = childNamespace(tag, namespaceOf(target));
-  const childResult = mountChildren(node.children, target, childNs);
-  parts.push(...childResult.parts);
+  // Custom Elements manage their own light/shadow DOM content via render() —
+  // children passed in JSX have already been routed to property bindings on
+  // the host above (`children` is the one ignored prop in classifyProp), and
+  // the component's reactive render handles any updates. Don't mount JSX
+  // children onto the host again.
+  if (!tag.includes('-')) {
+    const childNs = childNamespace(tag, namespaceOf(target));
+    const childResult = mountChildren(node.children, target, childNs);
+    parts.push(...childResult.parts);
+  }
   return parts;
 }
 
