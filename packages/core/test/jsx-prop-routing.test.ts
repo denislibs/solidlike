@@ -11,11 +11,21 @@ describe('classifyProp', () => {
     expect(classifyProp('children', 'div').kind).toBe('ignored');
   });
 
-  it('onXxx → event with first letter lowercased', () => {
+  it('onXxx → native DOM event uses all-lowercase name', () => {
     expect(classifyProp('onClick', 'button')).toEqual({ kind: 'event', name: 'click' });
-    expect(classifyProp('onItemAdded', 'my-card')).toEqual({ kind: 'event', name: 'itemAdded' });
-    expect(classifyProp('onMouseDown', 'div')).toEqual({ kind: 'event', name: 'mouseDown' });
+    expect(classifyProp('onMouseDown', 'div')).toEqual({ kind: 'event', name: 'mousedown' });
+    expect(classifyProp('onKeyDown', 'input')).toEqual({ kind: 'event', name: 'keydown' });
+    expect(classifyProp('onDblClick', 'div')).toEqual({ kind: 'event', name: 'dblclick' });
+    expect(classifyProp('onPointerDown', 'div')).toEqual({ kind: 'event', name: 'pointerdown' });
+    expect(classifyProp('onAnimationEnd', 'div')).toEqual({ kind: 'event', name: 'animationend' });
     expect(classifyProp('onmousedown', 'div')).toEqual({ kind: 'event', name: 'mousedown' });
+  });
+
+  it('onXxx → custom-event name preserves field-name casing', () => {
+    // From output() fields — emit() dispatches the field name verbatim.
+    expect(classifyProp('onItemAdded',   'my-card')).toEqual({ kind: 'event', name: 'itemAdded' });
+    expect(classifyProp('onFilterChanged', 'my-list')).toEqual({ kind: 'event', name: 'filterChanged' });
+    expect(classifyProp('onAdd',        'todo-input')).toEqual({ kind: 'event', name: 'add' });
   });
 
   it('attr: / prop: escape hatches override classification', () => {

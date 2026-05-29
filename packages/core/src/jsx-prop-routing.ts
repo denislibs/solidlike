@@ -49,19 +49,72 @@ const PROPERTY_ONLY: ReadonlySet<string> = new Set([
   'srcObject', 'volume', 'muted', 'currentTime', 'playbackRate',
 ]);
 
+/** Standard DOM event types — all lowercase, since the browser dispatches them
+ *  lowercased regardless of how you spell the attribute (`onClick`, `onclick`,
+ *  `ONCLICK` all listen for "click"). When a JSX `onXxx` prop matches one of
+ *  these (case-insensitively) we use the all-lowercase form for
+ *  `addEventListener`. Custom events from `output()` fields preserve the
+ *  field-name casing verbatim (`onItemAdded` → emit('itemAdded')). */
+const NATIVE_DOM_EVENTS: ReadonlySet<string> = new Set([
+  // Mouse
+  'click', 'dblclick', 'mousedown', 'mouseup', 'mouseenter', 'mouseleave',
+  'mousemove', 'mouseover', 'mouseout', 'contextmenu', 'auxclick',
+  // Keyboard
+  'keydown', 'keyup', 'keypress',
+  // Focus
+  'focus', 'blur', 'focusin', 'focusout',
+  // Form
+  'change', 'input', 'submit', 'reset', 'invalid', 'select',
+  'beforeinput', 'formdata',
+  // Clipboard
+  'copy', 'cut', 'paste',
+  // Composition (IME)
+  'compositionstart', 'compositionend', 'compositionupdate',
+  // Drag & drop
+  'drag', 'dragstart', 'dragend', 'dragenter', 'dragleave', 'dragover', 'drop',
+  // Touch
+  'touchstart', 'touchmove', 'touchend', 'touchcancel',
+  // Pointer
+  'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerenter',
+  'pointerleave', 'pointerover', 'pointerout', 'gotpointercapture', 'lostpointercapture',
+  // Scroll / wheel
+  'scroll', 'scrollend', 'wheel',
+  // Media / load / progress
+  'load', 'error', 'abort', 'beforeunload', 'unload',
+  'loadstart', 'loadeddata', 'loadedmetadata', 'progress', 'canplay', 'canplaythrough',
+  'play', 'playing', 'pause', 'ratechange', 'seeked', 'seeking', 'stalled',
+  'suspend', 'timeupdate', 'volumechange', 'waiting', 'durationchange', 'ended', 'emptied',
+  // Animation / transition
+  'animationstart', 'animationend', 'animationiteration', 'animationcancel',
+  'transitionstart', 'transitionend', 'transitionrun', 'transitioncancel',
+  // Window / global
+  'resize', 'orientationchange', 'beforematch', 'beforeprint', 'afterprint',
+  'message', 'messageerror', 'online', 'offline', 'storage',
+  'popstate', 'hashchange', 'pagehide', 'pageshow', 'visibilitychange',
+  // Selection / toggle / dialog
+  'selectstart', 'selectionchange', 'toggle', 'close', 'cancel',
+  // Touch-related & misc
+  'show', 'cuechange', 'securitypolicyviolation', 'slotchange',
+]);
+
 export function classifyProp(name: string, elementType: string): PropRoute {
   if (name === 'ref')      return { kind: 'ref',     name };
   if (name === 'key')      return { kind: 'ignored', name };
   if (name === 'children') return { kind: 'ignored', name };
 
-  // onXxx → event. Detect by 'on' prefix + capital letter or lowercase next char.
-  // We don't require the third char to be uppercase — that would force users
-  // to write `onmousedown` instead of `onMousedown` for natives. The rule:
-  // any name starting with literal "on" followed by at least one more char.
+  // onXxx → event. Detect by 'on' prefix + at least one more char.
   if (name.length > 2 && name[0] === 'o' && name[1] === 'n') {
     const rest = name.slice(2);
-    // Convention: lowercase the first letter so onClick → click,
-    // onItemAdded → itemAdded. Matches output() field-name semantics.
+    // Native DOM events dispatch lowercased ("keydown", not "keyDown"), so
+    // for any name whose lowercased form is a known native event we use the
+    // all-lowercase event name. Custom events from `output()` fields keep
+    // the field-name casing verbatim (`onItemAdded` → 'itemAdded').
+    const lowered = rest.toLowerCase();
+    if (NATIVE_DOM_EVENTS.has(lowered)) {
+      return { kind: 'event', name: lowered };
+    }
+    // Default fallback: lowercase first letter only — matches output() field
+    // names (`itemAdded`, `filterChanged`, etc.).
     const first = rest[0] ?? '';
     const eventName = first.toLowerCase() + rest.slice(1);
     return { kind: 'event', name: eventName };
