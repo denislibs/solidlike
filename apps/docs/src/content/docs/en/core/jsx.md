@@ -203,10 +203,10 @@ Both `false` and `null` render as nothing.
 
 ### Lists
 
-Both syntaxes accept arrays. Templates support `key=` for keyed reconciliation (preserves DOM identity on reorder); JSX arrays in the MVP don't.
+Both syntaxes accept arrays and **both support `key` for keyed reconciliation** — preserved DOM identity on reorder, insertion, removal. This is what `flipList`, focus retention, and third-party widget state rely on.
 
 ```ts
-// Template — with keyed reconciliation
+// Template
 html`
   <ul>
     ${this.items.value.map(it => html`
@@ -217,13 +217,15 @@ html`
 ```
 
 ```tsx
-// JSX — no keyed reconciliation yet
+// JSX
 <ul>
-  {this.items.value.map(it => <li>{it.name}</li>)}
+  {this.items.value.map(it => <li key={it.id}>{it.name}</li>)}
 </ul>
 ```
 
-If your list reorders **and** you need DOM identity preserved (animations via `flipList`, focus, third-party widgets), use the template form for that list specifically. Mixing per-component is fine.
+In JSX, `key` is consumed by the runtime — it never reaches the DOM as a `key` attribute. Both code paths run through the same reconciler; mixed arrays of template and JSX items in the same list also reorder correctly.
+
+**One caveat for JSX:** when a same-key item updates in place, the in-place patch keeps the **root element** identity but rebuilds its children. If you need stable identity for nested DOM (e.g. an inner `<canvas>` whose render state must survive parent updates), wrap that inner DOM as its own keyed item or use the template form for that subtree.
 
 ### Static attributes
 
@@ -630,9 +632,9 @@ declare module '@flint/core/jsx-runtime' {
 
 ## Limitations (current MVP)
 
-- **No keyed list reconciliation for JSX arrays.** Use template form (`key=${id}`) for that specific list when reorders need DOM identity preservation.
 - **Dev validation against `imports: [...]`** runs only for tagged templates. JSX-rendered children aren't statically analyzed; misspelled tag names still throw at runtime (Custom Element won't upgrade).
 - **No HMR for `@Component` modules.** The Vite plugin does a full-page reload on changes to files containing `@Component` decorators (Custom Elements registry is a singleton — see [`@flint/vite` HMR section](/en/packages/vite/#why-full-reload)). Non-component code (services, signals, utils) gets standard Vite HMR.
+- **In-place patch for keyed JSX rebuilds inner children** while keeping the root element. If you need DOM identity for nested elements (a `<canvas>` inside a keyed `<li>`), wrap them as their own keyed item.
 
 ---
 

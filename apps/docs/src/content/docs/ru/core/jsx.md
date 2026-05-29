@@ -203,10 +203,10 @@ html`
 
 ### Списки
 
-Оба синтаксиса принимают массивы. Templates поддерживают `key=` для keyed reconciliation (сохраняет DOM identity при reorder); JSX массивы в MVP — нет.
+Оба синтаксиса принимают массивы и **оба поддерживают `key` для keyed reconciliation** — сохранение DOM identity при reorder, вставке, удалении. На это полагаются `flipList`, сохранение focus, состояние сторонних виджетов.
 
 ```ts
-// Template — с keyed reconciliation
+// Template
 html`
   <ul>
     ${this.items.value.map(it => html`
@@ -217,13 +217,15 @@ html`
 ```
 
 ```tsx
-// JSX — без keyed reconciliation
+// JSX
 <ul>
-  {this.items.value.map(it => <li>{it.name}</li>)}
+  {this.items.value.map(it => <li key={it.id}>{it.name}</li>)}
 </ul>
 ```
 
-Если список переупорядочивается **и** нужно сохранить DOM identity (анимации `flipList`, focus, third-party виджеты) — используйте template форму для этого списка. Смешивать per-component нормально.
+В JSX `key` потребляется рантаймом — не попадает в DOM как атрибут `key`. Оба пути идут через тот же reconciler; mixed массивы template + JSX в одном списке тоже корректно реордерятся.
+
+**Один caveat для JSX:** при update same-key item в-месте, in-place patch сохраняет identity **root-элемента**, но пересобирает его children. Если нужна стабильная identity для вложенного DOM (например внутренний `<canvas>` чьё render-состояние должно пережить parent-обновления) — оберните его как свой keyed item или используйте template для этого подкласса.
 
 ### Статические атрибуты
 
@@ -630,9 +632,9 @@ declare module '@flint/core/jsx-runtime' {
 
 ## Ограничения текущей MVP
 
-- **Нет keyed list reconciliation для JSX массивов.** Используйте template форму (`key=${id}`) для конкретного списка где reorder требует preservation DOM identity.
 - **Dev-валидация против `imports: [...]`** работает только для tagged templates. JSX-children статически не анализируются; опечатки в имени тега всё равно упадут в runtime (Custom Element не upgrade'нется).
 - **Нет HMR для `@Component` модулей.** Vite plugin делает full-page reload при изменении файлов с `@Component` (Custom Elements registry — singleton, см. [HMR раздел `@flint/vite`](/ru/packages/vite/#почему-full-reload)). Non-component код (сервисы, signals, utils) получает стандартный Vite HMR.
+- **In-place patch для keyed JSX пересобирает inner children** сохраняя root element. Если нужна DOM identity для вложенных элементов (`<canvas>` внутри keyed `<li>`) — оборачивайте их как свой keyed item.
 
 ---
 

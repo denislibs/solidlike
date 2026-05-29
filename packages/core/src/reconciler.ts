@@ -1,28 +1,121 @@
-import { parseTemplate, createPartFromMeta, getKey } from './template.js';
+import { parseTemplate, createPartFromMeta, getKey as getTemplateKey, isTemplateResult } from './template.js';
 import type { TemplateResult } from './types.js';
 import { commitFromValues, disposePart } from './parts.js';
 import type { Part } from './parts.js';
 import { warnOnce } from './dev.js';
+import { JSX_NODE } from './jsx-types.js';
+import type { JSXNode } from './jsx-types.js';
+
+/** A render-able value the reconciler can drive — either an `html\`\`` template
+ *  or a JSX node. Both share the same `MountedItem` shape but take different
+ *  create/update paths internally. */
+export type Renderable = TemplateResult | JSXNode;
+
+function isJSXNode(value: unknown): value is JSXNode {
+  return value !== null && typeof value === 'object'
+    && (value as { [JSX_NODE]?: boolean })[JSX_NODE] === true;
+}
+
+/** Extract the `key` for reconciliation from either a TemplateResult (the
+ *  `key=` attribute hole) or a JSX node (the `key` field set by jsx()/jsxs()). */
+function getRenderKey(r: Renderable): unknown | undefined {
+  if (isTemplateResult(r)) return getTemplateKey(r);
+  return (r as JSXNode).key;
+}
+
+/** True when prev and next are structurally the same shape — same TemplateResult
+ *  cache (strings identity) or same JSX tag. Reuses the item; only updates
+ *  contents. */
+function sameShape(prev: Renderable, next: Renderable): boolean {
+  if (isTemplateResult(prev) && isTemplateResult(next)) {
+    return prev.strings === next.strings;
+  }
+  if (isJSXNode(prev) && isJSXNode(next)) {
+    return prev.type === next.type;
+  }
+  return false;
+}
+
+/** Update an existing item in place to match the new render value.
+ *  - **Templates**: same `parts` array stays; we just hand the new `values`
+ *    to each part. DOM identity preserved end-to-end.
+ *  - **JSX (single root element)**: keep the root Element, dispose its old
+ *    parts, then re-apply props + children directly onto that same Element
+ *    via the JSX patch hook. Root DOM identity preserved (FLIP, focus, 3rd-
+ *    party widget state); inner children may be rebuilt.
+ *  - **JSX (Fragment or no single root)**: dispose & re-mount — slot position
+ *    is preserved but inner identity is not. Wrap children in a single element
+ *    if you need stable inner identity for keyed lists.
+ */
+function updateItem(item: MountedItem, next: Renderable, parent: Node): void {
+  if (isTemplateResult(item.result) && isTemplateResult(next)) {
+    for (const sub of item.parts) commitFromValues(sub, next.values);
+    item.result = next;
+    return;
+  }
+  if (isJSXNode(item.result) && isJSXNode(next)) {
+    // In-place patch on the root element when both old and new are single-
+    // element JSX nodes (same tag, not Fragments). Keeps DOM identity.
+    const rootEl = singleElementRoot(item.nodes);
+    if (rootEl && typeof next.type === 'string') {
+      for (const sub of item.parts) disposePart(sub);
+      // Clear existing children before re-applying — JSX patch will mount
+      // the new children into the (now empty) element.
+      while (rootEl.firstChild) rootEl.removeChild(rootEl.firstChild);
+      item.parts = patchJSXForReconciler(next, rootEl);
+      item.result = next;
+      return;
+    }
+    // Fragment or shape mismatch — dispose & re-mount in place.
+    const anchor = item.nodes[0] ?? null;
+    for (const sub of item.parts) disposePart(sub);
+    for (const n of item.nodes) (n as ChildNode).remove?.();
+    const fragment = document.createDocumentFragment();
+    const mounted = mountJSXForReconciler(next, fragment);
+    if (anchor && anchor.parentNode) {
+      anchor.parentNode.insertBefore(fragment, anchor);
+    } else {
+      parent.appendChild(fragment);
+    }
+    item.nodes = mounted.nodes;
+    item.parts = mounted.parts;
+    item.result = next;
+    return;
+  }
+  // Shape change — shouldn't happen if sameShape() was true. Defensive.
+  for (const sub of item.parts) disposePart(sub);
+  for (const n of item.nodes) (n as ChildNode).remove?.();
+  const created = createItem(next);
+  for (const n of created.nodes) parent.appendChild(n);
+  item.nodes = created.nodes;
+  item.parts = created.parts;
+  item.result = next;
+}
+
+function singleElementRoot(nodes: Node[]): Element | null {
+  if (nodes.length !== 1) return null;
+  const n = nodes[0]!;
+  return n.nodeType === Node.ELEMENT_NODE ? (n as Element) : null;
+}
 
 export interface MountedItem {
   nodes: Node[];
   parts: Part[];
-  result: TemplateResult;
+  result: Renderable;
 }
 
 export function reconcileIndexed(
   parent: Node,
   marker: Node,
   prev: MountedItem[],
-  results: TemplateResult[]
+  results: Renderable[]
 ): MountedItem[] {
   const next: MountedItem[] = [];
   for (let i = 0; i < results.length; i++) {
     const result = results[i]!;
-    if (i < prev.length && prev[i]!.result.strings === result.strings) {
+    if (i < prev.length && sameShape(prev[i]!.result, result)) {
       const item = prev[i]!;
-      for (const sub of item.parts) commitFromValues(sub, result.values);
-      item.result = result;
+      updateItem(item, result, parent);
       next.push(item);
     } else {
       if (i < prev.length) {
@@ -41,26 +134,32 @@ export function reconcileIndexed(
   return next;
 }
 
-export function createItem(result: TemplateResult): MountedItem {
-  const parsed = parseTemplate(result);
-  // importNode (not cloneNode) crosses from <template>'s inert document into
-  // the main document, upgrading any registered custom elements as a side
-  // effect. See template.ts mount() for the full reasoning.
-  const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
-  const nodes = [...fragment.childNodes];
-  const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
-  for (const part of parts) commitFromValues(part, result.values);
-  return { nodes, parts, result };
+export function createItem(result: Renderable): MountedItem {
+  if (isTemplateResult(result)) {
+    const parsed = parseTemplate(result);
+    // importNode (not cloneNode) crosses from <template>'s inert document into
+    // the main document, upgrading any registered custom elements as a side
+    // effect. See template.ts mount() for the full reasoning.
+    const fragment = document.importNode(parsed.fragment, true) as DocumentFragment;
+    const nodes = [...fragment.childNodes];
+    const parts = parsed.parts.map((meta) => createPartFromMeta(fragment, meta));
+    for (const part of parts) commitFromValues(part, result.values);
+    return { nodes, parts, result };
+  }
+  // JSXNode — mount into a fragment, return its nodes + parts.
+  const fragment = document.createDocumentFragment();
+  const mounted = mountJSXForReconciler(result, fragment);
+  return { nodes: mounted.nodes, parts: mounted.parts, result };
 }
 
 export function reconcile(
   parent: Node,
   marker: Node,
   prev: MountedItem[],
-  results: TemplateResult[]
+  results: Renderable[]
 ): MountedItem[] {
-  const allKeyed = results.length > 0 && results.every(r => getKey(r) !== undefined);
-  const oldKeyed = prev.length === 0 || prev.every(it => getKey(it.result) !== undefined);
+  const allKeyed = results.length > 0 && results.every(r => getRenderKey(r) !== undefined);
+  const oldKeyed = prev.length === 0 || prev.every(it => getRenderKey(it.result) !== undefined);
   if (allKeyed && oldKeyed) return reconcileKeyed(parent, marker, prev, results);
   return reconcileIndexed(parent, marker, prev, results);
 }
@@ -69,20 +168,19 @@ function reconcileKeyed(
   parent: Node,
   marker: Node,
   prev: MountedItem[],
-  results: TemplateResult[]
+  results: Renderable[]
 ): MountedItem[] {
   const oldByKey = new Map<unknown, MountedItem>();
   for (const item of prev) {
-    const k = getKey(item.result);
+    const k = getRenderKey(item.result);
     if (oldByKey.has(k)) {
       warnOnce(`dup-key:${String(k)}`, `Duplicate key "${String(k)}" in keyed list. Keys must be unique; only the last item with this key will be reused on update.`);
     }
     oldByKey.set(k, item);
   }
-  // also warn on duplicate keys in the new array
   const seenNewKeys = new Set<unknown>();
   for (const r of results) {
-    const k = getKey(r);
+    const k = getRenderKey(r);
     if (seenNewKeys.has(k)) {
       warnOnce(`dup-key:${String(k)}`, `Duplicate key "${String(k)}" in keyed list. Keys must be unique; only the last item with this key will be reused on update.`);
     }
@@ -92,17 +190,23 @@ function reconcileKeyed(
   let cursor: Node = marker;
   for (let i = results.length - 1; i >= 0; i--) {
     const result = results[i]!;
-    const key = getKey(result);
+    const key = getRenderKey(result);
     let item = oldByKey.get(key);
-    if (item) {
+    if (item && sameShape(item.result, result)) {
       oldByKey.delete(key);
-      for (const sub of item.parts) commitFromValues(sub, result.values);
-      item.result = result;
+      updateItem(item, result, parent);
       const last = item.nodes[item.nodes.length - 1]!;
       if (last.nextSibling !== cursor) {
         for (const n of item.nodes) parent.insertBefore(n, cursor);
       }
     } else {
+      if (item) {
+        // Same key, different shape (template→JSX, div→span). Dispose then
+        // re-create. Rare in practice; could optimise later.
+        oldByKey.delete(key);
+        for (const sub of item.parts) disposePart(sub);
+        for (const n of item.nodes) (n as ChildNode).remove?.();
+      }
       item = createItem(result);
       for (const n of item.nodes) parent.insertBefore(n, cursor);
     }
@@ -114,4 +218,43 @@ function reconcileKeyed(
     for (const n of stale.nodes) (n as ChildNode).remove?.();
   }
   return next;
+}
+
+// ─── JSX mount adapter (injected by jsx-mount.ts) ───────────────────────────
+// reconciler must not hard-import jsx-mount (we want template-only projects
+// to tree-shake JSX completely). The JSX runtime registers its mount function
+// here at module load.
+
+type JSXMountFn = (node: JSXNode, container: Node) => { nodes: Node[]; parts: Part[] };
+type JSXPatchFn = (node: JSXNode, target: Element) => Part[];
+
+let jsxMount: JSXMountFn | null = null;
+let jsxPatch: JSXPatchFn | null = null;
+
+export function _setJSXMountForReconciler(fn: JSXMountFn | null): void {
+  jsxMount = fn;
+}
+
+export function _setJSXPatchForReconciler(fn: JSXPatchFn | null): void {
+  jsxPatch = fn;
+}
+
+function mountJSXForReconciler(node: JSXNode, container: Node): { nodes: Node[]; parts: Part[] } {
+  if (!jsxMount) {
+    throw new Error(
+      'Flint: JSX node in a reconciled list but the JSX runtime is not loaded. ' +
+      'Import @flint/core/jsx-runtime somewhere in your entry.',
+    );
+  }
+  return jsxMount(node, container);
+}
+
+function patchJSXForReconciler(node: JSXNode, target: Element): Part[] {
+  if (!jsxPatch) {
+    throw new Error(
+      'Flint: JSX patch requested without the JSX runtime loaded. ' +
+      'Import @flint/core/jsx-runtime somewhere in your entry.',
+    );
+  }
+  return jsxPatch(node, target);
 }

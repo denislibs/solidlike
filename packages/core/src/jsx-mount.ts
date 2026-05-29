@@ -18,6 +18,7 @@ import type {
 } from './parts.js';
 import { commitPart, disposePart, _setJSXMaterializer } from './parts.js';
 import { _setJSXRenderer } from './component.js';
+import { _setJSXMountForReconciler, _setJSXPatchForReconciler } from './reconciler.js';
 import { mount, isTemplateResult, type MountedTemplate } from './template.js';
 
 /** Result of mounting a JSX subtree: realised top-level nodes and the
@@ -218,3 +219,39 @@ _setJSXRenderer((value, root): MountedTemplate | null => {
     customTags: new Set<string>(),
   };
 });
+
+// Register with the reconciler so it can keyed-reorder JSX nodes alongside
+// (and mixed with) tagged-template items in arrays passed to ChildPart.
+_setJSXMountForReconciler((node, container) => {
+  const mounted = mountJSXNode(node, container);
+  return { nodes: mounted.nodes, parts: mounted.parts };
+});
+
+/**
+ * Re-apply a JSX node onto an existing root Element. The caller has already:
+ *   - disposed any prior parts attached to this element
+ *   - cleared the element's children
+ *
+ * We use the new node's tag for routing (props/events/etc) but never recreate
+ * the element itself — that's the whole point: DOM identity preserved across
+ * keyed-reorder updates.
+ */
+function patchJSXOnElement(node: JSXNode, target: Element): Part[] {
+  if (typeof node.type !== 'string') {
+    throw new TypeError(
+      `Flint JSX patch: cannot patch onto an element using a non-string type (got ${String(node.type)}). ` +
+      `Fragments and component-class roots aren't supported for in-place patch.`,
+    );
+  }
+  const tag = node.type;
+  const parts: Part[] = [];
+  for (const [propName, value] of Object.entries(node.props)) {
+    const part = applyProp(target, propName, value, tag);
+    if (part) parts.push(part);
+  }
+  const childResult = mountChildren(node.children, target);
+  parts.push(...childResult.parts);
+  return parts;
+}
+
+_setJSXPatchForReconciler(patchJSXOnElement);

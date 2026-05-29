@@ -3,8 +3,18 @@ import { effect } from './signal.js';
 import { isTemplateResult, parseTemplate, createPartFromMeta } from './template.js';
 import type { TemplateResult } from './types.js';
 import { reconcile } from './reconciler.js';
-import type { MountedItem } from './reconciler.js';
+import type { MountedItem, Renderable } from './reconciler.js';
 import { getCurrentInjector, setCurrentInjector } from './injector.js';
+import { JSX_NODE } from './jsx-types.js';
+
+function isJSXNodeShape(value: unknown): boolean {
+  return value !== null && typeof value === 'object'
+    && (value as { [key: symbol]: unknown })[JSX_NODE] === true;
+}
+
+function isRenderable(value: unknown): boolean {
+  return isTemplateResult(value) || isJSXNodeShape(value);
+}
 
 /** Optional materializer registered by the JSX runtime (see jsx-mount.ts).
  *  When non-null, ChildPart.writeChild calls it for any value that looks like
@@ -116,7 +126,9 @@ function writeChild(part: ChildPart, raw: unknown): void {
       part.mounted = [];
       part.items = [];
     }
-    const results = raw.filter(isTemplateResult) as TemplateResult[];
+    // Accept both TemplateResult and JSX nodes — reconciler handles both,
+    // including keyed reordering across mixed arrays.
+    const results = raw.filter(isRenderable) as Renderable[];
     part.items = reconcile(part.node.parentNode!, part.node, part.items, results);
     return;
   }

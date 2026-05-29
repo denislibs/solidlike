@@ -100,13 +100,18 @@ function buildNode(
   props: PropsWithChildren,
   key?: unknown,
 ): JSXNode {
-  const { children, ...rest } = props;
+  // Pull `key` out of props as well — TS's `react-jsx` transform passes it
+  // as the third argument, but direct `jsx('tag', { key, ... })` callers
+  // (and some bundlers) put it in props. Extract both so reconciliation
+  // works regardless of caller style.
+  const { children, key: propsKey, ...rest } = props as PropsWithChildren & { key?: unknown };
+  const resolvedKey = key !== undefined ? key : propsKey;
   return {
     [JSX_NODE]: true,
     type,
     props: rest as Record<string, unknown>,
     children: children ?? null,
-    ...(key !== undefined ? { key } : {}),
+    ...(resolvedKey !== undefined ? { key: resolvedKey } : {}),
   } as JSXNode;
 }
 
