@@ -3,7 +3,27 @@ title: Components
 description: Class-based components built on top of Web Components.
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 A Flint component is an `HTMLElement` subclass decorated with `@Component`. It owns its template, state, and dependency injector.
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement, signal } from '@flint/core';
+
+@Component({ selector: 'hello-card', shadow: 'none' })
+export class HelloCard extends FlintElement {
+  name = signal('world');
+  render() {
+    return <h1>Hello, {this.name}!</h1>;
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html, signal } from '@flint/core';
@@ -17,7 +37,10 @@ export class HelloCard extends FlintElement {
 }
 ```
 
-After the module evaluates, `<hello-card>` is registered as a custom element and can be used anywhere in HTML.
+</TabItem>
+</Tabs>
+
+Once the class is registered (via a parent's `imports: [HelloCard]` or `bootstrap(HelloCard)`), `<hello-card>` is available as a custom element anywhere in HTML.
 
 ## `@Component(config)`
 
@@ -34,6 +57,34 @@ interface ComponentConfig {
 ### `imports` — required for every child component
 
 Every custom-element tag your template uses (the ones with a `-` in the name) **must** correspond to a class listed in `imports`. There is no implicit auto-registration anywhere — listing in `imports` is **how** the framework registers the tag with the browser.
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement } from '@flint/core';
+import { ProductCard } from './product-card.js';
+import { Pagination } from './pagination.js';
+
+@Component({
+  selector: 'product-list',
+  shadow: 'none',
+  imports: [ProductCard, Pagination],   // ← every <tag> below must be here
+})
+export class ProductList extends FlintElement {
+  render() {
+    return (
+      <>
+        <product-card />
+        <pagination />
+      </>
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html } from '@flint/core';
@@ -55,6 +106,9 @@ export class ProductList extends FlintElement {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 Three things `imports` does:
 
 1. **Registers the tag with the browser.** When this component mounts, every class in `imports` is force-registered via `customElements.define()` — recursively for their `imports` too. By the time the template renders, all child custom elements are valid.
@@ -70,6 +124,33 @@ Disable the warning in production with `setDevMode(false)` from `@flint/core`.
 ### Tags from packages — same rule
 
 Components from `@flint/router`, `@flint/forms`, `@flint/animations`, etc. are no different. Use `<router-link>` in your template? List `RouterLink` in `imports`:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement } from '@flint/core';
+import { RouterLink } from '@flint/router';
+
+@Component({
+  selector: 'site-header',
+  shadow: 'none',
+  imports: [RouterLink],
+})
+export class SiteHeader extends FlintElement {
+  render() {
+    return (
+      <header>
+        <router-link to="/">Home</router-link>
+        <router-link to="/products">Products</router-link>
+      </header>
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html } from '@flint/core';
@@ -91,6 +172,9 @@ export class SiteHeader extends FlintElement {
   }
 }
 ```
+
+</TabItem>
+</Tabs>
 
 Importing a package does **not** register its components globally. The class must be in some `imports` declaration in your code (or registered via `bootstrap()` / `ensureRegistered()`).
 
@@ -192,18 +276,40 @@ You can implement either, both, or neither. They're plain methods, not signals.
 
 Use `input()` to declare a reactive prop. The decorator wires the field as both a **DOM attribute** and a **JS property** of the host element.
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement, input } from '@flint/core';
+
+@Component({ selector: 'price-tag', shadow: 'none' })
+export class PriceTag extends FlintElement {
+  amount = input(0);              // <price-tag amount={42}>
+  currency = input('USD');        // <price-tag currency="EUR">
+  render() {
+    return <span>{() => `${this.amount.value} ${this.currency.value}`}</span>;
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
 ```ts
 import { Component, FlintElement, html, input } from '@flint/core';
 
 @Component({ selector: 'price-tag', shadow: 'none' })
 export class PriceTag extends FlintElement {
   amount = input(0);              // <price-tag amount="42">
-  currency = input('USD');         // <price-tag currency="EUR">
+  currency = input('USD');        // <price-tag currency="EUR">
   render() {
     return html`<span>${() => `${this.amount.value} ${this.currency.value}`}</span>`;
   }
 }
 ```
+
+</TabItem>
+</Tabs>
 
 `input()` returns an `InputSignal<T>`. It's a read-only signal whose value is set by parent elements (via attribute or property).
 
@@ -229,15 +335,48 @@ const card = document.querySelector('product-card');
 card.product = { id: 1, name: 'Widget' };
 ```
 
-In templates, use the `.prop` syntax:
+When passing rich values from another component:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+// Custom-element props on a tag with a dash default to JS property
+<product-card product={someProduct} />
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
+// `.prop=` syntax sets the JS property
 html`<product-card .product=${someProduct}></product-card>`
 ```
+
+</TabItem>
+</Tabs>
 
 ## Outputs (events)
 
 Components emit custom events via `output()`:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement, output } from '@flint/core';
+
+@Component({ selector: 'add-to-cart', shadow: 'none' })
+export class AddToCart extends FlintElement {
+  added = output<{ id: number }>();      // emits 'added' CustomEvent
+  render() {
+    return <button onClick={() => this.added.emit({ id: 42 })}>Add</button>;
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html, output } from '@flint/core';
@@ -251,17 +390,54 @@ export class AddToCart extends FlintElement {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 Listen via standard DOM events:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+<add-to-cart onAdded={(e: CustomEvent<{ id: number }>) => console.log(e.detail.id)} />
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 html`<add-to-cart @added=${(e) => console.log(e.detail.id)}></add-to-cart>`
 ```
+
+</TabItem>
+</Tabs>
 
 The event name **equals the field name verbatim** — no case conversion. `addedToCart = output()` dispatches a `'addedToCart'` event, listened to as `@addedToCart=${...}` in templates and `onAddedToCart={...}` in JSX. One rule, no special cases for multi-word native events.
 
 ## `effect()`
 
 Run a side effect tied to the component's lifecycle:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+class Clock extends FlintElement {
+  now = signal(new Date());
+  onMount() {
+    effect(() => {
+      const id = setInterval(() => { this.now.value = new Date(); }, 1000);
+      return () => clearInterval(id);
+    });
+  }
+  render() {
+    return <time>{() => this.now.value.toLocaleTimeString()}</time>;
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 class Clock extends FlintElement {
@@ -278,11 +454,29 @@ class Clock extends FlintElement {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 The disposer fires automatically on unmount.
 
 ## Error boundaries
 
 If `render()` throws, Flint shows a default error UI. To customize, implement `onRenderError`:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+class Card extends FlintElement implements OnRenderError {
+  onRenderError(err: unknown) {
+    return <div class="error">Failed: {(err as Error).message}</div>;
+  }
+  render() { /* … */ }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 class Card extends FlintElement implements OnRenderError {
@@ -292,5 +486,8 @@ class Card extends FlintElement implements OnRenderError {
   render() { /* … */ }
 }
 ```
+
+</TabItem>
+</Tabs>
 
 See [Error boundaries](/en/core/error-boundaries/) for full coverage.
