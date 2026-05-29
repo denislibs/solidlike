@@ -24,27 +24,6 @@ import FlintIsland from '../../../components/FlintIsland.astro';
 <FlintIsland tag="demo-counter" label="Live counter — fully reactive Web Component" />
 
 <Tabs syncKey="syntax">
-<TabItem label="Tagged template">
-
-```ts
-import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
-
-@Component({ selector: 'demo-counter', shadow: 'none' })
-export class DemoCounter extends FlintElement {
-  count = signal(0);
-  render() {
-    return html`
-      <button @click=${() => this.count.value--}>−</button>
-      <span>${this.count}</span>
-      <button @click=${() => this.count.value++}>+</button>
-    `;
-  }
-}
-
-bootstrap(DemoCounter);
-```
-
-</TabItem>
 <TabItem label="JSX">
 
 ```tsx
@@ -67,7 +46,30 @@ export class DemoCounter extends FlintElement {
 bootstrap(DemoCounter);
 ```
 
-Requires JSX setup — see [`@flint/vite`](/en/packages/vite/) or [JSX docs](/en/core/jsx/).
+Quickest JSX setup: add [`@flint/vite`](/en/packages/vite/) — one `flint()` plugin call wires SWC, codegen, type-check overlay, and HMR.
+
+</TabItem>
+<TabItem label="Tagged template">
+
+```ts
+import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
+
+@Component({ selector: 'demo-counter', shadow: 'none' })
+export class DemoCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return html`
+      <button @click=${() => this.count.value--}>−</button>
+      <span>${this.count}</span>
+      <button @click=${() => this.count.value++}>+</button>
+    `;
+  }
+}
+
+bootstrap(DemoCounter);
+```
+
+Tagged templates need no build step — `<script type="module">` works directly in the browser.
 
 </TabItem>
 </Tabs>
