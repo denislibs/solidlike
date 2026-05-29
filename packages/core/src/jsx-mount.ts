@@ -38,7 +38,7 @@ export function mountJSX(node: JSXNode, container: Node): MountedJSX {
 
 function mountJSXNode(node: JSXNode, container: Node): MountedJSX {
   // Fragment: render children straight into the container without a wrapper.
-  if (node.type === Fragment) {
+  if (node.type === (Fragment as unknown as symbol)) {
     return mountChildren(node.children, container);
   }
 
@@ -209,5 +209,12 @@ _setJSXMaterializer((raw) => {
 _setJSXRenderer((value, root): MountedTemplate | null => {
   if (!isJSXNode(value)) return null;
   const mounted = mountJSXNode(value, root);
-  return { parts: mounted.parts, customTags: new Set<string>() } as MountedTemplate;
+  // `values` is empty: MountedTemplate carries the source template's hole
+  // values for tagged literals — JSX doesn't have that array (props/children
+  // flow inline). Set required fields with empty defaults.
+  return {
+    parts: mounted.parts,
+    values: [] as unknown[],
+    customTags: new Set<string>(),
+  };
 });

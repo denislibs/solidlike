@@ -83,4 +83,55 @@ export function isJSXNode(value: unknown): value is JSXNode {
   );
 }
 
-export type { JSXNode, JSXChild } from './jsx-types.js';
+export type { JSXChild } from './jsx-types.js';
+export type { CustomElements, FlintProps } from './jsx-flint.js';
+export type {
+  HTMLAttributes, Bindable, EventListener, RefHandler,
+  HTMLElementAttributeMap,
+} from './jsx-html.js';
+
+// ─── TypeScript JSX namespace ───────────────────────────────────────────────
+// With `jsxImportSource: "@flint/core"`, TypeScript reads the JSX namespace
+// from this file. We expose a single `IntrinsicElements` map that unions
+// standard HTML tag types with Flint Custom Element registrations.
+
+import type { HTMLElementAttributeMap } from './jsx-html.js';
+import type { CustomElements, FlintProps } from './jsx-flint.js';
+export type { JSXNode } from './jsx-types.js';
+
+// eslint-disable-next-line @typescript-eslint/no-namespace
+export namespace JSX {
+  export type Element = JSXNode;
+
+  export interface ElementChildrenAttribute {
+    children: object;
+  }
+
+  /**
+   * The set of tag names valid as JSX intrinsic elements. Known HTML tags
+   * from HTMLElementAttributeMap union'd with the user's Custom Element
+   * registrations (extended via `declare module '@flint/core/jsx-runtime'`).
+   *
+   * Unknown tags (SVG, ad-hoc custom elements not yet registered) will fail
+   * to compile — register them by extending `CustomElements`:
+   *
+   *   declare module '@flint/core/jsx-runtime' {
+   *     interface CustomElements {
+   *       'my-card': MyCard;
+   *     }
+   *   }
+   *
+   * For unmodeled custom elements you can also add a string-keyed entry
+   * with `unknown` as the class to bypass typechecking:
+   *
+   *   declare module '@flint/core/jsx-runtime' {
+   *     interface CustomElements {
+   *       'svg': SVGElement;     // typed as SVG element
+   *       'untyped-tag': unknown; // accepts any props
+   *     }
+   *   }
+   */
+  export type IntrinsicElements =
+    & HTMLElementAttributeMap
+    & { [K in keyof CustomElements]: FlintProps<CustomElements[K]> };
+}

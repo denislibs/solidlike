@@ -62,7 +62,8 @@ export function classifyProp(name: string, elementType: string): PropRoute {
     const rest = name.slice(2);
     // Convention: lowercase the first letter so onClick → click,
     // onItemAdded → itemAdded. Matches output() field-name semantics.
-    const eventName = rest[0].toLowerCase() + rest.slice(1);
+    const first = rest[0] ?? '';
+    const eventName = first.toLowerCase() + rest.slice(1);
     return { kind: 'event', name: eventName };
   }
 

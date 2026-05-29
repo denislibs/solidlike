@@ -1,4 +1,4 @@
-import type { Signal } from './types.js';
+import type { Signal, TemplateResult } from './types.js';
 
 /** Internal brand marker used to identify JSX nodes at runtime without
  *  cross-module circular dependencies. Symbol.for keeps it stable across
@@ -27,6 +27,7 @@ export interface JSXNode {
  */
 export type JSXChild =
   | JSXNode
+  | TemplateResult
   | string
   | number
   | bigint
