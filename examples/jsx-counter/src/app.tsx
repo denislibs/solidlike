@@ -1,7 +1,11 @@
-import { Component, FlintElement, signal } from '@flint/core';
-import { MyCounter } from './counter.js';
+import { Component, FlintElement, signal } from "@flint/core";
+import { MyCounter } from "./counter.js";
 
-@Component({ selector: 'jsx-counter-app', shadow: 'none', imports: [MyCounter] })
+@Component({
+  selector: "jsx-counter-app",
+  shadow: "none",
+  imports: [MyCounter],
+})
 export class JsxCounterApp extends FlintElement {
   #lastValue = signal<number | null>(null);
 
@@ -22,7 +26,7 @@ export class JsxCounterApp extends FlintElement {
         </div>
         <div class="card">
           <strong>Last change: </strong>
-          {() => this.#lastValue.value === null ? '—' : this.#lastValue.value}
+          {() => (this.#lastValue.value === null ? "—" : this.#lastValue.value)}
         </div>
       </div>
     );
