@@ -1,36 +1,62 @@
 ---
 title: Why Flint
-description: What problem Flint solves and who it is for.
+description: What problems Flint solves and who it's for.
 ---
 
-Flint is a frontend framework that makes three bets:
+Flint is a frontend framework built on three bets:
 
-1. **Web Components are the right primitive.** Custom elements are now stable, fast, and shipped in every modern browser. A framework that produces native elements composes with anything — vanilla pages, Astro/Next/Rails, other frameworks, and your own apps three years from now.
-2. **Signals beat virtual DOM.** Fine-grained reactivity (signal → derived → effect) updates exactly the DOM that changed. No diffing, no scheduler heuristics, no `useMemo` archaeology.
-3. **You shouldn't need a build step to learn the framework.** Flint's `html\`...\`` is a tagged template literal — it runs in the browser. You can be productive from a `<script type="module">` and add Vite later.
+1. **Web Components are the right primitive.** Custom Elements are stable, fast, and ship in every modern browser. A framework that outputs native elements is interoperable with everything — vanilla pages, Astro / Next / Rails, other frameworks, and your own apps three years from now.
+2. **Signals beat the virtual DOM.** Fine-grained reactivity (`signal` → `derived` → `effect`) updates exactly the DOM that changed. No diffing, no scheduler heuristics, no `useMemo` digs.
+3. **JSX or tagged templates — equal first-class citizens.** JSX with typed props and IDE autocomplete — for teams from React / Solid / Preact. Tagged templates (`html\`\``) — for prototypes and zero-build pages. **Same reactive runtime under both.**
 
-## Who Flint is for
+## What's in the box
 
-- Teams who want **predictable performance** without paying for a VDOM round-trip
-- Apps that must **interop with non-framework code** — admin panels, plugins, embedded widgets, micro-frontends
-- Developers who appreciate **small surface area** — Flint's core is ~5 KB and you can read every public function in an afternoon
-- People migrating *away* from heavy frameworks who want a soft landing in standards
+Core (`@flint/core`) — ~6 KB min+gzip — contains:
 
-## Who Flint is **not** for (yet)
+- `signal`, `derived`, `effect`, `untrack`, `store` (deep reactive Proxy)
+- Hierarchical DI (`inject`, `provideRoot`, `InjectionToken`, `forwardRef`)
+- Lifecycle (`onMount`, `onUnmount`) + `effect()` with cleanup-return
+- `@Component` decorator (Stage-3), `FlintElement` base class
+- Typed inputs (`input`, `input.required`), typed outputs (`output`)
+- JSX runtime + tagged templates (`html\`\``, `css\`\``)
+- Control-flow: `<Show>`, `<For>`, `<Switch>` / `<Match>` / `<Otherwise>`
+- `<error-boundary>` for composable error containment
+- `resource()` with AbortController and race-safety
+- `ref()` for DOM access (supports Signal-wrapped refs)
+- Reconciler with `moveBefore` (Custom Elements aren't torn down on reorder)
+- Full HTML + SVG typing (~50 SVG elements with namespace propagation)
+- JSX prop prefixes: `bind:value={signal}` (two-way), `style:--var={signal}` (reactive CSS)
+- Dev warnings: missing keys, mixed keys, unregistered tags, cycle detection
 
-- Teams that need server-rendered pages **today** — SSR is on the roadmap (Stage 11), not yet shipped
-- Projects that depend on **giant component ecosystems** like MUI/AntD — you can use those libraries, but they aren't Flint-native
-- Folks who really want JSX with auto-tracked signals — that's a possible side track, not the main path
+Companion packages:
 
-## The opinionated bits
+- `@flint/router`, `@flint/forms`, `@flint/store`, `@flint/animations` (FLIP, tween, View Transitions), `@flint/portal`, `@flint/head`, `@flint/utils`, `@flint/testing`
+- `@flint/vite` — Vite plugin: SWC for decorators, codegen for Custom Element types, TypeScript overlay in the browser, full reload on `@Component` edits
+- `@flint/jsx-codegen` — type generator + static-time validation of JSX tags against `imports: [...]`
 
-- One reactive primitive (`signal`) instead of three (`useState` + `useReducer` + `useRef`)
-- Components are classes, not functions — because lifecycle, fields, and DI work better that way
-- Dependency injection via a hierarchical `Injector` — no global stores by default
-- Tagged template literals for HTML — IDE plugins exist; the syntax is dialect-free JS
+## Who it's for
 
-## Read next
+- Teams that want **predictable performance** without virtual-DOM overhead
+- Teams coming from React / Solid / Preact who want **JSX + signals + types** without React's baggage
+- Apps that must **coexist with non-framework code** — admin panels, plugins, embeddable widgets, micro-frontends
+- Developers who value **small surface area** — core ~6 KB, every public function readable in an evening
+- Anyone **migrating off heavy frameworks** wanting a soft landing on web standards
 
-- **[Quickstart](/en/introduction/quickstart/)** — your first component in 5 minutes
-- **[Philosophy](/en/introduction/philosophy/)** — the design principles in one page
-- **[Comparison](/en/introduction/comparison/)** — versus React, Vue, Solid, Lit
+## Who it's **not for yet**
+
+- Teams that need **server-side rendering today** — SSR is on the roadmap but not shipped
+- Projects relying on **huge component ecosystems** like MUI / AntD — usable, but not Flint-native
+- Folks wanting **React-style function components** as the default — Flint components are classes (Custom Elements). Function-style control-flow (`<Show>` / `<For>`) exists, but regular components are classes
+
+## What Flint is opinionated about
+
+- **One reactive primitive** (`signal`) instead of three (`useState` + `useReducer` + `useRef`). Plus `store` for deep mutation-style.
+- **Components are classes, not functions**, because lifecycle, fields, and DI work better that way
+- **Dependency injection via a hierarchical `Injector`** — no global stores by default
+- **Component registration is explicit** — `imports: [...]` in the decorator, no side-effect imports
+
+## Next
+
+- **[Quick start](/en/introduction/quickstart/)** — your first component in five minutes
+- **[Philosophy](/en/introduction/philosophy/)** — design principles on one page
+- **[Comparison](/en/introduction/comparison/)** — vs React, Vue, Solid, Lit

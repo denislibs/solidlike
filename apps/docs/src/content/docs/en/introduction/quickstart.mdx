@@ -251,9 +251,13 @@ Registers `<my-counter>`, creates an instance, appends it to `document.body`. Th
 
 ## Where to go next
 
-- **[Signals](/en/core/signals/)** — `signal`, `derived`, `effect`, `untrack`
+- **[Signals](/en/core/signals/)** — `signal`, `derived` (+ custom `equals`), `effect` (with cleanup-return), `untrack`, `store` (deep mutation-style)
 - **[Components](/en/core/components/)** — lifecycle, props, events, refs, the `imports` field
-- **[JSX](/en/core/jsx/)** — side-by-side reference of both syntaxes
-- **[`@flint/vite`](/en/packages/vite/)** — full dev tooling (HMR, codegen, TypeScript overlay)
+- **[JSX](/en/core/jsx/)** — side-by-side reference of both syntaxes, control-flow (`<Show>` / `<For>` / `<Switch>`), `bind:value`, `style:--var`, smart prop routing
+- **[Error boundaries](/en/core/error-boundaries/)** — `OnRenderError` and composable `<error-boundary>` for subtree-level recovery
+- **[`@flint/vite`](/en/packages/vite/)** — full dev tooling (HMR, codegen, TypeScript overlay, static JSX-tag validation)
 - **[Composition](/en/core/composition/)** — slots, children, how parent and child responsibilities split
+- **[`@flint/animations`](/en/packages/animations/)** — `animate`, `flipList`, `tween`, `viewTransition`
 - **[Counter recipe](/en/recipes/counter/)** — the same example fully unpacked
+
+For larger state models with mutations (todos, edits, drag-and-drop) see **[`store()`](/en/core/signals/#storeinitial--mutation-style-reactive-state)** — a Proxy-based reactive container with per-key tracking and array-mutator support.

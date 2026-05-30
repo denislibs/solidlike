@@ -251,9 +251,13 @@ bootstrap(MyCounter);
 
 ## Куда дальше
 
-- **[Signals](/ru/core/signals/)** — `signal`, `derived`, `effect`, `untrack`
+- **[Signals](/ru/core/signals/)** — `signal`, `derived` (+ custom `equals`), `effect` (с cleanup-return), `untrack`, `store` (deep mutation-style)
 - **[Components](/ru/core/components/)** — lifecycle, props, events, refs, поле `imports`
-- **[JSX](/ru/core/jsx/)** — side-by-side reference обоих синтаксисов
-- **[`@flint/vite`](/ru/packages/vite/)** — полный dev-тулинг (HMR, codegen, TypeScript overlay)
+- **[JSX](/ru/core/jsx/)** — side-by-side reference обоих синтаксисов, control-flow (`<Show>` / `<For>` / `<Switch>`), `bind:value`, `style:--var`, smart prop routing
+- **[Error boundaries](/ru/core/error-boundaries/)** — `OnRenderError` и composable `<error-boundary>` для subtree-level recovery
+- **[`@flint/vite`](/ru/packages/vite/)** — полный dev-тулинг (HMR, codegen, TypeScript overlay, static JSX-tag validation)
 - **[Composition](/ru/core/composition/)** — slots, children, как делятся обязанности родитель/ребёнок
+- **[`@flint/animations`](/ru/packages/animations/)** — `animate`, `flipList`, `tween`, `viewTransition`
 - **[Counter recipe](/ru/recipes/counter/)** — тот же пример раскрыт полностью
+
+Для крупных state-моделей с мутациями (todos, edits, drag-and-drop) посмотрите **[`store()`](/ru/core/signals/#storeinitial--mutation-style-реактивное-состояние)** — Proxy-based реактивное состояние с per-key трекингом и поддержкой array mutators.
