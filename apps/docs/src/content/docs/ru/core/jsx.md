@@ -346,6 +346,54 @@ html`<input .value=${this.text} />`
 
 В templates префиксы (`.prop=`, `attr=`) уже явные, escape hatch не нужен.
 
+### Two-way binding для form input: `bind:`
+
+`bind:value={signal}` связывает сигнал в обе стороны: signal → element на изменение, element → signal на каждое `input` событие. Эквивалент ручного `value={s}` + `onInput={...}` паттерна, только короче.
+
+```tsx
+const name = signal('');
+const agreed = signal(false);
+
+<input bind:value={name} placeholder="Name" />
+<input type="checkbox" bind:checked={agreed} />
+<textarea bind:value={comment} />
+```
+
+Работает для любого свойства элемента наблюдаемого через `input` event — это покрывает `<input>`, `<textarea>`, `<select>`, `<input type="checkbox">`, `<input type="radio">` и contenteditable.
+
+**Ограничения:**
+- Значение ОБЯЗАНО быть writable `Signal<T>`. Передача plain-значения или `derived` бросает — некуда писать обратно.
+- Слушает `input` (синхронно на каждый keystroke / toggle). Для более ленивой семантики — fallback на ручной `value` + `onChange` паттерн.
+
+### Реактивные CSS-variables и properties: `style:`
+
+`style:--name={signal}` устанавливает CSS custom property; `style:color={signal}` — обычное свойство. Значение через `element.style.setProperty()` — строки, числа или что-то для чего `String(v)` имеет смысл. `null` / `false` удаляет свойство.
+
+```tsx
+const hue = signal(180);
+const opacity = signal(1);
+
+<div
+  class="card"
+  style:--hue={hue}
+  style:--opacity={() => opacity.value.toFixed(2)}
+  style:color={() => `hsl(${hue.value}, 50%, 50%)`}
+>
+  …
+</div>
+```
+
+```css
+.card {
+  background: hsl(var(--hue), 50%, 50%);
+  opacity: var(--opacity);
+}
+```
+
+Сигнал обновляет CSS-переменную; браузер делает остальную работу (вся CSS cascade пересчитывается на новой переменной). Огромный выигрыш над ручным применением inline-стилей per-property.
+
+Принимает `Signal<T>`, thunk или статическое значение. Статические применяются один раз; сигналы / thunks — через effect.
+
 ### Native DOM события
 
 ```ts

@@ -72,6 +72,30 @@ console.log(full.value);  // "Ada Byron"
 
 Если прочитать `full.value` сразу после `first.value = …`, derivation выполнится синхронно и вы получите свежий результат. Никаких сюрпризов «устаревшего рендера».
 
+### Custom equality (пропуск propagation на no-op changes)
+
+Частый паттерн: derivation которое часто производит *новую ссылку* с *той же формой* (`.filter()`, `.map()`, `Array.from(...)`):
+
+```ts
+const visible = derived(() => todos.value.filter(t => !t.done));
+```
+
+Каждое изменение `todos` заставляет `visible` вычислить новый массив — даже если результат структурно идентичен. Подписчики триггерятся впустую.
+
+Передайте `equals` predicate для short-circuit:
+
+```ts
+const shallowArrayEq = <T>(a: T[], b: T[]) =>
+  a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+
+const visible = derived(
+  () => todos.value.filter(t => !t.done),
+  { equals: shallowArrayEq },
+);
+```
+
+Механика: при каждом upstream-изменении derived eagerly пересчитывает один раз, вызывает `equals(prev, next)`, и **триггерит подписчиков / downstream trackers только если они различаются**. Первое вычисление всегда заполняет cache (`prev` ещё нет).
+
 ## `effect(() => …)`
 
 **Effect** выполняется один раз сразу, затем перезапускается при изменении любого сигнала, прочитанного внутри. Возвращает disposer.

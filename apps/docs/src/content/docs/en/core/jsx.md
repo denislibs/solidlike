@@ -346,6 +346,54 @@ html`<input .value=${this.text} />`
 
 In templates the prefix syntax (`.prop=`, `attr=`) is already explicit, no escape hatch needed.
 
+### Two-way binding for form inputs: `bind:`
+
+`bind:value={signal}` wires the signal in both directions: signal → element on change, element → signal on every `input` event. Equivalent to the manual `value={s}` + `onInput={...}` pattern, just terser.
+
+```tsx
+const name = signal('');
+const agreed = signal(false);
+
+<input bind:value={name} placeholder="Name" />
+<input type="checkbox" bind:checked={agreed} />
+<textarea bind:value={comment} />
+```
+
+Works for any element property whose value is observable via the `input` event — that covers `<input>`, `<textarea>`, `<select>`, `<input type="checkbox">`, `<input type="radio">`, and contenteditable.
+
+**Constraints:**
+- The value MUST be a writable `Signal<T>`. Passing a plain value or a `derived` throws — there's nowhere to write back to.
+- Listens on `input` (synchronous on every keystroke / toggle). For lazier semantics, fall back to the manual `value` + `onChange` pattern.
+
+### Reactive CSS variables and properties: `style:`
+
+`style:--name={signal}` sets a CSS custom property; `style:color={signal}` sets a regular property. The value is `element.style.setProperty()`-style — strings, numbers, or anything `String(v)` returns sensibly. Set to `null` / `false` to remove the property.
+
+```tsx
+const hue = signal(180);
+const opacity = signal(1);
+
+<div
+  class="card"
+  style:--hue={hue}
+  style:--opacity={() => opacity.value.toFixed(2)}
+  style:color={() => `hsl(${hue.value}, 50%, 50%)`}
+>
+  …
+</div>
+```
+
+```css
+.card {
+  background: hsl(var(--hue), 50%, 50%);
+  opacity: var(--opacity);
+}
+```
+
+The signal updates the CSS variable; the browser does the rest of the work (entire CSS cascade re-evaluates against the new variable). Big win over manually applying inline styles per property.
+
+Accepts `Signal<T>`, a thunk, or a static value. Static values are applied once; signals / thunks wire an effect.
+
 ### Native DOM events
 
 ```ts
@@ -730,10 +778,12 @@ JSX doesn't have prefix syntax like `.prop=` / `?bool=` / `@event=` in templates
 | 3 | name starts with `on` + chars | Event listener via `addEventListener` |
 | 4 | name starts with `attr:` | Force HTML attribute (`setAttribute`) |
 | 5 | name starts with `prop:` | Force JS property |
-| 6 | tag name contains `-` (Custom Element) | Default to **property** |
-| 7 | name in HTML boolean-attrs set | `toggleAttribute` |
-| 8 | name in HTML property-only set | JS property |
-| 9 | anything else on an HTML element | HTML attribute |
+| 6 | name starts with `bind:` | Two-way binding (Signal required) — write to property + listen on `input` event |
+| 7 | name starts with `style:` | Reactive CSS variable / property via `element.style.setProperty` |
+| 8 | tag name contains `-` (Custom Element) | Default to **property** |
+| 9 | name in HTML boolean-attrs set | `toggleAttribute` |
+| 10 | name in HTML property-only set | JS property |
+| 11 | anything else on an HTML element | HTML attribute |
 
 **HTML boolean attributes set:** `disabled, hidden, readonly, required, checked, selected, multiple, autofocus, autoplay, controls, defer, loop, muted, open, reversed, async, novalidate, formnovalidate, itemscope, nomodule, allowfullscreen, default`
 
