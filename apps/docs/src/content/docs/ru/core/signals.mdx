@@ -96,7 +96,10 @@ count.value = 2;
 
 ### Cleanup-колбэки
 
-Возвращаемая функция выполняется *перед следующим запуском* и при disposal'е:
+Вернёте функцию из тела effect'а — Flint её вызовет:
+
+- **перед каждым следующим запуском** (listener'ы, таймеры, observer'ы установленные в прошлом проходе уничтожаются ДО того как установятся новые)
+- **при disposal'е** (когда компонент-владелец unmount'ится, или когда вызывается disposer возвращённый `effect()`)
 
 ```ts
 effect(() => {
@@ -104,6 +107,21 @@ effect(() => {
   return () => clearInterval(t);
 });
 ```
+
+Паттерн естественно сочетается с реактивными зависимостями — переподписка при изменении сигнал-зависимой цели:
+
+```ts
+effect(() => {
+  const el = currentTarget.value;          // signal — rerun при смене target
+  const handler = (e: Event) => log(e);
+  el.addEventListener('scroll', handler);
+  return () => el.removeEventListener('scroll', handler);
+});
+```
+
+Если сам cleanup бросает — Flint логирует через `console.error` и продолжает. Сломанный cleanup никогда не блокирует следующий run или другие effect'ы в том же batch'e. Если **тело** effect'а бросает — Flint отбрасывает partial run; cleanup не захватывается, т.к. функция не вернулась.
+
+Возвращаемое значение не-функция молча игнорируется — `effect(() => doSomething())` с non-void return безопасен.
 
 ### Внутри компонентов
 
