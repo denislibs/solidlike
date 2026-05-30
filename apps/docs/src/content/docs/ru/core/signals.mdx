@@ -158,6 +158,71 @@ const result = derived(() => {
 
 Полезно для «прочитать текущее значение, но не перезапускаться при его изменении» — аналитика, логирование, разовые ключи, sampling.
 
+## `store(initial)` — реактивное состояние в mutation-стиле
+
+`store` — глубоко реактивный контейнер на Proxy. Мутируете свойства **на месте** (array `push`/`splice`, присваивание свойств) и любой код, читавший их, перезапускается.
+
+```ts
+import { store, effect } from '@flint/core';
+
+const state = store({
+  count: 0,
+  todos: [] as { id: number; text: string; done: boolean }[],
+  filter: 'all' as 'all' | 'active' | 'completed',
+});
+
+effect(() => console.log(state.count));        // 0
+state.count = 5;                                 // 5 (на следующем microtask)
+
+state.todos.push({ id: 1, text: 'купить молоко', done: false });
+state.todos[0].done = true;                      // глубокий трекинг
+state.filter = 'active';
+```
+
+### Когда `store` vs `signal`
+
+| | `signal` | `store` |
+|---|---|---|
+| Гранулярность | Одна реактивная ячейка | Per-property, рекурсивно |
+| Стиль обновления | Иммутабельный (`s.value = [...s.value, x]`) | Мутация (`s.items.push(x)`) |
+| Boilerplate на вложенных update'ах | Высокий (`{...s.value, user: {...s.value.user, name}}`) | Нет (`s.user.name = 'x'`) |
+| Память | Один signal | По signal на каждый прочитанный ключ + nested proxy |
+| Лучше всего для | Атомарных значений, derived-цепочек | Крупных object / array моделей |
+
+Можно свободно микшировать: класс который экспонирует и `signal`-derived значения, и `store` для мутабельного состояния — идиоматичен. Смотри `examples/jsx-todomvc/services/todo.store.ts`.
+
+### Что трекается
+
+- **Property reads** — каждый `state.foo`, включая вложенные `state.user.name`, регистрирует текущий tracker.
+- **Property writes** — присваивание уведомляет подписчиков именно этого ключа.
+- **Array mutations** — `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin` фаерят `length` signal и любые per-index signal'ы чьё значение изменилось. Итерация (`for..of`, `.map`, `[...arr]`) идёт через proxy — каждое index чтение трекается.
+- **`key in state`** — трекает наличие; добавление/удаление ключа перезапускает подписчиков.
+
+### Caveats
+
+- Identity сохраняется между чтениями: `state.items === state.items` (закэшированный proxy).
+- Функции хранящиеся как values на plain-объектах биндятся к raw target (чтобы `this` внутри не рекурсировал через proxy). На массивах методы остаются unbound — итерируют через proxy.
+- Class instances, `Map`, `Set`, `Date` и т.д. — opaque values, без deep proxying. Заменяйте целиком.
+- Добавление совсем нового ключа (`state.newKey = ...`) реактивно ТОЛЬКО если кто-то сначала прочитал `state.newKey`. Объявляйте ключи с `undefined` initial если нужно.
+- `Object.keys(store)` не трекается — нет "all keys" signal'а.
+
+### Persistence через `store`
+
+`store` + один `effect` — простейший паттерн persist'а:
+
+```ts
+const state = store(hydrateFromLocalStorage());
+
+effect(() => {
+  localStorage.setItem('app', JSON.stringify({
+    count: state.count,
+    items: state.items.map(i => ({ ...i })),
+  }));
+});
+```
+
+Effect читает каждое поле требующее persist → подписывается на все → перезапускается на любую мутацию → пишет. Microtask-батчинг коалесцирует пачки мутаций в один write.
+
 ## `signal.peek()` и `signal.subscribe()`
 
 Два низкоуровневых метода на каждом сигнале:

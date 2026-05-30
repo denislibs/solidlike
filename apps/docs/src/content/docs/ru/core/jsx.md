@@ -201,6 +201,59 @@ html`
 
 И `false`, и `null` рендерят ничего.
 
+### Control-flow компоненты: `<Show>`, `<For>`, `<Switch>`
+
+Для более идиоматичного conditional / list рендера Flint поставляет **control-flow JSX компоненты**: `Show`, `For`, `Switch` / `Match` / `Otherwise`. Они выглядят как обычные компоненты, но JSX runtime распознаёт branding-symbol и идёт через fast path — никакой Custom Element не создаётся, лишнего DOM-бокса нет.
+
+```tsx
+import { Show, For, Switch, Match, Otherwise } from '@flint/core';
+
+render() {
+  return (
+    <>
+      <Show when={this.visible} fallback={() => <Empty />}>
+        {() => <Modal />}
+      </Show>
+
+      <For each={this.items} empty={() => <p>Нет items.</p>}>
+        {(item, i) => <Item key={item.id} index={i} text={item.text} />}
+      </For>
+
+      <Switch>
+        <Match when={() => mode.value === 'a'}>{() => <A />}</Match>
+        <Match when={() => mode.value === 'b'}>{() => <B />}</Match>
+        <Otherwise>{() => <C />}</Otherwise>
+      </Switch>
+    </>
+  );
+}
+```
+
+**Конвенции:**
+
+- **Children всегда thunks** (`() => <Item />`) — так мы откладываем evaluation и перезапускаем реактивно. Plain-thunk паттерн (`{() => visible.value && <Modal />}`) работает идентично под капотом; компоненты — сахар над ним.
+- **`when` / `each`** принимают Signal, plain-значение или thunk. Используйте Signal для самого частого реактивного случая; thunk удобен для derived-предикатов без отдельного `derived(...)`.
+- **`<For each={items}>`** идёт через тот же keyed reconciler что и ручной `.map()` — давайте стабильный `key={item.id}` для identity preservation при reorder.
+- **`<Switch>`** выбирает первый `<Match>` чьё `when` truthy. `<Otherwise>` — опциональная final-ветка.
+
+Эти компоненты не появляются в DOM-дереве — они transparent. `<Show>` оборачивая `<Modal />` рендерит просто modal на своей позиции, не `<show><modal/></show>`.
+
+Используйте когда чтение из Signal/store внутри JSX-выражений становится шумным:
+
+```tsx
+{/* было — thunk pattern */}
+{() => store.todos.length === 0
+  ? <Empty />
+  : store.todos.map(t => <Item key={t.id} text={t.text} />)}
+
+{/* стало — control-flow компоненты */}
+<For each={() => store.todos} empty={() => <Empty />}>
+  {(t) => <Item key={t.id} text={t.text} />}
+</For>
+```
+
+У tagged templates нет аналога — идиома `${cond && html\`\`}` уже стандартная там.
+
 ### Списки
 
 Оба синтаксиса принимают массивы и **оба поддерживают `key` для keyed reconciliation** — сохранение DOM identity при reorder, вставке, удалении. На это полагаются `flipList`, сохранение focus, состояние сторонних виджетов.

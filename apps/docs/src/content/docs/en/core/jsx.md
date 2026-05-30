@@ -201,6 +201,59 @@ html`
 
 Both `false` and `null` render as nothing.
 
+### Control-flow components: `<Show>`, `<For>`, `<Switch>`
+
+For more idiomatic conditional and list rendering, Flint ships **control-flow JSX components**: `Show`, `For`, `Switch` / `Match` / `Otherwise`. They look like regular components but the JSX runtime recognises a branding symbol and dispatches them through a fast path — no Custom Element is created, no extra DOM box.
+
+```tsx
+import { Show, For, Switch, Match, Otherwise } from '@flint/core';
+
+render() {
+  return (
+    <>
+      <Show when={this.visible} fallback={() => <Empty />}>
+        {() => <Modal />}
+      </Show>
+
+      <For each={this.items} empty={() => <p>No items.</p>}>
+        {(item, i) => <Item key={item.id} index={i} text={item.text} />}
+      </For>
+
+      <Switch>
+        <Match when={() => mode.value === 'a'}>{() => <A />}</Match>
+        <Match when={() => mode.value === 'b'}>{() => <B />}</Match>
+        <Otherwise>{() => <C />}</Otherwise>
+      </Switch>
+    </>
+  );
+}
+```
+
+**Key conventions:**
+
+- **Children are always thunks** (`() => <Item />`) — that's how we delay evaluation and re-run reactively. The plain-thunk pattern (`{() => visible.value && <Modal />}`) works exactly the same way under the hood; the components are sugar over it.
+- **`when` / `each`** accept Signal, plain value, or a thunk. Use a Signal for the most common reactive case; a thunk is convenient for derived predicates without declaring a separate `derived(...)`.
+- **`<For each={items}>`** runs through the same keyed reconciler as a manual `.map()` — provide stable `key={item.id}` for identity preservation across reorders.
+- **`<Switch>`** picks the first `<Match>` whose `when` is truthy. `<Otherwise>` is the optional final branch.
+
+These components don't appear in the DOM tree — they're transparent. `<Show>` wrapping `<Modal />` renders just the modal at that position, not `<show><modal/></show>`.
+
+Use them when reading from a Signal/store inside JSX expressions feels noisy:
+
+```tsx
+{/* before — thunk pattern */}
+{() => store.todos.length === 0
+  ? <Empty />
+  : store.todos.map(t => <Item key={t.id} text={t.text} />)}
+
+{/* after — control-flow components */}
+<For each={() => store.todos} empty={() => <Empty />}>
+  {(t) => <Item key={t.id} text={t.text} />}
+</For>
+```
+
+Tagged templates have no equivalent — the `${cond && html\`\`}` idiom is already the standard there.
+
 ### Lists
 
 Both syntaxes accept arrays and **both support `key` for keyed reconciliation** — preserved DOM identity on reorder, insertion, removal. This is what `flipList`, focus retention, and third-party widget state rely on.
