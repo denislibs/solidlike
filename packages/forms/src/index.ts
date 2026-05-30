@@ -14,3 +14,11 @@ export type {
   ArrayOptions,
 } from './types.js';
 export { valibotToValidator } from './valibot-adapter.js';
+
+import type {} from '@flint/core/jsx-runtime';
+import type { FormField as _FormField } from './form-field.js';
+declare module '@flint/core/jsx-runtime' {
+  interface CustomElements {
+    'form-field': _FormField;
+  }
+}
