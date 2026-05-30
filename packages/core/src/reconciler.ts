@@ -103,6 +103,47 @@ function singleElementRoot(nodes: Node[]): Element | null {
   return n.nodeType === Node.ELEMENT_NODE ? (n as Element) : null;
 }
 
+/**
+ * Insert one or more freshly-created nodes into `parent` before `before`.
+ * Single-node case bypasses the fragment (allocating a fragment for one node
+ * is pure overhead). Multi-node case wraps in a DocumentFragment so the
+ * browser performs a single layout invalidation instead of N.
+ */
+function insertNodes(parent: Node, nodes: Node[], before: Node): void {
+  if (nodes.length === 1) {
+    parent.insertBefore(nodes[0]!, before);
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const n of nodes) frag.appendChild(n);
+  parent.insertBefore(frag, before);
+}
+
+/** Node-prototype shape with the optional `moveBefore` extension. */
+interface NodeWithMoveBefore {
+  moveBefore?(node: Node, child: Node | null): void;
+}
+
+/**
+ * Reorder already-connected nodes within `parent` to land before `before`.
+ * Prefers `moveBefore` (Chromium 133+, Safari TP) — that API atomically moves
+ * a connected node without firing `disconnectedCallback` / `connectedCallback`,
+ * so Custom Elements keep their parts, injectors, listeners and animations
+ * across keyed reorders. Falls back to plain `insertBefore` everywhere else.
+ *
+ * The capability is re-probed on every call (cheap prototype lookup) so test
+ * mocks that install `Node.prototype.moveBefore` are picked up without a
+ * module reload.
+ */
+function moveNodes(parent: Node, nodes: Node[], before: Node): void {
+  const move = (parent as Node & NodeWithMoveBefore).moveBefore;
+  if (typeof move === 'function') {
+    for (const n of nodes) move.call(parent, n, before);
+    return;
+  }
+  for (const n of nodes) parent.insertBefore(n, before);
+}
+
 export interface MountedItem {
   nodes: Node[];
   parts: Part[];
@@ -128,7 +169,7 @@ export function reconcileIndexed(
         for (const n of prev[i]!.nodes) (n as ChildNode).remove?.();
       }
       const created = createItem(result, nsOf(parent));
-      for (const n of created.nodes) parent.insertBefore(n, marker);
+      insertNodes(parent, created.nodes, marker);
       next.push(created);
     }
   }
@@ -168,6 +209,30 @@ export function reconcile(
   const allKeyed = results.length > 0 && results.every(r => getRenderKey(r) !== undefined);
   const oldKeyed = prev.length === 0 || prev.every(it => getRenderKey(it.result) !== undefined);
   if (allKeyed && oldKeyed) return reconcileKeyed(parent, marker, prev, results);
+  // Warn once if a multi-item list reaches the indexed (positional) path
+  // because keys are missing or mixed. Indexed reconciliation tears items
+  // down and re-creates them on reorder rather than moving — bad for DOM
+  // identity, focus, animations and Custom Element lifecycle. Single-item
+  // lists are exempt: there's nothing to reorder.
+  if (results.length > 1 && !allKeyed) {
+    const someKeyed = results.some(r => getRenderKey(r) !== undefined);
+    if (someKeyed) {
+      warnOnce(
+        'mixed-keys',
+        `List of ${results.length} items has keys on some items but not all — ` +
+        `the reconciler falls back to index-based diffing for the whole list. ` +
+        `Either add \`key=\` to every item or remove all keys.`,
+      );
+    } else {
+      warnOnce(
+        'no-keys',
+        `List of ${results.length} items rendered without keys. The reconciler ` +
+        `is using index-based diffing — items will be torn down and re-created ` +
+        `on reorder instead of moved (Custom Element lifecycle, focus, refs and ` +
+        `animations are lost). Add a stable \`key=\${item.id}\` to each item.`,
+      );
+    }
+  }
   return reconcileIndexed(parent, marker, prev, results);
 }
 
@@ -204,7 +269,9 @@ function reconcileKeyed(
       updateItem(item, result, parent);
       const last = item.nodes[item.nodes.length - 1]!;
       if (last.nextSibling !== cursor) {
-        for (const n of item.nodes) parent.insertBefore(n, cursor);
+        // Existing nodes — use moveBefore where available so connected Custom
+        // Elements don't get torn down on every reorder.
+        moveNodes(parent, item.nodes, cursor);
       }
     } else {
       if (item) {
@@ -215,7 +282,7 @@ function reconcileKeyed(
         for (const n of item.nodes) (n as ChildNode).remove?.();
       }
       item = createItem(result, nsOf(parent));
-      for (const n of item.nodes) parent.insertBefore(n, cursor);
+      insertNodes(parent, item.nodes, cursor);
     }
     cursor = item.nodes[0]!;
     next.unshift(item);
