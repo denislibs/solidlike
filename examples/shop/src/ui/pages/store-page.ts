@@ -149,8 +149,8 @@ export class StorePage extends FlintElement implements OnMount {
             <store-owner-panel
               .store=${s}
               .productCount=${totalProducts}
-              @product-created=${this.#onProductCreated}
-              @store-updated=${this.#onStoreUpdated}>
+              @productCreated=${this.#onProductCreated}
+              @storeUpdated=${this.#onStoreUpdated}>
             </store-owner-panel>
           ` : null}
 

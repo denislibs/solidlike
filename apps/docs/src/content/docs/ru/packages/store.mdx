@@ -4,6 +4,11 @@ description: Три расширения сигналов — persisted, derived
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+API этого пакета — чистое расширение signal, без syntax-specific кода. Любые `render()` snippets работают идентично в JSX и tagged templates; см. [JSX reference](/ru/core/jsx/) если пишете на JSX.
+</Aside>
 
 `@flint/store` — маленький набор из трёх композируемых расширений `signal`:
 

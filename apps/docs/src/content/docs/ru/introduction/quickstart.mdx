@@ -3,15 +3,92 @@ title: Быстрый старт
 description: Соберите первый реактивный компонент Flint за пять минут — явно, без магии.
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
 import FlintIsland from '../../../../components/FlintIsland.astro';
 
 Это руководство проведёт от нуля до рабочего реактивного компонента примерно за пять минут. Flint **явный по дизайну**: каждый используемый компонент задекларирован, каждая регистрация намеренная, никаких неявных side-effect'ов от загрузки модулей.
 
 <FlintIsland tag="demo-counter" label="Что собираем (живое демо на этой странице)" />
 
-## Один HTML-файл
+## Два пути
 
-Сохраните как `index.html` и откройте в любом современном браузере.
+Flint поддерживает два равнозначных синтаксиса:
+
+- **JSX (рекомендуется)** — compile-time type-check каждого prop'а, IDE autocomplete, enforcement обязательных input'ов. Нужна сборка (Vite + SWC).
+- **Tagged template** — работает в одном `.html` с `<script type="module">`, без сборки вообще. Идеально для прототипа или скриптового встраивания.
+
+Фреймворк рассматривает оба как first-class. Большинство production-приложений идут на JSX.
+
+## Полноценный проект (JSX, рекомендуется)
+
+Добавьте Flint + Vite в свежий Vite-проект:
+
+```bash
+pnpm create vite my-app --template vanilla-ts
+cd my-app
+pnpm add @flint/core
+pnpm add -D @flint/vite vite
+```
+
+`vite.config.ts`:
+
+```ts
+import { defineConfig } from 'vite';
+import { flint } from '@flint/vite';
+
+export default defineConfig({ plugins: [flint()] });
+```
+
+`tsconfig.json` — добавить JSX:
+
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@flint/core"
+  }
+}
+```
+
+`src/main.tsx`:
+
+```tsx
+import { Component, FlintElement, signal, bootstrap } from '@flint/core';
+
+@Component({ selector: 'my-counter', shadow: 'none' })
+class MyCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return (
+      <>
+        <button onClick={() => this.count.value--}>−</button>
+        <span>{this.count}</span>
+        <button onClick={() => this.count.value++}>+</button>
+      </>
+    );
+  }
+}
+
+bootstrap(MyCounter);
+```
+
+`index.html`:
+
+```html
+<!doctype html>
+<title>Моё первое Flint-приложение</title>
+<script type="module" src="/src/main.tsx"></script>
+```
+
+```bash
+pnpm dev
+```
+
+Получите HMR для всего вне `@Component` (сервисы, signals), browser overlay для TypeScript ошибок, авто-генерируемые типы JSX intrinsic — всё из одного `flint()` вызова. Опции см. [`@flint/vite`](/ru/packages/vite/).
+
+## Без сборки (tagged template)
+
+Если хотите пропустить сборку — один `.html`, ESM CDN, paste-and-run:
 
 ```html
 <!doctype html>
@@ -37,57 +114,62 @@ import FlintIsland from '../../../../components/FlintIsland.astro';
 </script>
 ```
 
-Откройте файл. Кликните по кнопкам. Число меняется — без rerender'а, без mount/unmount, без diffing'а.
+Откройте файл. Кликните по кнопкам. Цифра обновляется — без rerender'а, без mount/unmount, без diff. Весь фреймворк прямо в браузере.
 
-`bootstrap(MyCounter)` — точка входа. Регистрирует `<my-counter>` в браузере, создаёт элемент, добавляет в `document.body`.
-
-## Полноценный проект
-
-Когда нужны HMR, type-check, роутинг и модульная структура — скаффолдите настоящий проект:
-
-```bash
-pnpm create flint-app my-app
-cd my-app
-pnpm dev
-```
-
-В стартере:
-- `@flint/core` — сигналы, компоненты, шаблоны, DI, **`bootstrap`**
-- `@flint/router` — клиентский роутинг
-- TypeScript с `verbatimModuleSyntax`
-- Vite для HMR
-
-:::note[Скоро]
-`create-flint-app` — в ближайшем роадмапе. Пока он не вышел, скопируйте папку `examples/shop/` из [моно-репо](https://github.com/flint-fw/flint) и переименуйте.
-:::
-
-Типичный `main.ts` в реальном проекте:
-
-```ts
-import { bootstrap } from '@flint/core';
-import { createRouter } from '@flint/router';
-import { routes } from './routes.js';
-import { AppRoot } from './app-root.js';
-
-createRouter(routes);
-bootstrap(AppRoot);
-```
-
-`AppRoot` — корневой компонент. Всё ниже него регистрируется транзитивно через его декларацию `imports: [...]`.
+`bootstrap(MyCounter)` — точка входа. Регистрирует `<my-counter>`, создаёт элемент, добавляет в `document.body`.
 
 ## Как работает регистрация
 
-Эта часть в большинстве фреймворков скрыта. Flint делает её явной:
+Это часть, которую большинство фреймворков скрывают. Flint делает явно:
 
-1. **`@Component({ selector: 'foo' })` НЕ регистрирует `<foo>`.** Декоратор только сохраняет config компонента.
+1. **Декорирование `@Component({ selector: 'foo' })` НЕ регистрирует `<foo>`.** Только сохраняет config компонента.
 2. **Регистрация происходит когда:**
-   - Класс в `imports: [...]` другого компонента, и тот компонент монтируется (транзитивно — children of children тоже).
-   - Класс — корень, переданный в `bootstrap(AppRoot)`.
-   - Вы напрямую вызвали `ensureRegistered(MyClass)` (редко; для тестов, ленивых маршрутов, библиотек).
+   - Класс в `imports: [...]` другого компонента и тот монтируется (транзитивно — дети детей тоже).
+   - Класс передан в `bootstrap(AppRoot)`.
+   - Вызвали `ensureRegistered(MyClass)` напрямую (редко; для тестов, lazy-роутов, библиотек).
 
-Итог: прочитав поле `imports` любого компонента, вы знаете **точно**, какие дочерние компоненты он использует. Никаких глобалов, никаких side-effect импортов.
+В результате: прочитав `imports` любого компонента, вы знаете **точно** какие child-компоненты он использует. Никаких глобалов, никаких side-effect импортов.
 
 ## Пример из двух компонентов
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { Component, FlintElement, signal, bootstrap } from '@flint/core';
+
+@Component({ selector: 'fancy-button', shadow: 'none' })
+class FancyButton extends FlintElement {
+  render() {
+    return (
+      <button class="rounded bg-orange-500 text-white px-3 py-1">
+        <slot></slot>
+      </button>
+    );
+  }
+}
+
+@Component({
+  selector: 'app-counter',
+  shadow: 'none',
+  imports: [FancyButton],   // ← задекларирован здесь
+})
+class AppCounter extends FlintElement {
+  count = signal(0);
+  render() {
+    return (
+      <fancy-button onClick={() => this.count.value++}>
+        Кликнули {this.count} раз
+      </fancy-button>
+    );
+  }
+}
+
+bootstrap(AppCounter);
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
@@ -102,14 +184,14 @@ class FancyButton extends FlintElement {
 @Component({
   selector: 'app-counter',
   shadow: 'none',
-  imports: [FancyButton],   // ← задекларировано здесь
+  imports: [FancyButton],   // ← задекларирован здесь
 })
 class AppCounter extends FlintElement {
   count = signal(0);
   render() {
     return html`
       <fancy-button @click=${() => this.count.value++}>
-        Кликов ${this.count}
+        Кликнули ${this.count} раз
       </fancy-button>
     `;
   }
@@ -118,48 +200,60 @@ class AppCounter extends FlintElement {
 bootstrap(AppCounter);
 ```
 
-`AppCounter` декларирует, что использует `FancyButton`. При `bootstrap(AppCounter)`:
-1. Идёт по `AppCounter.imports` рекурсивно — регистрирует `FancyButton` синхронно
+</TabItem>
+</Tabs>
+
+`AppCounter` декларирует что использует `FancyButton`. Когда `bootstrap(AppCounter)` срабатывает:
+
+1. Обходит `imports` `AppCounter` рекурсивно — регистрирует `FancyButton` синхронно
 2. Регистрирует `AppCounter`
 3. Создаёт `<app-counter>` и добавляет в `document.body`
 4. Монтирует дерево
 
-Если забудете `imports: [FancyButton]` — в dev-режиме консоль напишет:
+Если забыли `imports: [FancyButton]` — dev режим выводит:
+
 ```
 [Flint] <fancy-button> is used in <app-counter>'s template but not declared
 in its imports: [...]. Add the class to imports.
 ```
 
-Это **единственный** способ как warning срабатывает — нет глобального registry, который «случайно» содержит компонент. Фреймворк точно говорит вам что не задекларировано.
+Это **единственный** способ предупреждения — нет глобального registry который «случайно» имеет компонент. Фреймворк точно говорит чего не хватает.
 
-## Разбираем счётчик построчно
+## Разбор counter'а
 
 ```ts
-import { Component, FlintElement, html, signal, bootstrap } from '@flint/core';
+import { Component, FlintElement, signal, bootstrap } from '@flint/core';
+// + html если используете tagged templates
 ```
-Пять именованных импортов. Никаких side-effect импортов.
+
+Именованные импорты. Никаких side-effect импортов нигде.
 
 ```ts
 @Component({ selector: 'my-counter', shadow: 'none' })
 ```
-Сохраняет config. Селектор обязан содержать дефис (требование Custom Elements). `shadow: 'none'` отключает Shadow DOM — глобальные стили работают напрямую.
+
+Сохраняет config. Селектор должен содержать дефис (требование Custom Elements). `shadow: 'none'` отключает Shadow DOM — глобальный CSS работает напрямую.
 
 ```ts
 class MyCounter extends FlintElement {
   count = signal(0);
-  render() { ... }
+  render() { /* ... */ }
 }
 ```
-Поле класса. Каждый экземпляр `<my-counter>` имеет свой сигнал.
+
+Поле класса. Каждый `<my-counter>` instance получает свой signal.
 
 ```ts
 bootstrap(MyCounter);
 ```
-Регистрирует `<my-counter>`, создаёт инстанс, добавляет в `document.body`. Это **точка входа**.
+
+Регистрирует `<my-counter>`, создаёт instance, добавляет в `document.body`. Это **единственная** точка входа.
 
 ## Куда дальше
 
-- **[Сигналы](/ru/core/signals/)** — `signal`, `derived`, `effect`, `untrack`
-- **[Компоненты](/ru/core/components/)** — lifecycle, props, события, refs, поле `imports`
-- **[Композиция](/ru/core/composition/)** — slots, children, как разделяется ответственность родителя и ребёнка
-- **[Рецепт «счётчик»](/ru/recipes/counter/)** — тот же пример полностью разобранный
+- **[Signals](/ru/core/signals/)** — `signal`, `derived`, `effect`, `untrack`
+- **[Components](/ru/core/components/)** — lifecycle, props, events, refs, поле `imports`
+- **[JSX](/ru/core/jsx/)** — side-by-side reference обоих синтаксисов
+- **[`@flint/vite`](/ru/packages/vite/)** — полный dev-тулинг (HMR, codegen, TypeScript overlay)
+- **[Composition](/ru/core/composition/)** — slots, children, как делятся обязанности родитель/ребёнок
+- **[Counter recipe](/ru/recipes/counter/)** — тот же пример раскрыт полностью

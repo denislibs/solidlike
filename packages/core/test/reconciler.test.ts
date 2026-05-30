@@ -60,6 +60,42 @@ describe('reconciler edges', () => {
     expect([...host.querySelectorAll('li')].map(li => li.textContent)).toEqual(['X', 'Y']);
   });
 
+  it('prefers Node.moveBefore over insertBefore when reordering existing items', async () => {
+    // happy-dom doesn't ship moveBefore — install a spy and verify the
+    // reconciler picks it up for reorders (not for fresh insertions).
+    const NP = Node.prototype as Node & { moveBefore?: (n: Node, ref: Node) => void };
+    const calls: Array<{ node: string; ref: string }> = [];
+    NP.moveBefore = function (this: Node, node: Node, ref: Node) {
+      calls.push({
+        node: (node as Element).outerHTML ?? node.nodeName,
+        ref: (ref as Element)?.outerHTML ?? ref?.nodeName ?? 'null',
+      });
+      // Behave like insertBefore so the DOM end state is correct.
+      this.insertBefore(node, ref);
+    };
+    try {
+      const items = signal([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+      const host = document.createElement('div');
+      mount(host, html`<ul>${() => items.value.map(it => html`<li key=${it.id}>${it.id}</li>`)}</ul>`);
+      // Initial render — items are NEW, must NOT use moveBefore.
+      expect(calls.length).toBe(0);
+
+      // Rotate: existing items b, c shift up, a goes to the end.
+      items.value = [{ id: 'b' }, { id: 'c' }, { id: 'a' }];
+      await Promise.resolve();
+
+      // At least one move happened via moveBefore (existing items being
+      // repositioned). Some reorders may be no-ops via the
+      // last.nextSibling === cursor short-circuit — we only assert that
+      // moveBefore was used at all.
+      expect(calls.length).toBeGreaterThan(0);
+      // End state still correct.
+      expect([...host.querySelectorAll('li')].map(li => li.textContent)).toEqual(['b', 'c', 'a']);
+    } finally {
+      delete NP.moveBefore;
+    }
+  });
+
   it('warns on duplicate keys in the new array', async () => {
     _resetWarnings();
     const messages: string[] = [];
@@ -73,6 +109,59 @@ describe('reconciler edges', () => {
       items.value = [{ id: 'a' }, { id: 'a' }, { id: 'b' }];
       await Promise.resolve();
       expect(messages.some(m => /duplicate key/i.test(m))).toBe(true);
+    } finally {
+      console.warn = orig;
+    }
+  });
+
+  it('warns when a multi-item list is rendered without keys', () => {
+    _resetWarnings();
+    const messages: string[] = [];
+    const orig = console.warn;
+    console.warn = (msg) => { messages.push(String(msg)); };
+    try {
+      const host = document.createElement('div');
+      mount(host, html`<ul>${[1, 2, 3].map(n => html`<li>${n}</li>`)}</ul>`);
+      expect(messages.some(m => /rendered without keys/i.test(m))).toBe(true);
+    } finally {
+      console.warn = orig;
+    }
+  });
+
+  it('warns when keys are mixed (some items have key, some do not)', () => {
+    _resetWarnings();
+    const messages: string[] = [];
+    const orig = console.warn;
+    console.warn = (msg) => { messages.push(String(msg)); };
+    try {
+      const host = document.createElement('div');
+      mount(host, html`<ul>
+        ${html`<li key=${'a'}>a</li>`}
+        ${html`<li>b</li>`}
+      </ul>`);
+      // Top-level template has two separate ${} slots — combine into one
+      // reconciled list via a single signal returning an array.
+      const items = signal<unknown[]>([
+        html`<li key=${'a'}>a</li>`,
+        html`<li>b</li>`,
+      ]);
+      const host2 = document.createElement('div');
+      mount(host2, html`<ul>${() => items.value}</ul>`);
+      expect(messages.some(m => /keys on some items but not all/i.test(m))).toBe(true);
+    } finally {
+      console.warn = orig;
+    }
+  });
+
+  it('does not warn for single-item lists', () => {
+    _resetWarnings();
+    const messages: string[] = [];
+    const orig = console.warn;
+    console.warn = (msg) => { messages.push(String(msg)); };
+    try {
+      const host = document.createElement('div');
+      mount(host, html`<ul>${[1].map(n => html`<li>${n}</li>`)}</ul>`);
+      expect(messages.some(m => /without keys/i.test(m))).toBe(false);
     } finally {
       console.warn = orig;
     }

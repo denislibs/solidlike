@@ -3,7 +3,35 @@ title: Composition — slots and children
 description: How content passes between components in Flint via slots, the light-DOM polyfill, and TemplateResult inputs.
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 Flint composition is HTML-style: parent templates pass children to nested components, components define `<slot>` placeholders, the framework projects content into them. The same syntax works whether or not the component uses Shadow DOM — the framework polyfills `<slot>` for `shadow:'none'` so you never have two mental models.
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'app-card', shadow: 'none' })
+export class AppCard extends FlintElement {
+  render() {
+    return (
+      <div class="card">
+        <header><slot name="header"></slot></header>
+        <main><slot></slot></main>
+      </div>
+    );
+  }
+}
+
+// Parent template
+<app-card>
+  <h2 slot="header">Title</h2>
+  <p>Body content</p>
+</app-card>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'app-card', shadow: 'none' })
@@ -27,6 +55,9 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 The `<h2>` lands inside `<header>`. The `<p>` lands inside `<main>`. The `<slot>` element is replaced by its matched children.
 
 ## How projection works
@@ -47,6 +78,25 @@ Children move via DOM-move semantics, so child custom elements never see a conne
 
 The simplest case — one slot for everything:
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'card-frame', shadow: 'none' })
+export class CardFrame extends FlintElement {
+  render() {
+    return (
+      <div class="frame border rounded-lg p-4">
+        <slot></slot>
+      </div>
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
 ```ts
 @Component({ selector: 'card-frame', shadow: 'none' })
 export class CardFrame extends FlintElement {
@@ -60,7 +110,23 @@ export class CardFrame extends FlintElement {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 Usage:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+<card-frame>
+  <h3>Hello</h3>
+  <p>Anything here ends up in the default slot.</p>
+</card-frame>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 html`
@@ -71,9 +137,42 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 ## Named slots
 
 Multiple targeted holes — clean for cards, dialogs, layouts:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'page-layout', shadow: 'none' })
+export class PageLayout extends FlintElement {
+  render() {
+    return (
+      <div class="layout">
+        <header class="header"><slot name="header"></slot></header>
+        <aside class="sidebar"><slot name="sidebar"></slot></aside>
+        <main class="content"><slot></slot></main>
+        <footer class="footer"><slot name="footer"></slot></footer>
+      </div>
+    );
+  }
+}
+
+// Usage:
+<page-layout>
+  <site-header slot="header" />
+  <site-nav slot="sidebar" />
+  <article>Main page content</article>
+  <site-footer slot="footer" />
+</page-layout>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'page-layout', shadow: 'none' })
@@ -101,11 +200,40 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 Children with `slot="header"` go into the header `<slot>`, etc. The article (no `slot=`) goes into the default `<main>` slot.
 
 ## Fallback content
 
 When no children are passed for a slot, its **own** children render as fallback:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'data-card', shadow: 'none' })
+export class DataCard extends FlintElement {
+  render() {
+    return (
+      <div>
+        <slot name="title"><h3>Untitled</h3></slot>
+        <slot>(no body)</slot>
+      </div>
+    );
+  }
+}
+
+// renders <h3>Untitled</h3> and "(no body)"
+<data-card />
+
+// renders "Custom title" and "(no body)"
+<data-card><h3 slot="title">Custom title</h3></data-card>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'data-card', shadow: 'none' })
@@ -119,9 +247,7 @@ export class DataCard extends FlintElement {
     `;
   }
 }
-```
 
-```ts
 html`<data-card></data-card>`
 // → renders <h3>Untitled</h3> and "(no body)"
 
@@ -129,9 +255,27 @@ html`<data-card><h3 slot="title">Custom title</h3></data-card>`
 // → renders "Custom title" and "(no body)"
 ```
 
+</TabItem>
+</Tabs>
+
 ## Reactive children
 
 Reactive thunks in the parent's template work normally — the slotted content updates as signals change:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+const expanded = signal(false);
+
+<expandable-panel>
+  <h3 slot="header">Click to expand</h3>
+  {() => expanded.value && <div>Lots of detail here…</div>}
+</expandable-panel>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 const expanded = signal(false);
@@ -146,7 +290,10 @@ html`
 `
 ```
 
-The `${() => …}` part's marker is captured along with the static children. After projection the marker lives inside the panel's default slot location — and reactive updates insert/remove nodes there as expected.
+</TabItem>
+</Tabs>
+
+The thunk's marker is captured along with the static children. After projection the marker lives inside the panel's default slot location — and reactive updates insert/remove nodes there as expected.
 
 ## Reading children programmatically
 
@@ -179,6 +326,38 @@ In practice, neither difference matters for typical declarative composition. Bot
 
 For cases where slots don't fit — render-prop patterns, dynamically-built content, JSX-style composition with strong typing — pass templates as input properties:
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { input } from '@flint/core';
+import type { TemplateResult, JSXNode } from '@flint/core';
+
+@Component({ selector: 'side-by-side', shadow: 'none' })
+export class SideBySide extends FlintElement {
+  left  = input<JSXNode | TemplateResult | null>(null);
+  right = input<JSXNode | TemplateResult | null>(null);
+
+  render() {
+    return (
+      <div class="grid grid-cols-2 gap-4">
+        <div>{this.left}</div>
+        <div>{this.right}</div>
+      </div>
+    );
+  }
+}
+
+// Usage:
+<side-by-side
+  left={<p>Left content</p>}
+  right={<p>Right content</p>}
+/>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
 ```ts
 import { input } from '@flint/core';
 import type { TemplateResult } from '@flint/core';
@@ -207,6 +386,9 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 When to prefer this over `<slot>`:
 
 - The child needs a callback parameter from the parent (render-prop)
@@ -222,6 +404,53 @@ When to prefer `<slot>`:
 ## Putting it together
 
 A typical real-world card uses slots:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'product-card', shadow: 'none' })
+export class ProductCard extends FlintElement {
+  product = input.required<Product>();
+
+  render() {
+    return (
+      <div class="rounded-xl border overflow-hidden">
+        <slot name="image">
+          <img src={() => this.product.value.thumbnail} alt="" />
+        </slot>
+        <div class="p-4">
+          <h3>{() => this.product.value.name}</h3>
+          <slot></slot>
+          <div class="mt-3 flex justify-end">
+            <slot name="actions">
+              <button>Add to cart</button>
+            </slot>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
+
+// Default usage — uses fallback for image and actions:
+<product-card product={product}>
+  <p class="text-sm text-slate-600">{() => product.description}</p>
+</product-card>
+
+// Custom image and actions:
+<product-card product={product}>
+  <gallery slot="image" images={product.images} />
+  <p>{() => product.description}</p>
+  <div slot="actions">
+    <button>Buy now</button>
+    <button>Save for later</button>
+  </div>
+</product-card>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'product-card', shadow: 'none' })
@@ -267,5 +496,8 @@ html`
   </product-card>
 `
 ```
+
+</TabItem>
+</Tabs>
 
 For more concrete composition recipes, see **[Composition patterns](/en/core/composition-patterns/)**.

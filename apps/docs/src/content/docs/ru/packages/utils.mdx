@@ -4,6 +4,11 @@ description: 50+ готовых утилит-сигналов — время, б
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Этот пакет — signal-утилиты, его API syntax-agnostic. Любые `render()` snippets работают в обоих JSX и tagged templates; см. [JSX reference](/ru/core/jsx/) для маппинга.
+</Aside>
 
 `@flint/utils` — набор из **52 production-ready примитивов сигналов** — паттерны из [cookbook'а кастомных сигналов](/ru/extensions/custom-signals/), упакованные с TypeScript-типами, SSR-safety и тестами. Подключайте и используйте; писать руками только то, что действительно специфично для проекта.
 

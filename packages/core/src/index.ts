@@ -9,7 +9,7 @@ export { Component, getComponentConfig, getComponentSelector, ensureRegistered, 
 export type { ComponentConfig } from './decorator.js';
 export { setDevMode, isDevMode } from './dev.js';
 export { input } from './input.js';
-export type { InputSignal } from './input.js';
+export type { InputSignal, RequiredInputSignal } from './input.js';
 export { output } from './output.js';
 export type { OutputEmitter } from './output.js';
 export { inject, provideRoot, InjectionToken, forwardRef, ForwardRef, runInInjectionContext } from './inject.js';

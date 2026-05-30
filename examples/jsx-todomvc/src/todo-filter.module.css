@@ -1,0 +1,31 @@
+.filter {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.btn {
+  padding: 4px 10px;
+  font-size: 13px;
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.btn:hover {
+  background: rgb(0 0 0 / 0.05);
+}
+
+.active {
+  border-color: #2563eb;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+:global([data-theme='dark']) .btn:hover {
+  background: rgb(255 255 255 / 0.08);
+}

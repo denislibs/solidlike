@@ -4,6 +4,11 @@ description: Three signal extensions — persisted, derivedAsync, history.
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+This package's API is pure signal extension — no syntax-specific code. Any `render()` snippets work identically in JSX and tagged templates; see the [JSX reference](/en/core/jsx/) if you're authoring components in JSX.
+</Aside>
 
 `@flint/store` is a tiny utility belt of three composable extensions over `signal`:
 

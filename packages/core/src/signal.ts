@@ -120,6 +120,11 @@ export function derived<T>(fn: () => T): Signal<T> {
 const MAX_RERUNS = 100;
 const pending = new Set<EffectImpl>();
 let scheduled = false;
+/** Every effect with a non-zero `rerunCount`. We only reset the counters
+ *  when the cascade truly settles (`pending` empty after a flush wave),
+ *  so cross-effect mutual cycles can never let their counters drop to 0
+ *  mid-cascade. */
+const liveCounters = new Set<EffectImpl>();
 
 function schedule(eff: EffectImpl): void {
   if (eff.disposed) return;
@@ -135,7 +140,25 @@ function flushEffects(): void {
   const batch = [...pending];
   pending.clear();
   for (const eff of batch) {
-    if (!eff.disposed) eff.runNow();
+    if (eff.disposed) continue;
+    try {
+      eff.runNow();
+    } catch (err) {
+      // Errors thrown in a microtask have no synchronous caller — letting
+      // them propagate becomes an uncaught exception that can crash the
+      // page. Log and keep going; the failing effect's run aborted before
+      // writing anything, so the cascade naturally stops.
+      console.error('[Flint] effect threw during scheduled run:', err);
+    }
+  }
+  // If the cascade has fully settled (no further effects scheduled by this
+  // batch), reset every accumulated rerun counter. Otherwise counters keep
+  // climbing so that mutual cycles like A→B→A eventually trip MAX_RERUNS
+  // — neither A nor B ever runs "alone in its wave" so per-effect "did I
+  // re-schedule myself" checks can't catch them.
+  if (pending.size === 0) {
+    for (const eff of liveCounters) eff.rerunCount = 0;
+    liveCounters.clear();
   }
 }
 
@@ -143,9 +166,19 @@ export class EffectImpl implements Tracker {
   deps = new Set<SignalImpl<unknown>>();
   disposed = false;
   private running = false;
-  private rerunCount = 0;
+  /** Re-run counter. Incremented on every `runNow()`; reset in `flushEffects`
+   *  for effects that didn't re-schedule themselves. Cross-effect mutual
+   *  cycles never let an individual counter reset, so they trip MAX_RERUNS. */
+  rerunCount = 0;
   constructor(protected fn: () => void) {
-    this.runNow();
+    // Self-clean if the initial run throws — otherwise this effect's
+    // partial registrations stay in source signals' tracker Sets forever,
+    // and every future change to those signals re-throws.
+    try { this.runNow(); }
+    catch (e) {
+      this.dispose();
+      throw e;
+    }
   }
   rerun(): void {
     if (this.running) {
@@ -159,21 +192,22 @@ export class EffectImpl implements Tracker {
       throw new Error('Flint: effect cycle detected (synchronous re-entry)');
     }
     this.rerunCount++;
+    liveCounters.add(this);
     if (this.rerunCount > MAX_RERUNS) {
       this.rerunCount = 0;
+      liveCounters.delete(this);
       throw new Error('Flint: effect cycle detected (re-run limit exceeded)');
     }
     this.running = true;
     try { runInTracker(this, this.fn); }
     finally { this.running = false; }
-    // Reset on settled tick — if no further reruns happen, this clears the counter.
-    queueMicrotask(() => { if (!this.disposed) this.rerunCount = 0; });
   }
   dispose(): void {
     this.disposed = true;
     for (const dep of this.deps) dep['trackers'].delete(this);
     this.deps.clear();
     pending.delete(this);
+    liveCounters.delete(this);
   }
 }
 

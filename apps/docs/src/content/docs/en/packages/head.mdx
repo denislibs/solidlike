@@ -4,6 +4,11 @@ description: SEO and head-tag manager — title, meta, OpenGraph, Twitter, canon
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+Examples on this page use tagged templates. In JSX: `<flint-head pageTitle="..." og={{...}} jsonLd={{...}} />` — no `.` prefix on properties (auto-routed). See the [JSX syntax reference](/en/core/jsx/#patterns-side-by-side).
+</Aside>
 
 `@flint/head` lets any component contribute to `<head>` declaratively. It handles `<title>`, meta tags, canonical URLs, OpenGraph, Twitter Cards, and JSON-LD structured data. When multiple components contribute, the **deepest-mounted wins** for scalar fields — so a route component can override its layout's defaults without coordination.
 

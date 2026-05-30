@@ -9,16 +9,25 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./jsx-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "import": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "import": "./dist/jsx-runtime.js"
     }
   },
   "files": ["dist", "src"],
-  "sideEffects": false,
+  "sideEffects": ["**/jsx-mount.*", "**/jsx-runtime.*"],
   "scripts": {
     "build": "node ./scripts/build.mjs && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.test.json",
     "lint": "tsc -p tsconfig.json --noEmit",
     "size": "size-limit"
   }

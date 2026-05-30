@@ -4,6 +4,11 @@ description: Save state to localStorage with versioning and migrations.
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Syntax">
+`persisted()` is a signal wrapper — syntax-agnostic. Render snippets work identically in both JSX and tagged templates. See [JSX reference](/en/core/jsx/) if authoring in JSX.
+</Aside>
 
 Persist a signal to `localStorage` so it survives page reloads and can be migrated when the schema changes.
 

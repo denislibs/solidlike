@@ -1,0 +1,240 @@
+/**
+ * TypeScript automatic JSX runtime entry point.
+ *
+ * Consumers opt in via tsconfig:
+ *   "jsx": "react-jsx",
+ *   "jsxImportSource": "@flint/core"
+ *
+ * TS then rewrites <div onclick={fn}>x</div> to:
+ *   jsx('div', { onclick: fn, children: 'x' })
+ *
+ * Our `jsx()` returns a lazy `JSXNode` description; nothing happens until
+ * the framework's mount path renders it (see jsx-mount.ts). This lets the
+ * same value be rendered to DOM in the browser or — eventually — to string
+ * during SSR, without forking the API.
+ */
+
+import { JSX_NODE } from './jsx-types.js';
+import type { JSXNode, JSXChild } from './jsx-types.js';
+// Side-effect import: registers the mount adapter so JSX returned by render()
+// or embedded in template ${} slots actually renders. Tree-shaken away alongside
+// the rest of this entry point if jsx-runtime is never imported.
+import './jsx-mount.js';
+
+/** Sentinel `type` for `<>...</>` fragments. */
+export const Fragment = Symbol('Fragment') as unknown as { __isFragment: true };
+
+interface PropsWithChildren {
+  children?: JSXChild;
+  [key: string]: unknown;
+}
+
+/**
+ * TS automatic-runtime entry. Three overloads provide typed lookups:
+ *
+ * 1. **Known intrinsic tag** (HTML or registered Custom Element): props are
+ *    inferred from `JSX.IntrinsicElements[K]`, including REQUIRED inputs
+ *    (e.g. `<my-button label="..." />` won't compile without `label`).
+ * 2. **Fragment**: only children allowed.
+ * 3. **Loose fallback**: any string tag with open props (escape hatch for
+ *    dynamic-tag scenarios; loses type-checking on props).
+ */
+export function jsx<K extends keyof JSX.IntrinsicElements>(
+  type: K,
+  props: JSX.IntrinsicElements[K] & { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsx(
+  type: typeof Fragment,
+  props: { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsx(
+  type: string | typeof Fragment,
+  props: PropsWithChildren,
+  key?: unknown,
+): JSXNode {
+  return buildNode(type, props, key);
+}
+
+/** TS automatic-runtime entry — array-children variant. */
+export function jsxs<K extends keyof JSX.IntrinsicElements>(
+  type: K,
+  props: JSX.IntrinsicElements[K] & { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsxs(
+  type: typeof Fragment,
+  props: { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsxs(
+  type: string | typeof Fragment,
+  props: PropsWithChildren,
+  key?: unknown,
+): JSXNode {
+  return buildNode(type, props, key);
+}
+
+/** Dev-mode entry (TS emits this with `jsx: "react-jsxdev"`). */
+export function jsxDEV<K extends keyof JSX.IntrinsicElements>(
+  type: K,
+  props: JSX.IntrinsicElements[K] & { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsxDEV(
+  type: typeof Fragment,
+  props: { children?: JSXChild },
+  key?: unknown,
+): JSXNode;
+export function jsxDEV(
+  type: string | typeof Fragment,
+  props: PropsWithChildren,
+  key?: unknown,
+): JSXNode {
+  return buildNode(type, props, key);
+}
+
+function buildNode(
+  type: string | typeof Fragment,
+  props: PropsWithChildren,
+  key?: unknown,
+): JSXNode {
+  // Pull `key` out of props as well — TS's `react-jsx` transform passes it
+  // as the third argument, but direct `jsx('tag', { key, ... })` callers
+  // (and some bundlers) put it in props. Extract both so reconciliation
+  // works regardless of caller style.
+  const { children, key: propsKey, ...rest } = props as PropsWithChildren & { key?: unknown };
+  const resolvedKey = key !== undefined ? key : propsKey;
+  return {
+    [JSX_NODE]: true,
+    type,
+    props: rest as Record<string, unknown>,
+    children: children ?? null,
+    ...(resolvedKey !== undefined ? { key: resolvedKey } : {}),
+  } as JSXNode;
+}
+
+/** Type guard — true if value is a Flint JSX node (created by jsx/jsxs/jsxDEV). */
+export function isJSXNode(value: unknown): value is JSXNode {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { [JSX_NODE]?: boolean })[JSX_NODE] === true
+  );
+}
+
+export type { JSXChild } from './jsx-types.js';
+export type { CustomElements, FlintProps } from './jsx-flint.js';
+export type {
+  // Core typing helpers
+  HTMLAttributes, AriaAttributes, DOMEventHandlers,
+  Bindable, EventListener, RefHandler,
+  HTMLElementAttributeMap,
+  // Per-element attribute interfaces — import when you need to type a
+  // pass-through props bag for a wrapper or spread.
+  HTMLAnchorAttributes,
+  HTMLInputAttributes,
+  HTMLTextAreaAttributes,
+  HTMLSelectAttributes,
+  HTMLOptionAttributes,
+  HTMLButtonAttributes,
+  HTMLFormAttributes,
+  HTMLLabelAttributes,
+  HTMLImgAttributes,
+  HTMLIframeAttributes,
+  HTMLVideoAttributes,
+  HTMLAudioAttributes,
+  HTMLLinkAttributes,
+  HTMLMetaAttributes,
+  HTMLScriptAttributes,
+  HTMLDialogAttributes,
+  HTMLDetailsAttributes,
+  HTMLProgressAttributes,
+  HTMLMeterAttributes,
+  HTMLTableAttributes,
+  HTMLOlAttributes,
+  HTMLLiAttributes,
+} from './jsx-html.js';
+export type {
+  // SVG typing
+  SVGAttributes, SVGCoreAttributes, SVGPresentationAttributes,
+  SVGConditionalProcessingAttributes, SVGLength, SVGPaint,
+  SVGElementAttributeMap,
+  // Containers
+  SVGSVGAttributes, SVGGAttributes, SVGDefsAttributes, SVGSymbolAttributes,
+  SVGUseAttributes, SVGSwitchAttributes, SVGForeignObjectAttributes, SVGViewAttributes,
+  // Shapes
+  SVGCircleAttributes, SVGEllipseAttributes, SVGRectAttributes, SVGLineAttributes,
+  SVGPolylineAttributes, SVGPolygonAttributes, SVGPathAttributes,
+  // Text
+  SVGTextAttributes, SVGTSpanAttributes, SVGTextPathAttributes,
+  SVGTitleAttributes, SVGDescAttributes, SVGMetadataAttributes,
+  // Image / anchor
+  SVGImageAttributes, SVGAnchorAttributes,
+  // Gradients / paint servers
+  SVGLinearGradientAttributes, SVGRadialGradientAttributes, SVGStopAttributes, SVGPatternAttributes,
+  // Clip / mask / marker
+  SVGClipPathAttributes, SVGMaskAttributes, SVGMarkerAttributes,
+  // Filter container + primitives
+  SVGFilterAttributes, SVGFilterPrimitiveAttributes,
+  SVGFEGaussianBlurAttributes, SVGFEOffsetAttributes, SVGFEFloodAttributes,
+  SVGFEBlendAttributes, SVGFEColorMatrixAttributes, SVGFEComposeAttributes,
+  SVGFEMorphologyAttributes, SVGFEMergeAttributes, SVGFEMergeNodeAttributes,
+  SVGFEDropShadowAttributes, SVGFETurbulenceAttributes, SVGFEDisplacementMapAttributes,
+  SVGFEConvolveMatrixAttributes, SVGFEComponentTransferAttributes, SVGFEFuncAttributes,
+  SVGFEDiffuseLightingAttributes, SVGFESpecularLightingAttributes,
+  SVGFEDistantLightAttributes, SVGFEPointLightAttributes, SVGFESpotLightAttributes,
+  SVGFEImageAttributes, SVGFETileAttributes,
+  // SMIL animation
+  SVGAnimationAttributes, SVGAnimateAttributes, SVGAnimateTransformAttributes,
+  SVGAnimateMotionAttributes, SVGSetAttributes, SVGMPathAttributes,
+} from './jsx-svg.js';
+
+// ─── TypeScript JSX namespace ───────────────────────────────────────────────
+// With `jsxImportSource: "@flint/core"`, TypeScript reads the JSX namespace
+// from this file. We expose a single `IntrinsicElements` map that unions
+// standard HTML tag types with Flint Custom Element registrations.
+
+import type { HTMLElementAttributeMap } from './jsx-html.js';
+import type { SVGElementAttributeMap } from './jsx-svg.js';
+import type { CustomElements, FlintProps } from './jsx-flint.js';
+export type { JSXNode } from './jsx-types.js';
+
+// eslint-disable-next-line @typescript-eslint/no-namespace
+export namespace JSX {
+  export type Element = JSXNode;
+
+  export interface ElementChildrenAttribute {
+    children: object;
+  }
+
+  /**
+   * The set of tag names valid as JSX intrinsic elements. Known HTML tags
+   * from HTMLElementAttributeMap union'd with the user's Custom Element
+   * registrations (extended via `declare module '@flint/core/jsx-runtime'`).
+   *
+   * Unknown tags (SVG, ad-hoc custom elements not yet registered) will fail
+   * to compile — register them by extending `CustomElements`:
+   *
+   *   declare module '@flint/core/jsx-runtime' {
+   *     interface CustomElements {
+   *       'my-card': MyCard;
+   *     }
+   *   }
+   *
+   * For unmodeled custom elements you can also add a string-keyed entry
+   * with `unknown` as the class to bypass typechecking:
+   *
+   *   declare module '@flint/core/jsx-runtime' {
+   *     interface CustomElements {
+   *       'svg': SVGElement;     // typed as SVG element
+   *       'untyped-tag': unknown; // accepts any props
+   *     }
+   *   }
+   */
+  export type IntrinsicElements =
+    & HTMLElementAttributeMap
+    & SVGElementAttributeMap
+    & { [K in keyof CustomElements]: FlintProps<CustomElements[K]> };
+}

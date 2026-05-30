@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flint JSX counter — example</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 640px; }
+    h1   { font-size: 1.5rem; }
+    .card {
+      padding: 1rem 1.25rem; border: 1px solid #e2e8f0; border-radius: 8px;
+      margin: 1rem 0; background: #f8fafc;
+    }
+    .count { font-variant-numeric: tabular-nums; min-width: 3ch; display: inline-block; text-align: right; }
+    .row { display: flex; align-items: center; gap: 0.5rem; }
+    em { color: #b45309; }
+  </style>
+</head>
+<body>
+  <h1>Flint — JSX counter</h1>
+  <p>
+    This example uses JSX (<code>tsx</code>) instead of <code>html``</code>
+    tagged templates. Compare the source under <code>examples/jsx-counter/src/</code>
+    to <code>examples/shop/</code>.
+  </p>
+  <jsx-counter-app></jsx-counter-app>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

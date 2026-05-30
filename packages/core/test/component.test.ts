@@ -10,6 +10,7 @@ import { signal, effect } from '../src/signal.js';
 import { ensureRegistered } from '../src/decorator.js';
 import { css } from '../src/styles.js';
 import type { OnMount, OnUnmount } from '../src/component.js';
+import { setDevMode } from '../src/dev.js';
 
 beforeEach(() => {
   (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
@@ -117,6 +118,31 @@ describe('Component lifecycle (Stage 4)', () => {
     el.addEventListener('changed', handler);
     el.shadowRoot!.querySelector('button')!.click();
     expect(handler).toHaveBeenCalledTimes(1);
+    el.remove();
+  });
+
+  it('multi-word output() uses the field name verbatim — no kebab conversion', async () => {
+    // Field name == event name. `itemAdded` dispatches `itemAdded`, NOT
+    // `item-added`. Same string is used by @itemAdded in templates and
+    // onItemAdded in JSX. Single rule, no special cases.
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class TestEl extends ComponentBase {
+      itemAdded = output<string>();
+      fire = () => this.itemAdded.emit('hello');
+      render() { return html`<button @click=${this.fire}>x</button>`; }
+    }
+    ensureRegistered(TestEl);
+
+    const el = document.createElement(sel) as TestEl;
+    document.body.append(el);
+    const camelHandler = vi.fn();
+    const kebabHandler = vi.fn();
+    el.addEventListener('itemAdded', camelHandler);
+    el.addEventListener('item-added', kebabHandler);
+    el.shadowRoot!.querySelector('button')!.click();
+    expect(camelHandler).toHaveBeenCalledTimes(1);
+    expect(kebabHandler).toHaveBeenCalledTimes(0);
     el.remove();
   });
 
@@ -736,6 +762,34 @@ describe('error boundary', () => {
     expect(el.shadowRoot!.querySelector('p')!.textContent).toBe('custom fallback');
     errSpy.mockRestore();
     el.remove();
+  });
+
+  it('reactive thunk throw in production stays out of the DOM (logs only)', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class Silent extends ComponentBase {
+      bad = () => { throw new Error('thunk failed'); };
+      render() {
+        return html`<span class="b">${() => this.bad()}</span>`;
+      }
+    }
+    ensureRegistered(Silent);
+
+    setDevMode(false);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const el = document.createElement(sel) as Silent;
+      document.body.appendChild(el);
+      const sr = el.shadowRoot!;
+      // No inline error placeholder, no leftover content.
+      expect(sr.querySelector('span.b')!.textContent).toBe('');
+      // But the error is still logged so prod monitoring sees it.
+      expect(errSpy).toHaveBeenCalled();
+      el.remove();
+    } finally {
+      setDevMode(true);
+      errSpy.mockRestore();
+    }
   });
 
   it('reactive thunk throw renders inline placeholder, does not break sibling parts', async () => {

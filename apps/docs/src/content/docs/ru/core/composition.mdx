@@ -3,7 +3,35 @@ title: Композиция — слоты и children
 description: Как контент передаётся между компонентами в Flint через слоты, light-DOM polyfill и TemplateResult-input.
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 Композиция в Flint — HTML-стиль: родительские шаблоны передают children вложенным компонентам, компоненты определяют `<slot>`-плейсхолдеры, фреймворк проецирует контент в них. Один и тот же синтаксис работает независимо от Shadow DOM — фреймворк полифилит `<slot>` для `shadow:'none'`, чтобы не было двух ментальных моделей.
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'app-card', shadow: 'none' })
+export class AppCard extends FlintElement {
+  render() {
+    return (
+      <div class="card">
+        <header><slot name="header"></slot></header>
+        <main><slot></slot></main>
+      </div>
+    );
+  }
+}
+
+// Родительский шаблон
+<app-card>
+  <h2 slot="header">Title</h2>
+  <p>Body content</p>
+</app-card>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'app-card', shadow: 'none' })
@@ -27,6 +55,9 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 `<h2>` приземляется внутри `<header>`. `<p>` — внутри `<main>`. Элемент `<slot>` заменяется подобранными children.
 
 ## Как работает проекция
@@ -47,6 +78,25 @@ Children перемещаются через DOM-move semantics — дочерн
 
 Простейший случай — один слот для всего:
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'card-frame', shadow: 'none' })
+export class CardFrame extends FlintElement {
+  render() {
+    return (
+      <div class="frame border rounded-lg p-4">
+        <slot></slot>
+      </div>
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
 ```ts
 @Component({ selector: 'card-frame', shadow: 'none' })
 export class CardFrame extends FlintElement {
@@ -60,7 +110,23 @@ export class CardFrame extends FlintElement {
 }
 ```
 
+</TabItem>
+</Tabs>
+
 Использование:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+<card-frame>
+  <h3>Hello</h3>
+  <p>Всё что здесь — попадает в default slot.</p>
+</card-frame>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 html`
@@ -71,9 +137,42 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 ## Именованные слоты
 
 Несколько таргетированных «дыр» — чисто для карточек, диалогов, лэйаутов:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'page-layout', shadow: 'none' })
+export class PageLayout extends FlintElement {
+  render() {
+    return (
+      <div class="layout">
+        <header class="header"><slot name="header"></slot></header>
+        <aside class="sidebar"><slot name="sidebar"></slot></aside>
+        <main class="content"><slot></slot></main>
+        <footer class="footer"><slot name="footer"></slot></footer>
+      </div>
+    );
+  }
+}
+
+// Использование:
+<page-layout>
+  <site-header slot="header" />
+  <site-nav slot="sidebar" />
+  <article>Основной контент страницы</article>
+  <site-footer slot="footer" />
+</page-layout>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'page-layout', shadow: 'none' })
@@ -101,11 +200,40 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 Children с `slot="header"` идут в header `<slot>`, и т.д. Article без `slot=` идёт в дефолтный `<main>`.
 
 ## Fallback content
 
 Когда для слота не передали children — рендерятся **его собственные** children как fallback:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'data-card', shadow: 'none' })
+export class DataCard extends FlintElement {
+  render() {
+    return (
+      <div>
+        <slot name="title"><h3>Без названия</h3></slot>
+        <slot>(нет содержимого)</slot>
+      </div>
+    );
+  }
+}
+
+// → рендерит <h3>Без названия</h3> и "(нет содержимого)"
+<data-card />
+
+// → рендерит "Кастомный заголовок" и "(нет содержимого)"
+<data-card><h3 slot="title">Кастомный заголовок</h3></data-card>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'data-card', shadow: 'none' })
@@ -119,9 +247,7 @@ export class DataCard extends FlintElement {
     `;
   }
 }
-```
 
-```ts
 html`<data-card></data-card>`
 // → рендерит <h3>Без названия</h3> и "(нет содержимого)"
 
@@ -129,9 +255,27 @@ html`<data-card><h3 slot="title">Кастомный заголовок</h3></dat
 // → рендерит "Кастомный заголовок" и "(нет содержимого)"
 ```
 
+</TabItem>
+</Tabs>
+
 ## Реактивные children
 
 Реактивные thunk'и в шаблоне родителя работают как обычно — slotted-контент обновляется при изменении сигналов:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+const expanded = signal(false);
+
+<expandable-panel>
+  <h3 slot="header">Кликните чтобы раскрыть</h3>
+  {() => expanded.value && <div>Много деталей здесь…</div>}
+</expandable-panel>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 const expanded = signal(false);
@@ -146,7 +290,10 @@ html`
 `
 ```
 
-Маркер `${() => …}`-парта захватывается вместе со статичными children. После проекции маркер живёт внутри default-слота панели — реактивные обновления вставляют/удаляют узлы там как ожидается.
+</TabItem>
+</Tabs>
+
+Маркер thunk'а захватывается вместе со статичными children. После проекции маркер живёт внутри default-слота панели — реактивные обновления вставляют/удаляют узлы там как ожидается.
 
 ## Программный доступ к children
 
@@ -179,6 +326,38 @@ Polyfill **физический** — двигает children в позиции 
 
 Для случаев где slots не подходят — render-prop, динамически собираемый контент, JSX-style композиция со строгой типизацией — передавайте шаблоны как input-свойства:
 
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { input } from '@flint/core';
+import type { TemplateResult, JSXNode } from '@flint/core';
+
+@Component({ selector: 'side-by-side', shadow: 'none' })
+export class SideBySide extends FlintElement {
+  left  = input<JSXNode | TemplateResult | null>(null);
+  right = input<JSXNode | TemplateResult | null>(null);
+
+  render() {
+    return (
+      <div class="grid grid-cols-2 gap-4">
+        <div>{this.left}</div>
+        <div>{this.right}</div>
+      </div>
+    );
+  }
+}
+
+// Использование:
+<side-by-side
+  left={<p>Left content</p>}
+  right={<p>Right content</p>}
+/>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
 ```ts
 import { input } from '@flint/core';
 import type { TemplateResult } from '@flint/core';
@@ -207,6 +386,9 @@ html`
 `
 ```
 
+</TabItem>
+</Tabs>
+
 Когда предпочитать TemplateResult-input:
 
 - Дочернему компоненту нужен callback-параметр от родителя (render-prop)
@@ -222,6 +404,53 @@ html`
 ## Объединяем всё
 
 Типичная реальная карточка использует слоты:
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+@Component({ selector: 'product-card', shadow: 'none' })
+export class ProductCard extends FlintElement {
+  product = input.required<Product>();
+
+  render() {
+    return (
+      <div class="rounded-xl border overflow-hidden">
+        <slot name="image">
+          <img src={() => this.product.value.thumbnail} alt="" />
+        </slot>
+        <div class="p-4">
+          <h3>{() => this.product.value.name}</h3>
+          <slot></slot>
+          <div class="mt-3 flex justify-end">
+            <slot name="actions">
+              <button>В корзину</button>
+            </slot>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
+
+// Дефолтное использование — fallback для image и actions:
+<product-card product={product}>
+  <p class="text-sm text-slate-600">{() => product.description}</p>
+</product-card>
+
+// Кастомное image и actions:
+<product-card product={product}>
+  <gallery slot="image" images={product.images} />
+  <p>{() => product.description}</p>
+  <div slot="actions">
+    <button>Купить</button>
+    <button>Сохранить</button>
+  </div>
+</product-card>
+```
+
+</TabItem>
+<TabItem label="Tagged template">
 
 ```ts
 @Component({ selector: 'product-card', shadow: 'none' })
@@ -267,5 +496,8 @@ html`
   </product-card>
 `
 ```
+
+</TabItem>
+</Tabs>
 
 Конкретные рецепты композиции — в **[Композиционных паттернах](/ru/core/composition-patterns/)**.

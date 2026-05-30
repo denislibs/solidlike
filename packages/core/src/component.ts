@@ -1,14 +1,33 @@
 import { INPUT, OUTPUT, type TemplateResult } from './types.js';
-import { mount, html, type MountedTemplate } from './template.js';
+import { mount, html, isTemplateResult, type MountedTemplate } from './template.js';
 import { disposePart } from './parts.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
-import { camelToKebab } from './utils.js';
 import { getComponentConfig, getComponentSelector, ensureRegisteredDeep, collectImportSelectors } from './decorator.js';
 import { validateRegisteredTags } from './dev.js';
 import { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 import type { ProviderEntry } from './injector.js';
 import type { InputSignalImpl } from './input.js';
 import type { OutputEmitterImpl } from './output.js';
+import { JSX_NODE } from './jsx-types.js';
+import type { JSXNode } from './jsx-types.js';
+
+/** Hook: alternate renderer for non-TemplateResult `render()` returns.
+ *  Registered by jsx-mount.ts so render() can return a JSXNode without
+ *  forcing JSX into the bundle of pure-template projects. */
+let jsxRenderer:
+  | ((value: unknown, root: Element | ShadowRoot) => MountedTemplate | null)
+  | null = null;
+
+export function _setJSXRenderer(
+  fn: ((value: unknown, root: Element | ShadowRoot) => MountedTemplate | null) | null,
+): void {
+  jsxRenderer = fn;
+}
+
+function isJSXNode(value: unknown): value is JSXNode {
+  return value !== null && typeof value === 'object'
+    && (value as { [JSX_NODE]?: boolean })[JSX_NODE] === true;
+}
 
 export interface OnMount   { onMount(): void; }
 export interface OnUnmount { onUnmount(): void; }
@@ -121,11 +140,16 @@ export abstract class Component extends HTMLElement {
         this.disposers.push(dispose);
       }
 
-      // Late-bind output emitters: assign host and kebab-case event name.
+      // Late-bind output emitters: event name == field name verbatim, no
+      // case conversion. A field `itemAdded = output()` dispatches an event
+      // called `itemAdded`, listened to as `@itemAdded=${...}` in templates
+      // and `onItemAdded={...}` in JSX. Keeps the mental model trivial:
+      // field name → event name, with no special rules for multi-word
+      // natives like `mousedown` vs custom events.
       for (const key of Object.keys(this)) {
         const value = (this as unknown as Record<string, unknown>)[key];
         if (value && typeof value === 'object' && (value as Record<symbol, unknown>)[OUTPUT] === true) {
-          (value as OutputEmitterImpl<unknown>).__bind(this, camelToKebab(key));
+          (value as OutputEmitterImpl<unknown>).__bind(this, key);
         }
       }
 
@@ -149,13 +173,32 @@ export abstract class Component extends HTMLElement {
       // render() resolve their inject() calls through this component.
       const prev = setCurrentInjector(this._injector);
       try {
-        let template: TemplateResult;
+        let rendered: TemplateResult | JSXNode;
         try {
-          template = this.render();
+          rendered = this.render();
         } catch (err) {
-          template = this._buildErrorFallback(err);
+          rendered = this._buildErrorFallback(err);
         }
-        this.mounted = mount(root, template);
+        if (isTemplateResult(rendered)) {
+          this.mounted = mount(root, rendered);
+        } else if (isJSXNode(rendered)) {
+          if (!jsxRenderer) {
+            throw new Error(
+              `Flint: render() returned a JSX node but the JSX runtime isn't ` +
+              `loaded. Import @flint/core/jsx-mount somewhere in your entry ` +
+              `(usually automatic when tsconfig has jsxImportSource: "@flint/core").`,
+            );
+          }
+          const m = jsxRenderer(rendered, root);
+          if (!m) {
+            throw new Error('Flint: JSX renderer returned null for a JSX node');
+          }
+          this.mounted = m;
+        } else {
+          throw new TypeError(
+            `Flint: render() must return an html\`\` template or a JSX element; got ${typeof rendered}`,
+          );
+        }
       } finally {
         setCurrentInjector(prev);
       }
@@ -204,7 +247,7 @@ export abstract class Component extends HTMLElement {
     this._injector.dispose();
   }
 
-  abstract render(): TemplateResult;
+  abstract render(): TemplateResult | JSXNode;
 
   private _buildErrorFallback(err: unknown): TemplateResult {
     const tag = this.tagName.toLowerCase();

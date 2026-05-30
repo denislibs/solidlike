@@ -3,8 +3,36 @@ import { effect } from './signal.js';
 import { isTemplateResult, parseTemplate, createPartFromMeta } from './template.js';
 import type { TemplateResult } from './types.js';
 import { reconcile } from './reconciler.js';
-import type { MountedItem } from './reconciler.js';
+import type { MountedItem, Renderable } from './reconciler.js';
 import { getCurrentInjector, setCurrentInjector } from './injector.js';
+import { JSX_NODE } from './jsx-types.js';
+import { isDevMode } from './dev.js';
+
+function isJSXNodeShape(value: unknown): boolean {
+  return value !== null && typeof value === 'object'
+    && (value as { [key: symbol]: unknown })[JSX_NODE] === true;
+}
+
+function isRenderable(value: unknown): boolean {
+  return isTemplateResult(value) || isJSXNodeShape(value);
+}
+
+/** Optional materializer registered by the JSX runtime (see jsx-mount.ts).
+ *  When non-null, ChildPart.writeChild calls it for any value that looks like
+ *  a JSX node; the materializer renders to a DocumentFragment and returns the
+ *  resulting nodes/parts so they participate in the same dispose lifecycle as
+ *  TemplateResult subtrees. Kept here as a back-channel so parts.ts has zero
+ *  hard dependency on JSX — if no one imports the JSX runtime, this stays
+ *  null and the cost is one undefined-check per writeChild call. */
+let jsxMaterializer:
+  | ((raw: unknown, parentNs?: string | null) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null)
+  | null = null;
+
+export function _setJSXMaterializer(
+  fn: ((raw: unknown, parentNs?: string | null) => { fragment: DocumentFragment; nodes: Node[]; parts: Part[] } | null) | null,
+): void {
+  jsxMaterializer = fn;
+}
 
 export type Part = ChildPart | AttributePart | BooleanPart | PropertyPart | EventPart;
 
@@ -77,9 +105,15 @@ function commitChild(part: ChildPart, value: unknown): void {
 
 function writeRenderError(part: ChildPart, err: unknown): void {
   console.error('Flint: reactive render threw — replaced subtree with error placeholder', err);
+  // In production we keep silent on the DOM side — surfacing an inline,
+  // styled "render error" span exposes implementation details to end users
+  // and looks like a Flint bug. The error is still logged. Dev mode renders
+  // a visible placeholder so failures don't disappear during development.
+  if (!isDevMode()) {
+    writeChild(part, null);
+    return;
+  }
   const message = err instanceof Error ? err.message : String(err);
-  // Render an inline diagnostic node in the slot. Same `writeChild` path so
-  // tear-down semantics stay consistent.
   const wrapper = document.createElement('span');
   wrapper.style.cssText = 'display:inline-block;padding:2px 6px;background:#fee;color:#900;border:1px solid #f88;border-radius:4px;font:12px ui-monospace,monospace';
   wrapper.textContent = `⚠️ render error: ${message}`;
@@ -99,7 +133,9 @@ function writeChild(part: ChildPart, raw: unknown): void {
       part.mounted = [];
       part.items = [];
     }
-    const results = raw.filter(isTemplateResult) as TemplateResult[];
+    // Accept both TemplateResult and JSX nodes — reconciler handles both,
+    // including keyed reordering across mixed arrays.
+    const results = raw.filter(isRenderable) as Renderable[];
     part.items = reconcile(part.node.parentNode!, part.node, part.items, results);
     return;
   }
@@ -137,6 +173,20 @@ function writeChild(part: ChildPart, raw: unknown): void {
     part.mounted = sub.nodes;
     part.subParts = sub.parts;
     return;
+  }
+  // JSX node? Materializer is null unless the JSX runtime is imported somewhere
+  // in the bundle — keeps parts.ts free of a hard JSX dependency.
+  if (jsxMaterializer) {
+    // Inherit parent's namespace so reactive JSX inside <svg>/<math> mounts in
+    // the right namespace (e.g. <svg><g>${() => jsx('circle', ...)}</g></svg>).
+    const parentNs = (part.node.parentNode as Element | null)?.namespaceURI ?? null;
+    const sub = jsxMaterializer(raw, parentNs);
+    if (sub) {
+      insertBefore(part, sub.fragment);
+      part.mounted = sub.nodes;
+      part.subParts = sub.parts;
+      return;
+    }
   }
   const text = String(raw);
   const t = document.createTextNode(text);
@@ -292,6 +342,27 @@ function commitProperty(part: PropertyPart, value: unknown): void {
 }
 
 function commitRef(part: AttributePart, value: unknown): void {
+  // Refs accept three shapes:
+  //   - RefObject `{ current: null }` — we write the element into `.current`
+  //   - callback `(el) => void` — we call it with the element
+  //   - Signal of either — we subscribe and re-attach on change
+  //
+  // Note that we DON'T treat plain functions as thunks here (unlike other
+  // commits): a function passed to `ref=` is a callback ref by convention.
+  if (part.cleanup) { part.cleanup(); delete part.cleanup; }
+  if (isSignal(value)) {
+    const owner = getCurrentInjector();
+    part.cleanup = effect(() => {
+      const prev = setCurrentInjector(owner);
+      try { attachRef(part, (value as { value: unknown }).value); }
+      finally { setCurrentInjector(prev); }
+    }, { owned: false });
+    return;
+  }
+  attachRef(part, value);
+}
+
+function attachRef(part: AttributePart, value: unknown): void {
   const prev = part.current;
   if (prev && typeof prev === 'object' && 'current' in (prev as object)) {
     (prev as { current: unknown }).current = null;

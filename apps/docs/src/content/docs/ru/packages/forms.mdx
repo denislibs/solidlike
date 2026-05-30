@@ -4,6 +4,11 @@ description: Реактивные примитивы форм — контрол
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+Примеры на странице — tagged templates. JSX работает идентично — `.control` становится `control`, `@input` — `onInput`, prop-биндинг на custom-элементах теряет ведущий `.`. Полный mapping — [JSX syntax reference](/ru/core/jsx/#паттерны-side-by-side).
+</Aside>
 
 `@flint/forms` даёт реактивные примитивы форм с **типизированными значениями**, **точечным трекингом валидности** и **schema-валидацией**. Вдохновлён Angular Reactive Forms, но построен на сигналах, а не Observable.
 

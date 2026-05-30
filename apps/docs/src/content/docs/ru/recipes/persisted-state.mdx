@@ -4,6 +4,11 @@ description: Сохранение состояния в localStorage с верс
 ---
 
 import FlintIsland from '../../../../components/FlintIsland.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Синтаксис">
+`persisted()` — обёртка над signal, syntax-agnostic. Render snippets работают идентично в JSX и tagged templates. См. [JSX reference](/ru/core/jsx/) если на JSX.
+</Aside>
 
 Сохраняем сигнал в `localStorage`, чтобы пережить перезагрузку и иметь возможность мигрировать при изменении схемы.
 
