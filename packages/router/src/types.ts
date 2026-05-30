@@ -1,4 +1,7 @@
-import type { Component } from '@flint/core';
+import type { FlintElement } from '@flint/core';
+
+/** Either a component class or a lazy factory returning one. */
+export type ComponentClass = new (...args: any[]) => FlintElement;
 
 export interface Route {
   /** pathname e.g. '/posts/123' */
@@ -18,8 +21,8 @@ export interface Route {
 }
 
 export type ComponentFactory =
-  | typeof Component
-  | (() => Promise<{ default: typeof Component }>);
+  | ComponentClass
+  | (() => Promise<{ default: ComponentClass }>);
 
 export interface RouteRecord {
   path: string;
@@ -28,7 +31,7 @@ export interface RouteRecord {
   beforeEnter?: NavigationGuard;
   children?: RouteRecord[];
   /** Internal: cached resolved component class after first lazy load */
-  _resolved?: typeof Component;
+  _resolved?: ComponentClass;
 }
 
 export interface RouteLocation {

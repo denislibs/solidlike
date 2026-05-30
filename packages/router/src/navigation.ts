@@ -3,11 +3,10 @@ import { parseQuery, pushUrl, replaceUrl, stringifyQuery } from './history.js';
 import { withViewTransition } from './view-transitions.js';
 import { applyScroll } from './scroll.js';
 import type {
-  Route, RouteLocation, RouteRecord, NavigationResult, ScrollPosition
+  Route, RouteLocation, RouteRecord, NavigationResult, ScrollPosition, ComponentClass
 } from './types.js';
 import type { Router } from './create-router.js';
 import { ensureRegisteredDeep } from '@flint/core';
-import type { Component } from '@flint/core';
 
 export function resolveLocation(routes: RouteRecord[], to: string | RouteLocation): Route | null {
   let path: string;
@@ -141,13 +140,13 @@ async function navigateImpl(
     // Component class has a prototype property; lazy factory (arrow fn) does not.
     if (typeof comp === 'function' && !('prototype' in comp && (comp as { prototype: unknown }).prototype)) {
       try {
-        const mod = await (comp as () => Promise<{ default: typeof Component }>)();
+        const mod = await (comp as () => Promise<{ default: ComponentClass }>)();
         record._resolved = mod.default;
       } catch {
         return 'cancelled';
       }
     } else {
-      record._resolved = comp as typeof Component;
+      record._resolved = comp as ComponentClass;
     }
     // Force-register the resolved component (and its imports). Route targets
     // aren't listed in any parent's `imports`, so we anchor them here at
