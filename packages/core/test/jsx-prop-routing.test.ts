@@ -33,6 +33,16 @@ describe('classifyProp', () => {
     expect(classifyProp('prop:foo',   'div')).toEqual({ kind: 'property',  name: 'foo' });
   });
 
+  it('bind: → two-way binding kind', () => {
+    expect(classifyProp('bind:value',   'input')).toEqual({ kind: 'bind', name: 'value' });
+    expect(classifyProp('bind:checked', 'input')).toEqual({ kind: 'bind', name: 'checked' });
+  });
+
+  it('style: → CSS variable / property kind, name preserved verbatim', () => {
+    expect(classifyProp('style:--hue', 'div')).toEqual({ kind: 'style-var', name: '--hue' });
+    expect(classifyProp('style:color', 'div')).toEqual({ kind: 'style-var', name: 'color' });
+  });
+
   it('custom element (tag has dash) → property by default', () => {
     expect(classifyProp('product',     'my-card')).toEqual({ kind: 'property', name: 'product' });
     expect(classifyProp('arbitraryX',  'x-y'    )).toEqual({ kind: 'property', name: 'arbitraryX' });
