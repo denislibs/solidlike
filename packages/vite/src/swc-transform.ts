@@ -47,6 +47,10 @@ export async function transformWithSwc(opts: SwcOpts): Promise<SwcOut> {
             runtime: 'automatic',
             importSource: '@flint/core',
             development: !opts.isProd,
+            // Flint uses namespaced JSX attributes (`bind:value`, `style:--var`)
+            // for two-way binding and reactive CSS variables. Without this the
+            // SWC react transform rejects them with "JSX Namespace is disabled".
+            throwIfNamespace: false,
           },
         } : {}),
       },
