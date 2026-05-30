@@ -72,6 +72,30 @@ A `derived` is a read-only signal — `.value` is a getter, no setter.
 
 If you read `full.value` immediately after setting `first.value`, the derivation runs synchronously and you see the up-to-date result. No "stale render" surprises.
 
+### Custom equality (skip propagation on no-op changes)
+
+A common pattern: a derivation that often produces a *new reference* with the *same shape* (`.filter()`, `.map()`, `Array.from(...)`):
+
+```ts
+const visible = derived(() => todos.value.filter(t => !t.done));
+```
+
+Every change to `todos` makes `visible` compute a new array — even when the result is structurally identical. Subscribers re-fire needlessly.
+
+Pass an `equals` predicate to short-circuit:
+
+```ts
+const shallowArrayEq = <T>(a: T[], b: T[]) =>
+  a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+
+const visible = derived(
+  () => todos.value.filter(t => !t.done),
+  { equals: shallowArrayEq },
+);
+```
+
+Mechanics: on every upstream change, the derived eagerly recomputes once, runs `equals(prev, next)`, and **only fires subscribers / downstream trackers when they differ**. First computation always populates the cache (no `prev` yet).
+
 ## `effect(() => …)`
 
 An **effect** runs once immediately, then re-runs whenever any signal it read during execution changes. Returns a disposer.

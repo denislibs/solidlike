@@ -14,6 +14,8 @@ import { isJSXNode, Fragment } from './jsx-runtime.js';
 import type { JSXNode } from './jsx-types.js';
 import { classifyProp } from './jsx-prop-routing.js';
 import { isControlFlow } from './control-flow.js';
+import { effect } from './signal.js';
+import type { Signal } from './types.js';
 import type {
   Part, ChildPart, AttributePart, BooleanPart, PropertyPart, EventPart,
 } from './parts.js';
@@ -154,6 +156,64 @@ function applyProp(el: Element, propName: string, value: unknown, tag: string): 
         kind: 'property', node: el, name: route.name, holeIndex: 0, current: undefined,
       };
       commitPart(part, value);
+      return part;
+    }
+
+    case 'bind': {
+      // Two-way input binding. Requires a Signal so we can write back on
+      // every `input` event. The signal-to-element direction is wired
+      // through commitProperty (so existing routing for `value`/`checked`
+      // etc. applies); the element-to-signal direction is a single
+      // listener on the 'input' event.
+      if (!isSignal(value)) {
+        throw new TypeError(
+          `Flint: bind:${route.name} expects a Signal; got ${typeof value}. ` +
+          `Two-way binding requires a writable Signal so the runtime can ` +
+          `write back on user input.`,
+        );
+      }
+      const sig = value as Signal<unknown> & { value: unknown };
+      const propName = route.name;
+      const part: PropertyPart = {
+        kind: 'property', node: el, name: propName, holeIndex: 0, current: undefined,
+      };
+      // Signal → element via the standard property commit path.
+      commitPart(part, sig);
+      // Element → signal on input. 'input' fires synchronously for
+      // text-likes, checkboxes, radios and selects in modern browsers.
+      const listener = (ev: Event): void => {
+        const target = ev.target as unknown as Record<string, unknown>;
+        sig.value = target[propName];
+      };
+      el.addEventListener('input', listener);
+      // Chain the listener removal into the part's cleanup so unmount
+      // (disposePart) detaches both the signal effect and the listener.
+      const previous = part.cleanup;
+      part.cleanup = () => {
+        if (previous) previous();
+        el.removeEventListener('input', listener);
+      };
+      return part;
+    }
+
+    case 'style-var': {
+      // Reactive CSS property/variable. `route.name` is verbatim from the
+      // source: `style:--hue` → '--hue', `style:color` → 'color'.
+      const style = (el as HTMLElement).style;
+      const apply = (raw: unknown): void => {
+        if (raw == null || raw === false) style.removeProperty(route.name);
+        else style.setProperty(route.name, String(raw));
+      };
+      const part: AttributePart = {
+        kind: 'attribute', node: el, name: route.name, holeIndex: 0, current: undefined,
+      };
+      if (isSignal(value)) {
+        part.cleanup = effect(() => apply((value as { value: unknown }).value));
+      } else if (typeof value === 'function') {
+        part.cleanup = effect(() => apply((value as () => unknown)()));
+      } else {
+        apply(value);
+      }
       return part;
     }
   }

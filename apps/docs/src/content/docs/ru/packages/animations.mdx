@@ -256,6 +256,74 @@ html`
 
 ---
 
+## `viewTransition()`
+
+Тонкая обёртка над браузерным View Transitions API. Оборачивает DOM-мутацию; браузер снапшотит before / after и кроссфейдит.
+
+```ts
+import { viewTransition } from '@flint/animations';
+
+<button onClick={() =>
+  viewTransition(() => { store.page = 'next'; })
+}>Next</button>
+```
+
+Внутри feature-detect — в браузерах без API (старый Firefox, Safari ≤ 17) fallback на plain синхронный вызов. Возвращает `Promise<void>` который резолвится по завершению transition'а (или, в fallback'е, после мутации).
+
+```ts
+await viewTransition(() => { /* mutate store, navigate, etc. */ });
+// transition завершён — можно focus / scroll / measure
+```
+
+Для **per-element transitions** (например item зум в detail-view) дайте source и destination элементам одинаковый `view-transition-name` в CSS:
+
+```css
+.thumbnail        { view-transition-name: var(--thumb-name); }
+.detail-image     { view-transition-name: var(--thumb-name); }
+```
+
+Браузер автоматически их морфит. `supportsViewTransitions()` пригодится если хочешь применить CSS условно:
+
+```ts
+import { supportsViewTransitions } from '@flint/animations';
+if (supportsViewTransitions()) host.classList.add('has-vt');
+```
+
+---
+
+## `tween()`
+
+Read-only Signal который интерполирует между значениями `source` за `duration` ms. Подключите в любой реактивный binding для плавного визуального перехода.
+
+```ts
+import { tween } from '@flint/animations';
+
+const score   = signal(0);
+const display = tween(score, { duration: 400 });
+
+html`<div class="score">${display}</div>`
+
+score.value = 100;   // display.value прокатывается 0 → 100 за 400ms
+```
+
+Каждый `requestAnimationFrame` tick пишет интерполированный frame в output-сигнал — bindings перерендериваются на каждом кадре. Первое значение эмитится без анимации (initial state). Запись в возвращённый сигнал бросает — он read-only.
+
+```ts
+interface TweenOptions {
+  duration?: number;                  // default 250
+  easing?: (t: number) => number;     // default cubic ease-out
+}
+```
+
+**Caveats:**
+- **Только числовые значения.** Интерполятор `prev + (next - prev) * t`. Для объектов / строк / цветов — свой rAF loop или несколько tween на каждый числовой канал.
+- **Прерываемый** — присваивание нового `source.value` в середине tween отменяет текущий rAF и запускает свежую интерполяцию от текущего отображаемого значения.
+- **Один сигнал на tween.** Если tween'ить список значений — по одному `tween()` на item.
+
+Для физических motion (springs с momentum) — `motion.dev` или `@react-spring/web` — интегрируются через signal writes внутри `effect`.
+
+---
+
 ## Заметки про производительность
 
 - **Используйте `transform` и `opacity`** — обе compositor-driven, не триггерят layout. Анимация `width`, `height`, `top`, `left` будет медленнее.

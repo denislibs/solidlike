@@ -20,7 +20,7 @@
  *    - otherwise → attribute
  */
 
-export type PropKind = 'event' | 'ref' | 'attribute' | 'boolean' | 'property' | 'ignored';
+export type PropKind = 'event' | 'ref' | 'attribute' | 'boolean' | 'property' | 'ignored' | 'bind' | 'style-var';
 
 /** Resolved routing for a JSX prop. */
 export interface PropRoute {
@@ -123,6 +123,19 @@ export function classifyProp(name: string, elementType: string): PropRoute {
   // Escape hatches for explicit prop/attr routing when the heuristics don't fit.
   if (name.startsWith('attr:')) return { kind: 'attribute', name: name.slice(5) };
   if (name.startsWith('prop:')) return { kind: 'property',  name: name.slice(5) };
+
+  // Two-way binding for form inputs:
+  //   `<input bind:value={signal} />`     — Signal<string> bound to .value
+  //   `<input bind:checked={signal} />`   — Signal<boolean> on checkbox
+  // The runtime writes signal → element on every signal change AND
+  // element → signal on every `input` event.
+  if (name.startsWith('bind:')) return { kind: 'bind', name: name.slice(5) };
+
+  // Reactive CSS variable / property:
+  //   `<div style:--hue={signal} />`       — sets `--hue` CSS variable
+  //   `<div style:color={signal} />`       — sets `color` regular property
+  // The user writes the leading `--` explicitly for variables.
+  if (name.startsWith('style:')) return { kind: 'style-var', name: name.slice(6) };
 
   // Custom elements (tag has a dash) default to property — that's how Web
   // Components expect rich values (signals, objects, callbacks).

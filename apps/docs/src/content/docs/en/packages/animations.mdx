@@ -256,6 +256,74 @@ html`
 
 ---
 
+## `viewTransition()`
+
+Thin wrapper over the browser's View Transitions API. Wraps a DOM mutation; the browser snapshots before / after and crossfades.
+
+```ts
+import { viewTransition } from '@flint/animations';
+
+<button onClick={() =>
+  viewTransition(() => { store.page = 'next'; })
+}>Next</button>
+```
+
+Feature-detects internally — on browsers without the API (older Firefox, Safari ≤ 17) it falls back to a plain synchronous call. Returns `Promise<void>` that resolves when the transition (or, in the fallback, the mutation) is done.
+
+```ts
+await viewTransition(() => { /* mutate store, navigate, etc. */ });
+// transition complete — safe to focus / scroll / measure now
+```
+
+For **per-element transitions** (e.g. an item zooming into a detail view), give the source and destination elements the same `view-transition-name` in CSS:
+
+```css
+.thumbnail        { view-transition-name: var(--thumb-name); }
+.detail-image     { view-transition-name: var(--thumb-name); }
+```
+
+The browser morphs them automatically. Use `supportsViewTransitions()` if you want to apply different CSS conditionally:
+
+```ts
+import { supportsViewTransitions } from '@flint/animations';
+if (supportsViewTransitions()) host.classList.add('has-vt');
+```
+
+---
+
+## `tween()`
+
+A read-only Signal that interpolates between values of `source` over `duration` ms. Wire it into any reactive binding for a smooth visual transition.
+
+```ts
+import { tween } from '@flint/animations';
+
+const score   = signal(0);
+const display = tween(score, { duration: 400 });
+
+html`<div class="score">${display}</div>`
+
+score.value = 100;   // display.value pans 0 → 100 over 400ms
+```
+
+Each `requestAnimationFrame` tick writes the interpolated frame to the output signal — bindings re-render on every frame. The first value is emitted without animation (initial state). Writing to the returned signal throws — it's read-only.
+
+```ts
+interface TweenOptions {
+  duration?: number;                  // default 250
+  easing?: (t: number) => number;     // default cubic ease-out
+}
+```
+
+**Caveats:**
+- **Numeric values only.** The interpolator is `prev + (next - prev) * t`. For objects / strings / colours, write your own RAF loop, or stack multiple `tween`s for each numeric channel.
+- **Interruptible** — assigning a new `source.value` mid-tween cancels the current rAF and starts a fresh interpolation from the current displayed value.
+- **One signal per tween.** If you tween a list of values, create one `tween()` per item.
+
+For physics-based motion (springs with momentum), reach for `motion.dev` or `@react-spring/web` — they integrate fine via signal writes inside an `effect`.
+
+---
+
 ## Performance notes
 
 - **Use `transform` and `opacity`** — both are compositor-driven and won't trigger layout. Animating `width`, `height`, `top`, `left` will be slower.
