@@ -10,6 +10,7 @@ import { signal, effect } from '../src/signal.js';
 import { ensureRegistered } from '../src/decorator.js';
 import { css } from '../src/styles.js';
 import type { OnMount, OnUnmount } from '../src/component.js';
+import { setDevMode } from '../src/dev.js';
 
 beforeEach(() => {
   (getRootInjector() as unknown as { cache: Map<unknown, unknown> }).cache.clear();
@@ -761,6 +762,34 @@ describe('error boundary', () => {
     expect(el.shadowRoot!.querySelector('p')!.textContent).toBe('custom fallback');
     errSpy.mockRestore();
     el.remove();
+  });
+
+  it('reactive thunk throw in production stays out of the DOM (logs only)', async () => {
+    const sel = uniqueSelector();
+    @Component({ selector: sel })
+    class Silent extends ComponentBase {
+      bad = () => { throw new Error('thunk failed'); };
+      render() {
+        return html`<span class="b">${() => this.bad()}</span>`;
+      }
+    }
+    ensureRegistered(Silent);
+
+    setDevMode(false);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const el = document.createElement(sel) as Silent;
+      document.body.appendChild(el);
+      const sr = el.shadowRoot!;
+      // No inline error placeholder, no leftover content.
+      expect(sr.querySelector('span.b')!.textContent).toBe('');
+      // But the error is still logged so prod monitoring sees it.
+      expect(errSpy).toHaveBeenCalled();
+      el.remove();
+    } finally {
+      setDevMode(true);
+      errSpy.mockRestore();
+    }
   });
 
   it('reactive thunk throw renders inline placeholder, does not break sibling parts', async () => {

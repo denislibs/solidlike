@@ -6,6 +6,7 @@ import { reconcile } from './reconciler.js';
 import type { MountedItem, Renderable } from './reconciler.js';
 import { getCurrentInjector, setCurrentInjector } from './injector.js';
 import { JSX_NODE } from './jsx-types.js';
+import { isDevMode } from './dev.js';
 
 function isJSXNodeShape(value: unknown): boolean {
   return value !== null && typeof value === 'object'
@@ -104,9 +105,15 @@ function commitChild(part: ChildPart, value: unknown): void {
 
 function writeRenderError(part: ChildPart, err: unknown): void {
   console.error('Flint: reactive render threw — replaced subtree with error placeholder', err);
+  // In production we keep silent on the DOM side — surfacing an inline,
+  // styled "render error" span exposes implementation details to end users
+  // and looks like a Flint bug. The error is still logged. Dev mode renders
+  // a visible placeholder so failures don't disappear during development.
+  if (!isDevMode()) {
+    writeChild(part, null);
+    return;
+  }
   const message = err instanceof Error ? err.message : String(err);
-  // Render an inline diagnostic node in the slot. Same `writeChild` path so
-  // tear-down semantics stay consistent.
   const wrapper = document.createElement('span');
   wrapper.style.cssText = 'display:inline-block;padding:2px 6px;background:#fee;color:#900;border:1px solid #f88;border-radius:4px;font:12px ui-monospace,monospace';
   wrapper.textContent = `⚠️ render error: ${message}`;
@@ -335,6 +342,27 @@ function commitProperty(part: PropertyPart, value: unknown): void {
 }
 
 function commitRef(part: AttributePart, value: unknown): void {
+  // Refs accept three shapes:
+  //   - RefObject `{ current: null }` — we write the element into `.current`
+  //   - callback `(el) => void` — we call it with the element
+  //   - Signal of either — we subscribe and re-attach on change
+  //
+  // Note that we DON'T treat plain functions as thunks here (unlike other
+  // commits): a function passed to `ref=` is a callback ref by convention.
+  if (part.cleanup) { part.cleanup(); delete part.cleanup; }
+  if (isSignal(value)) {
+    const owner = getCurrentInjector();
+    part.cleanup = effect(() => {
+      const prev = setCurrentInjector(owner);
+      try { attachRef(part, (value as { value: unknown }).value); }
+      finally { setCurrentInjector(prev); }
+    }, { owned: false });
+    return;
+  }
+  attachRef(part, value);
+}
+
+function attachRef(part: AttributePart, value: unknown): void {
   const prev = part.current;
   if (prev && typeof prev === 'object' && 'current' in (prev as object)) {
     (prev as { current: unknown }).current = null;
