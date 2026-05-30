@@ -1,4 +1,4 @@
-import { Component, FlintElement, derived, inject } from '@flint/core';
+import { Component, FlintElement, derived, inject, Show } from '@flint/core';
 import type { Filter } from './types.js';
 import { TodoInput } from './todo-input.js';
 import { TodoList } from './todo-list.js';
@@ -21,7 +21,11 @@ export class TodoApp extends FlintElement {
     const n = this.#store.remaining.value;
     return `${n} item${n === 1 ? '' : 's'} left`;
   });
+  #hasItems = derived(() => this.#store.total.value > 0);
   #nothingToClear = derived(() => !this.#store.hasCompleted.value);
+  // The store's `filter` lives on a `store()` proxy — wrap a derived around
+  // the read so we can pass a Signal to <todo-filter>'s input prop.
+  #filter = derived(() => this.#store.state.filter);
 
   render() {
     return (
@@ -30,27 +34,29 @@ export class TodoApp extends FlintElement {
 
         <todo-input onAdd={(e: CustomEvent<string>) => this.#store.add(e.detail)} />
 
-        {/* Bulk toggle bar — only shown when there are items */}
-        <div class={classes.toolbar!}>
-          <label class={classes.toggleAllLabel!}>
-            <input
-              type="checkbox"
-              class={classes.toggleAll!}
-              checked={this.#store.allDone}
-              disabled={derived(() => this.#store.total.value === 0)}
-              onChange={() => this.#store.toggleAll()}
-            />
-            <span>Mark all complete</span>
-          </label>
-          <span class={classes.spacer!} />
-          <span class={classes.count!}>{this.#remainingLabel}</span>
-        </div>
+        <Show when={this.#hasItems}>
+          {() => (
+            <div class={classes.toolbar!}>
+              <label class={classes.toggleAllLabel!}>
+                <input
+                  type="checkbox"
+                  class={classes.toggleAll!}
+                  checked={this.#store.allDone}
+                  onChange={() => this.#store.toggleAll()}
+                />
+                <span>Mark all complete</span>
+              </label>
+              <span class={classes.spacer!} />
+              <span class={classes.count!}>{this.#remainingLabel}</span>
+            </div>
+          )}
+        </Show>
 
         <todo-list />
 
         <footer class={classes.footer!}>
           <todo-filter
-            current={this.#store.filter}
+            current={this.#filter}
             onFilterChanged={(e: CustomEvent<Filter>) => this.#store.setFilter(e.detail)}
           />
 

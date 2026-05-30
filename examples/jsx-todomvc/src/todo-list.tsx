@@ -1,4 +1,4 @@
-import { Component, FlintElement, inject, ref } from '@flint/core';
+import { Component, FlintElement, For, inject, ref } from '@flint/core';
 import { flipList } from '@flint/animations';
 import { TodoItem } from './todo-item.js';
 import { TodoStore } from './services/todo.store.js';
@@ -31,12 +31,11 @@ export class TodoList extends FlintElement {
   render() {
     return (
       <ul ref={this.#listRef} class={classes.list!}>
-        {() => {
-          const items = this.#store.visible.value;
-          if (items.length === 0) {
-            return <li class={classes.empty!}>Nothing here yet.</li>;
-          }
-          return items.map(t => (
+        <For
+          each={this.#store.visible}
+          empty={() => <li class={classes.empty!}>Nothing here yet.</li>}
+        >
+          {(t) => (
             <todo-item
               key={t.id}
               text={t.text}
@@ -45,8 +44,8 @@ export class TodoList extends FlintElement {
               onRemoved={() => this.#store.remove(t.id)}
               onEdited={(e: CustomEvent<string>) => this.#store.editText(t.id, e.detail)}
             />
-          ));
-        }}
+          )}
+        </For>
       </ul>
     );
   }
