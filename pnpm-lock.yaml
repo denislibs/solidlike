@@ -335,6 +335,9 @@ importers:
       '@swc/core':
         specifier: ^1.15.40
         version: 1.15.40
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
       vite-plugin-checker:
         specifier: ^0.14.1
         version: 0.14.1(typescript@5.9.3)(vite@6.4.2(@types/node@20.19.41)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.4))
