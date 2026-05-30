@@ -1,4 +1,5 @@
 export { signal, derived, effect, untrack } from './signal.js';
+export { store } from './store.js';
 export { resource } from './resource.js';
 export type { Resource, ResourceOptions } from './resource.js';
 export { html } from './template.js';
@@ -18,5 +19,7 @@ export { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRo
 export type { Provider, ProviderEntry } from './injector.js';
 export { ref } from './ref.js';
 export { ErrorBoundary } from './error-boundary.js';
+export { Show, For, Switch, Match, Otherwise } from './control-flow.js';
+export type { ShowProps, ForProps, MatchProps, OtherwiseProps } from './control-flow.js';
 export type { Signal, SignalOptions, SubscribeOptions, TemplateResult, TypeHint } from './types.js';
 export type { Ref, RefObject } from './ref.js';

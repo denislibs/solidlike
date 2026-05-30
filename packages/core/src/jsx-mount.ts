@@ -13,6 +13,7 @@ import { isSignal } from './utils.js';
 import { isJSXNode, Fragment } from './jsx-runtime.js';
 import type { JSXNode } from './jsx-types.js';
 import { classifyProp } from './jsx-prop-routing.js';
+import { isControlFlow } from './control-flow.js';
 import type {
   Part, ChildPart, AttributePart, BooleanPart, PropertyPart, EventPart,
 } from './parts.js';
@@ -57,6 +58,16 @@ function mountJSXNode(node: JSXNode, container: Node, namespace: string | null =
   // Fragment: render children straight into the container without a wrapper.
   if (node.type === (Fragment as unknown as symbol)) {
     return mountChildren(node.children, container, namespace);
+  }
+
+  // Control-flow components (`<Show>`, `<For>`, `<Switch>` …) are branded
+  // functions. Invoke with props + materialised children, then mount the
+  // returned value via the normal child mounter — typically a thunk so
+  // the result is reactive without a JSX-level lazy mechanism.
+  if (isControlFlow(node.type)) {
+    const children = materialiseChildrenForControlFlow(node.children);
+    const result = node.type({ ...node.props, children });
+    return mountChild(result, container, namespace);
   }
 
   if (typeof node.type !== 'string') {
@@ -175,6 +186,22 @@ function normalizeChildren(children: unknown): unknown[] {
 
 function notEmpty(x: unknown): boolean {
   return x != null && x !== false && x !== true;
+}
+
+/** Children of a control-flow component need to reach the function as
+ *  callable values, not as JSX nodes. We invoke any nested control-flow
+ *  JSXNode (e.g. `<Match>` inside `<Switch>`) up-front so the parent
+ *  function sees the brand markers, not the raw nodes. Other children
+ *  (thunks, primitives, regular JSX) pass through unchanged. */
+function materialiseChildrenForControlFlow(children: unknown): unknown {
+  if (Array.isArray(children)) {
+    return children.map(c => materialiseChildrenForControlFlow(c));
+  }
+  if (isJSXNode(children) && isControlFlow(children.type)) {
+    const inner = materialiseChildrenForControlFlow(children.children);
+    return children.type({ ...children.props, children: inner });
+  }
+  return children;
 }
 
 function mountChild(value: unknown, container: Node, namespace: string | null = null): MountedJSX {

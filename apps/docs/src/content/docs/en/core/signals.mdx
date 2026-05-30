@@ -158,6 +158,71 @@ const result = derived(() => {
 
 Useful for "look up the current value but don't re-run when it changes" cases — analytics, logging, computing one-shot keys, sampling.
 
+## `store(initial)` — mutation-style reactive state
+
+A `store` is a deeply reactive container backed by a Proxy. You mutate properties **in place** — array `push`/`splice`, object property assignment — and any code that read them re-runs.
+
+```ts
+import { store, effect } from '@flint/core';
+
+const state = store({
+  count: 0,
+  todos: [] as { id: number; text: string; done: boolean }[],
+  filter: 'all' as 'all' | 'active' | 'completed',
+});
+
+effect(() => console.log(state.count));        // logs 0
+state.count = 5;                                 // logs 5 (next microtask)
+
+state.todos.push({ id: 1, text: 'buy milk', done: false });
+state.todos[0].done = true;                      // tracked deeply
+state.filter = 'active';
+```
+
+### When to reach for `store` vs `signal`
+
+| | `signal` | `store` |
+|---|---|---|
+| Granularity | One reactive cell | Per-property, recursively |
+| Update style | Immutable assignment (`s.value = [...s.value, x]`) | Mutation (`s.items.push(x)`) |
+| Boilerplate on nested updates | High (`{...s.value, user: {...s.value.user, name}}`) | None (`s.user.name = 'x'`) |
+| Memory | One signal | One signal per accessed key + nested proxies |
+| Best for | Atomic values, derived chains | Bigger object / array models |
+
+You can mix freely: a class that exposes both `signal`-typed derived values and a `store` for its mutable state is idiomatic — see `examples/jsx-todomvc/services/todo.store.ts`.
+
+### What's tracked
+
+- **Property reads** — every `state.foo`, including nested `state.user.name`, registers the current tracker.
+- **Property writes** — assignment notifies subscribers of that exact key.
+- **Array mutations** — `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`, `copyWithin` fire the `length` signal and any per-index signal whose value changed. Iteration (`for..of`, `.map`, `[...arr]`) goes through the proxy so each index read tracks.
+- **`key in state`** — tracks presence; adding/removing the key re-runs subscribers.
+
+### Caveats
+
+- Identity preserved across reads: `state.items === state.items` (cached proxy).
+- Functions stored as values get bound to the raw target on plain objects (so `this` inside doesn't recurse through the proxy). On arrays, methods stay unbound so they iterate the proxy.
+- Class instances, `Map`, `Set`, `Date`, etc. are treated as opaque values — no deep proxying inside them. Replace whole.
+- Adding a brand-new key (`state.newKey = ...`) is reactive only if someone read `state.newKey` first. Pre-declare keys with `undefined` initial values if you need this.
+- `Object.keys(store)` doesn't track — no "all keys" signal yet.
+
+### Persisting a store
+
+`store` + a single `effect` is the simplest persistence pattern:
+
+```ts
+const state = store(hydrateFromLocalStorage());
+
+effect(() => {
+  localStorage.setItem('app', JSON.stringify({
+    count: state.count,
+    items: state.items.map(i => ({ ...i })),
+  }));
+});
+```
+
+The effect reads every field that needs persisting → subscribes to all of them → re-runs on any mutation → writes. Microtask batching coalesces bursts of mutations into a single write.
+
 ## `signal.peek()` and `signal.subscribe()`
 
 Two lower-level methods on every signal:
