@@ -162,15 +162,30 @@ function flushEffects(): void {
   }
 }
 
+/** The effect body can optionally return a cleanup function. It runs:
+ *   - right before the next re-run (so e.g. event listeners get removed
+ *     before they would be re-installed by the next pass)
+ *   - on dispose
+ *   - never if the effect body throws (deps are torn down via dispose
+ *     instead)
+ *
+ *  Returning anything else (including a non-function, accidental Promise,
+ *  etc.) is silently ignored. */
+export type EffectFn = () => void | (() => void);
+
 export class EffectImpl implements Tracker {
   deps = new Set<SignalImpl<unknown>>();
   disposed = false;
   private running = false;
+  /** Cleanup returned from the last successful run, or undefined if the
+   *  body didn't return anything. Cleared and invoked on the next run / on
+   *  dispose. */
+  private currentCleanup: (() => void) | undefined;
   /** Re-run counter. Incremented on every `runNow()`; reset in `flushEffects`
    *  for effects that didn't re-schedule themselves. Cross-effect mutual
    *  cycles never let an individual counter reset, so they trip MAX_RERUNS. */
   rerunCount = 0;
-  constructor(protected fn: () => void) {
+  constructor(protected fn: EffectFn) {
     // Self-clean if the initial run throws — otherwise this effect's
     // partial registrations stay in source signals' tracker Sets forever,
     // and every future change to those signals re-throws.
@@ -191,6 +206,10 @@ export class EffectImpl implements Tracker {
     if (this.running) {
       throw new Error('Flint: effect cycle detected (synchronous re-entry)');
     }
+    // Run the cleanup from the previous successful run before installing
+    // new resources. Errors in cleanup are logged, never propagated —
+    // letting them bubble would mask the actual reactive logic.
+    this.runCleanup();
     this.rerunCount++;
     liveCounters.add(this);
     if (this.rerunCount > MAX_RERUNS) {
@@ -199,11 +218,26 @@ export class EffectImpl implements Tracker {
       throw new Error('Flint: effect cycle detected (re-run limit exceeded)');
     }
     this.running = true;
-    try { runInTracker(this, this.fn); }
-    finally { this.running = false; }
+    try {
+      const result = runInTracker(this, this.fn);
+      if (typeof result === 'function') {
+        this.currentCleanup = result as () => void;
+      }
+    } finally { this.running = false; }
+  }
+  private runCleanup(): void {
+    const cleanup = this.currentCleanup;
+    if (!cleanup) return;
+    this.currentCleanup = undefined;
+    try { cleanup(); }
+    catch (err) {
+      console.error('[Flint] effect cleanup threw:', err);
+    }
   }
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
+    this.runCleanup();
     for (const dep of this.deps) dep['trackers'].delete(this);
     this.deps.clear();
     pending.delete(this);
@@ -226,12 +260,12 @@ export interface EffectOptions {
  *  restored as `currentInjector` on every re-run, so `inject()` calls inside
  *  the effect body resolve through that same injector even when the effect
  *  fires asynchronously (long after the original render frame). */
-export function effect(fn: () => void, options?: EffectOptions): () => void {
+export function effect(fn: EffectFn, options?: EffectOptions): () => void {
   const owner = getCurrentInjector();
-  const wrapped = owner !== null
+  const wrapped: EffectFn = owner !== null
     ? () => {
         const prev = setCurrentInjector(owner);
-        try { fn(); } finally { setCurrentInjector(prev); }
+        try { return fn(); } finally { setCurrentInjector(prev); }
       }
     : fn;
   const eff = new EffectImpl(wrapped);
