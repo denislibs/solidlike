@@ -65,17 +65,24 @@ export class DerivedImpl<T> implements Signal<T>, Tracker {
   protected trackers = new Set<Tracker>();
   protected cached!: T;
   protected dirty = true;
-  private running = false;        // NEW
+  protected hasComputed = false;
+  protected readonly equals: ((a: T, b: T) => boolean) | null;
+  private running = false;
 
-  constructor(protected fn: () => T) {}
+  constructor(protected fn: () => T, options: SignalOptions<T> = {}) {
+    this.equals = options.equals ?? null;
+  }
 
   private recompute(): void {
     if (this.running) {
       throw new Error('Flint: derived cycle detected (self-reference)');
     }
     this.running = true;
-    try { runInTracker(this, () => { this.cached = this.fn(); }); this.dirty = false; }
-    finally { this.running = false; }
+    try {
+      runInTracker(this, () => { this.cached = this.fn(); });
+      this.hasComputed = true;
+      this.dirty = false;
+    } finally { this.running = false; }
   }
 
   get value(): T {
@@ -106,15 +113,35 @@ export class DerivedImpl<T> implements Signal<T>, Tracker {
 
   rerun(): void {
     if (this.dirty) return;
-    this.dirty = true;
+
+    if (this.equals && this.hasComputed) {
+      // Eager-recompute path: compute the new value now, compare against
+      // the cached one via the user's `equals`. If equal, swallow the
+      // change — subscribers and downstream trackers stay quiet. This is
+      // the whole point of passing `equals`: skip propagation on
+      // "different reference, same shape" updates.
+      const prev = this.cached;
+      this.recompute();
+      if (this.equals(prev, this.cached)) return;
+      // dirty was set false by recompute() — propagate from here.
+    } else {
+      this.dirty = true;
+    }
+
     for (const cb of [...this.subs]) cb(this.peek());
     for (const tracker of [...this.trackers]) tracker.rerun();
   }
 }
 
-/** Create a lazy memoised computed signal that re-evaluates when its dependencies change. */
-export function derived<T>(fn: () => T): Signal<T> {
-  return new DerivedImpl(fn);
+/** Create a lazy memoised computed signal that re-evaluates when its dependencies change.
+ *
+ *  Optional `equals` skips downstream notifications when a recompute produces
+ *  a value that's equal-by-your-rule to the previous cache. Useful when the
+ *  underlying derivation often produces a new reference (e.g. `.filter()`,
+ *  `.map()`) but the result is structurally the same — subscribers (effects,
+ *  parts, other derived) stay quiet. */
+export function derived<T>(fn: () => T, options?: SignalOptions<T>): Signal<T> {
+  return new DerivedImpl(fn, options);
 }
 
 const MAX_RERUNS = 100;

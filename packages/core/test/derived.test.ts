@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { signal, derived } from '../src/signal.js';
+import { signal, derived, effect } from '../src/signal.js';
 
 describe('derived', () => {
   it('computes from signal dependencies', () => {
@@ -81,5 +81,41 @@ describe('derived', () => {
     const d = derived(() => (holder!.value));
     holder = d as unknown as { value: unknown };
     expect(() => d.value).toThrow(/cycle|self-reference/i);
+  });
+});
+
+describe('derived — custom equality', () => {
+  it('skips propagation when the new value is equal-by-user-rule', async () => {
+    const source = signal({ items: [1, 2, 3] });
+    const shallowArrayEq = <T>(a: T[], b: T[]) =>
+      a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+    const items = derived(() => [...source.value.items], { equals: shallowArrayEq });
+    let runs = 0;
+    effect(() => { runs++; void items.value; });
+    expect(runs).toBe(1);
+    // New reference, structurally equal — derived should suppress.
+    source.value = { items: [1, 2, 3] };
+    await Promise.resolve();
+    expect(runs).toBe(1);
+    // Actually different — propagate.
+    source.value = { items: [1, 2, 4] };
+    await Promise.resolve();
+    expect(runs).toBe(2);
+  });
+
+  it('first read always populates the cache (equals not consulted)', () => {
+    const source = signal(0);
+    const d = derived(() => source.value, { equals: () => true });
+    expect(d.value).toBe(0);
+  });
+
+  it('without equals, every dep change re-runs subscribers (default behaviour)', async () => {
+    const source = signal({ items: [1, 2, 3] });
+    const items = derived(() => [...source.value.items]);   // no equals
+    let runs = 0;
+    effect(() => { runs++; void items.value; });
+    source.value = { items: [1, 2, 3] };
+    await Promise.resolve();
+    expect(runs).toBe(2);
   });
 });
