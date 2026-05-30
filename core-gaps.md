@@ -2,9 +2,11 @@
 
 Аудит по убыванию полезности — что есть в зрелых фреймворках (Solid, Vue, React, Angular) и чего пока нет у нас.
 
+> **Статус:** 5 из 20 P0–P3 пунктов реализованы в текущей итерации (см. ✅ ниже). Новые предложения — в самом конце, секция [P4](#p4--новые-идеи).
+
 ## P0 — серьёзные пробелы
 
-### 1. `effect()` без возврата cleanup
+### 1. ✅ `effect()` без возврата cleanup *(сделано)*
 
 ```ts
 // Сейчас:
@@ -29,6 +31,8 @@ effect(() => {
 
 **Impact:** huge. Используется в любой работе с DOM listeners, таймерами, observers, third-party libs.
 
+**Реализовано в `feat/effect-cleanup-error-boundary` (commit `0ab56a2`).** Body может вернуть `() => void` — вызывается перед каждым rerun и на dispose. Errors в cleanup логируются, не пропагируются. Non-function returns молча игнорируются.
+
 ### 2. `batch()` — явный barrier для записей
 
 ```ts
@@ -44,7 +48,7 @@ batch(() => {
 
 **Impact:** в большинстве сценариев microtask-батчинг effect'ов уже достаточен. Но для phase-show-rendering (`flipList` snapshots до записи) — batch() даёт чёткую "transaction" семантику.
 
-### 3. Error boundaries как публичный API
+### 3. ✅ Error boundaries как публичный API *(сделано)*
 
 В коде есть `_buildErrorFallback` для render-throws, в `parts.ts` есть `writeRenderError`. Это **внутреннее**. Пользователь не может перехватить ошибки render'а конкретно для своего поддерева.
 
@@ -58,6 +62,8 @@ batch(() => {
 Сейчас единственный механизм — `_buildErrorFallback` на самом компоненте (override метода). Это работает но не композируется.
 
 **Impact:** для приложений с user-supplied content (markdown, plugins) — must have.
+
+**Реализовано в `feat/effect-cleanup-error-boundary` (commit `2856135`).** Custom Element `<error-boundary>` принимает `fallback` и `content` (thunk). При throw в `render()` потомка диспатчится `flint:error` event; boundary вызывает `preventDefault()` чтобы забрать ошибку, swap'ит content на fallback. Поддерживает retry, вложенность (inner wins), синхронные throws из самого thunk'а.
 
 ### 4. Readonly view сигнала
 
@@ -78,7 +84,7 @@ class Counter extends FlintElement {
 
 ## P1 — заметные удобства
 
-### 5. Deep / Mutation-style store
+### 5. ✅ Deep / Mutation-style store *(сделано)*
 
 ```ts
 const todos = store({ items: [], filter: 'all' });
@@ -97,7 +103,9 @@ Mutation-стиль через Proxy — большое UX-улучшение д
 
 **Impact:** для крупных state'ов сильно сокращает boilerplate.
 
-### 6. Control-flow компоненты для JSX
+**Реализовано в `feat/store-and-control-flow` (commit `4829bca`).** `store(initial)` — Proxy с per-key lazy `SignalImpl`. Array mutators (push/splice/sort/...) фаерят `length` + per-index signals чьи значения изменились. Identity сохраняется. Caveats: `Map`/`Set`/`Date`/class-instances — opaque; новые ключи реактивны только после первого read; `Object.keys` не трекается.
+
+### 6. ✅ Control-flow компоненты для JSX *(сделано)*
 
 Сейчас в JSX условные ренеры — это thunks:
 
@@ -127,6 +135,8 @@ Mutation-стиль через Proxy — большое UX-улучшение д
 Лучше читается, типизация автоматически делает narrowing.
 
 **Impact:** UX-сахар. Для template'ов уже есть `${cond && html\`...\`}` который сравнимо читаем.
+
+**Реализовано в `feat/store-and-control-flow` (commit `e0145b0`).** Branded функции (через Symbol). `mountJSXNode` детектит брэнд и идёт fast-path: invoke с props+children, mount результата через `mountChild`. Никакого Custom Element, никакого DOM-бокса. Show/Match принимают и eager JSX, и thunk. For всегда thunk (children — функция от item).
 
 ### 7. Suspense / async-aware rendering
 
@@ -225,11 +235,13 @@ Vue/Solid имеют DevTools extension. У Flint custom-element-based архи�
 
 Связано с SSR. Не отрисовать всё сразу, а потоково.
 
-### 14. Static analysis тегов для JSX
+### 14. ✅ Static analysis тегов для JSX *(сделано)*
 
 Сейчас валидация `imports: [...]` работает только для tagged templates (`validateRegisteredTags` пробегается по `customTags`, найденным парсером шаблона). JSX-children — динамические JSXNode-объекты, нет статической инфы.
 
 Можно сделать AST-walker в `@flint/vite` или TS-плагин, который собирает custom-tags из JSX и валидирует.
+
+**Реализовано в `feat/jsx-static-validation` (commits `e25b4b1`, `4c1cfb4`).** Scanner в `@flint/jsx-codegen` собирает per `@Component` поля `imports: [...]` и dashed JSX тэги, использованные в теле. `validateJsxTags()` сравнивает: `not-imported` (тэг есть в проекте, но не в imports), `unknown` (тэг не объявлен — обычно cross-package). Vite plugin логирует `not-imported` после codegen. Programmatic API для CI gates.
 
 ### 15. Resource — production polish
 
@@ -287,16 +299,20 @@ React Strict Mode рендерит компоненты дважды чтобы 
 
 ## Что делать в первую очередь
 
-| Приоритет | Что | Усилия | Impact |
-|-----------|-----|--------|--------|
-| **P0** | cleanup return из effect | core change, ~30 строк | enormous UX win |
-| **P0** | error boundary public API | новый компонент | safety for real apps |
-| **P0** | `batch()` | core change, ~20 строк | semantic clarity |
-| **P1** | `store()` через Proxy | новый модуль, ~200 строк | mutation ergonomics |
-| **P1** | `Show`/`For`/`Switch` JSX comps | новый модуль, ~150 строк | JSX-only sugar |
-| **P2** | SSR groundwork | major undertaking | only if needed |
+| Приоритет | Что | Усилия | Impact | Статус |
+|-----------|-----|--------|--------|--------|
+| **P0** | cleanup return из effect | core change, ~30 строк | enormous UX win | ✅ done |
+| **P0** | error boundary public API | новый компонент | safety for real apps | ✅ done |
+| **P0** | `batch()` | core change, ~20 строк | semantic clarity | ⏳ open |
+| **P0** | `readonly()` view сигнала | core helper, ~10 строк | API safety | ⏳ open |
+| **P1** | `store()` через Proxy | новый модуль, ~200 строк | mutation ergonomics | ✅ done |
+| **P1** | `Show`/`For`/`Switch` JSX comps | новый модуль, ~150 строк | JSX-only sugar | ✅ done |
+| **P1** | Suspense + Resource integration | новый компонент | async-aware UX | ⏳ open |
+| **P1** | Lazy components helper | новый helper | code splitting | ⏳ open |
+| **P2** | static JSX-tag validation | codegen + vite | imports correctness | ✅ done |
+| **P2** | SSR groundwork | major undertaking | only if needed | ⏳ open |
 
-Если выбрать **одну вещь** — **cleanup return из effect**. Это самая часто упускаемая фича, влияет на каждый второй use-case с DOM/listeners/timers, и стоит копейки в реализации.
+Из изначальных 20 пунктов реализовано **5** (1, 3, 5, 6, 14). Остаются P0: `batch()` и `readonly()` — копеечная реализация, большое API-влияние. Дальше — Suspense, lazy.
 
 ## Что уже есть и крепко стоит
 
@@ -315,6 +331,230 @@ React Strict Mode рендерит компоненты дважды чтобы 
 - **Reconciler** — keyed + indexed, `moveBefore` для Custom Elements (Chromium 133+), DocumentFragment batching, mixed template+JSX в одном списке
 - **SVG** — полные types (~50 элементов), namespace propagation через materializer + reconciler
 - **Dev mode** — `setDevMode`, `warnOnce` с dedup, tag validation, key warnings (no-keys / mixed-keys / dup-key)
-- **Error boundaries** — `_buildErrorFallback` на компоненте (internal API), dev-gated render-error placeholder
+- **Error boundaries** — `_buildErrorFallback` на компоненте + composable `<error-boundary>` через `flint:error` event
+- **`store()`** — deep reactive Proxy, per-key signals, array mutators обёрнуты
+- **Control-flow JSX** — `Show`/`For`/`Switch`/`Match`/`Otherwise` через branded функции
+- **Effect cleanup** — `effect(() => { ...; return cleanup; })`
 
-Это уже **довольно полная** база для production-приложений среднего размера. Главные пробелы — async story (Suspense), error composition (boundaries как компоненты), и SSR.
+Это уже **довольно полная** база для production-приложений среднего размера. Главные пробелы — async story (Suspense), SSR, devtools.
+
+---
+
+## P4 — новые идеи
+
+После реализации первой пятёрки фич всплыли новые векторы развития. По убыванию полезности:
+
+### 21. Глобальный сторе (singleton-store без DI)
+
+`store()` сейчас живёт там, где его создали. Для DI используется `@Component({ providers: [TodoStore] })`. Но для **глобального state** (текущий пользователь, theme, feature flags) DI избыточен — нужен просто экспорт.
+
+```ts
+// store/auth.ts
+export const auth = store<{ user: User | null; loading: boolean }>({
+  user: null,
+  loading: false,
+});
+
+// любой компонент
+import { auth } from '../store/auth.js';
+render() {
+  return <div>{auth.user?.name ?? 'Anonymous'}</div>;
+}
+```
+
+Это уже **работает** — `store()` экспортируется и можно импортировать. Просто нужно зафиксировать паттерн в docs + добавить пример в `examples/`. Реализация = 0 строк кода, чистый docs.
+
+### 22. View Transitions API — компонент `<view-transition>`
+
+Браузерное API `document.startViewTransition()` — мощный инструмент для animated transitions (свайпы между страницами, expand/collapse элементов). Сейчас пользователь должен оборачивать вручную:
+
+```ts
+if (document.startViewTransition) {
+  document.startViewTransition(() => store.page = 'next');
+} else {
+  store.page = 'next';
+}
+```
+
+Хелпер `viewTransition(fn)` или `<view-transition>` компонент:
+
+```tsx
+import { viewTransition } from '@flint/animations';
+
+<button onClick={() => viewTransition(() => store.page = 'next')}>Next</button>
+```
+
+Под капотом — тот же feature-detect + fallback. Малая абстракция, большой UX-выигрыш для приложений где переходы важны (галерея, dashboards).
+
+### 23. Animated signal — `tween(signal, ...)` / `spring(...)`
+
+Когда сигнал содержит число и ты хочешь чтобы UI **плавно перешёл** между состояниями (не мгновенно). Vue / Solid / Motion имеют такие хелперы.
+
+```ts
+const value = signal(0);
+const animated = tween(value, { duration: 300, easing: 'cubic-bezier(0.4,0,0.2,1)' });
+
+// При value.value = 100, animated.value пробегает 0→100 через 300ms
+// Components, читающие animated.value, видят промежуточные кадры (rAF tick).
+```
+
+Реализация: новый Signal который слушает source через subscribe, на каждое изменение запускает rAF-loop с interpolation. ~80 строк. Можно положить в `@flint/animations`.
+
+### 24. Form-helpers — `<input bind:value={signal}>` syntax sugar
+
+Сейчас two-way binding на input:
+```tsx
+<input
+  value={name}
+  onInput={(e) => name.value = (e.target as HTMLInputElement).value}
+/>
+```
+
+Хочется:
+```tsx
+<input bind:value={name} />
+```
+
+Это можно сделать через JSX-prop-routing — `bind:foo` префикс детектится, создаётся attribute-write + event-handler пара. Аналог `attr:` / `prop:`. Полезно для форм с десятками input'ов.
+
+Реализация: новая ветка в `classifyProp`, ~30 строк. Может пакетом `@flint/forms`.
+
+### 25. CSS-in-JS интеграция через сигналы
+
+Сейчас стилизация через `css\`\``/`adoptedStyleSheets` (статика) и CSS Modules (тоже статика). Реактивные CSS-variables работают:
+
+```ts
+const hue = signal(180);
+element.style.setProperty('--hue', String(hue.value));
+// + effect для обновления
+```
+
+Хелпер `bindStyle(element, '--hue', signal)` или JSX-prop `style:--hue={hue}` упростил бы. Использует обычные CSS-variables, не магия.
+
+```tsx
+<div style:--hue={hue} class="card">...</div>
+```
+
+В CSS: `background: hsl(var(--hue), 50%, 50%);`. Меняешь сигнал → CSS-переменная → весь CSS пересчитывается браузером бесплатно.
+
+### 26. `derived()` с custom equality (поднимаем с P3 #16)
+
+Тривиальная имплементация — переиспользует уже существующий `SignalOptions.equals`:
+
+```ts
+const items = derived(() => filter(allItems.value), { equals: shallowArrayEq });
+```
+
+`derived` сейчас игнорирует optional opts. Сделать его принимающим — копейки кода.
+
+### 27. `untrack` shortcut — `peek(signal)`
+
+Вместо `untrack(() => sig.value)`, помещаем:
+
+```ts
+import { peek } from '@flint/core';
+const fresh = peek(sig);  // == sig.peek() но "одна точка вызова"
+```
+
+На самом деле каждый Signal уже имеет `.peek()`. Это просто синтаксический сахар + symmetry с `untrack`. ~3 строки.
+
+### 28. Test utilities — `@flint/testing`
+
+Для unit-тестов компонентов сейчас приходится:
+- `document.createElement('my-thing')`
+- Установить required inputs через `__setFromAttr`
+- `document.body.appendChild()`
+- `await flush()`
+- Запрашивать `el.querySelector()`
+
+Хелпер:
+```ts
+import { mount, fire, click } from '@flint/testing';
+
+const el = mount(MyButton, { props: { label: 'Save', disabled: true } });
+click(el.querySelector('button')!);
+expect(el).toHaveTextContent('Save');
+el.cleanup();
+```
+
+Под капотом — нормальная установка inputs + cleanup helper. Может уже частично есть в `@flint/testing`, но стоит подсмотреть и доработать.
+
+### 29. HMR через partial component update (вместо full reload)
+
+Сейчас при изменении файла с `@Component` — full page reload. Это безопасно (CustomElements registry — singleton, нельзя переопределить класс), но дорого: теряется весь state.
+
+Идея: при HMR-патче файла,
+- Создать новую версию класса
+- НЕ вызывать `customElements.define` повторно
+- Для каждого живого instance: остановить старый rendering, переписать prototype на новый класс, перерендерить с сохранением полей
+- Сохранение signals/inputs/outputs гарантирует state preservation
+
+Сложно, но Vite-плагины Solid / Lit делают похожее. Может сэкономить много времени в разработке крупных приложений.
+
+### 30. `derived.async()` — derived с async fn
+
+`derived(() => fetch(...).then(r => r.json()))` сейчас сломано (derived ожидает синхронный возврат). Для async есть `resource()`, но он тяжёлый (отдельный API).
+
+Лёгкий `derivedAsync(async () => ...)` — Signal<T | undefined> который пересчитывается при изменении deps, race-safe (latest wins).
+
+### 31. `selector(items, predicate)` — мемоизированный фильтр
+
+Частый паттерн `derived(() => items.value.filter(p))` создаёт новый массив каждый раз. Если ничего не изменилось — это лишний alloc + reconciler-diff. `selector` мемоизирует:
+
+```ts
+const active = selector(todos, (t) => !t.done);
+// active.value === active.value во времени, если содержимое не менялось
+```
+
+Тонкость в правильной мемоизации (поэлементное сравнение).
+
+### 32. Лёгкая интернационализация — `i18n` через signal
+
+Один сигнал с текущим языком + Map ключ→перевод. Возможно отдельный пакет `@flint/i18n`, но базовая интеграция через core (типизированный helper) была бы естественной.
+
+### 33. `@Component({ keepAlive: true })` — preserve state на unmount
+
+Когда роутер перестраивает страницу, компонент unmount'ится → теряется состояние. Vue имеет `<keep-alive>`. Эквивалент: `keepAlive: true` в конфиге компонента — на unmount не диспозим parts/injector, а замораживаем; на reconnect — размораживаем.
+
+Сложно (нужен механизм заморозки signal-cascade), но даёт огромный UX-выигрыш для tab-like интерфейсов.
+
+### 34. `derived().peek()` snapshot — debugger-friendly inspector
+
+Сейчас debugging реактивности — через `console.log`. Хелпер `inspect(signal)` который возвращает структуру:
+```ts
+{
+  value: 5,
+  subscribers: 3,
+  trackers: ['effectA', 'derivedB'],
+  deps: [],   // что я слушаю (только derived/effect)
+}
+```
+
+Полезно для отладки "почему этот эффект перезапускается". Дешевый шаг к devtools.
+
+### 35. View update fences — `flush()` API
+
+`await flush()` (или `await tick()`) — promise который резолвится после следующего flushEffects. Полезно в тестах:
+
+```ts
+button.click();
+await flush();
+expect(counter.textContent).toBe('1');
+```
+
+Сейчас работает `await Promise.resolve()` (microtask), но это implicit. Явный API понятнее + работает даже если в будущем эффекты переедут с microtask на rAF.
+
+---
+
+## Если бы реализовывать P4 — порядок
+
+1. **P0**: `batch()` и `readonly()` (~50 строк суммарно) — выжимаем оставшиеся P0
+2. **#21 Глобальный store-паттерн** — нулевой код, нужен только docs+пример
+3. **#22 View Transitions helper** — ~30 строк, мощный UX
+4. **#28 Test utilities** — практическая ценность для адопции
+5. **#26 derived custom equality** — копейки
+6. **#27 peek shortcut** — копейки
+
+Остальное — по запросу.
+
+Главный концептуальный пробел — **async story** (Suspense + lazy + улучшенный resource). Если делать большой шаг — это.
