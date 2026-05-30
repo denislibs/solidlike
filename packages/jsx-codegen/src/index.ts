@@ -47,5 +47,7 @@ export function generate(options: GenerateOptions): GenerateResult {
 
 export { scanFile, scanDirectory, findConflicts } from './scan.js';
 export { emitDeclarations } from './emit.js';
-export type { ComponentDecl } from './scan.js';
+export { validateJsxTags, formatIssue } from './validate.js';
+export type { ComponentDecl, JsxTagUse } from './scan.js';
 export type { EmitOptions } from './emit.js';
+export type { JsxTagIssue } from './validate.js';

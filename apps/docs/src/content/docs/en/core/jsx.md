@@ -927,9 +927,83 @@ declare module '@flint/core/jsx-runtime' {
 
 ---
 
+## Static tag validation (build-time)
+
+When the Vite plugin runs codegen, it also performs a **static check**: every Custom Element tag (a name containing a dash) referenced in JSX must come from a class listed in the same component's `imports: [...]`.
+
+```tsx
+// button.tsx
+@Component({ selector: 'my-button' })
+export class MyButton {}
+
+// app.tsx
+@Component({ selector: 'my-app', imports: [] })   // ← MyButton missing
+export class MyApp {
+  render() {
+    return <my-button label="x" />;
+  }
+}
+```
+
+In the dev server log:
+
+```
+flint:codegen — 1 JSX tag(s) used without imports declaration:
+  <my-button> in <my-app> (app.tsx) — add MyButton to imports: [...]
+```
+
+Fix by adding the class:
+
+```tsx
+import { MyButton } from './button.js';
+
+@Component({ selector: 'my-app', imports: [MyButton] })
+export class MyApp { /* ... */ }
+```
+
+### How it works
+
+The TypeScript AST walker in `@flint/jsx-codegen` collects two things per `@Component` class:
+
+- **`imports: [Class1, Class2]`** — identifiers from the decorator config.
+- **JSX tag usage** — every `<dashed-tag />` literal inside the class body (across all methods, arrow functions, conditional expressions, nested JSX).
+
+Plain HTML / SVG tags (`<div>`, `<span>`, `<circle>`) are ignored — they're not subject to import validation. The validator then resolves each imported class identifier to its declared `@Component({ selector })` and compares.
+
+### What's reported, what's silent
+
+| Situation | Behaviour |
+|-----------|-----------|
+| Tag listed in `imports`, matches a declared selector | ✓ silent |
+| Tag's class declared elsewhere in the project but not imported here | **warning** with class name to add |
+| Tag not declared by any `@Component` in the project | **silent by default** — typically a cross-package element like `<router-link>` from `@flint/router`. Strict mode (via `validateJsxTags` directly) surfaces these too |
+
+### Limitations
+
+- **Static tag names only.** Dynamic JSX like `const Tag = condition ? A : B; <Tag />` isn't tracked — there's no resolvable identifier to look up.
+- **`imports` array must be a literal.** Spread (`imports: [...sharedList]`) and computed expressions can't be resolved statically.
+- **ESM aliases.** If you import `MyButton` under an alias (`import { MyButton as Btn }`) and pass `Btn` to `imports: [Btn]`, the validator looks for a class **named `Btn`** elsewhere in the project and won't find it. Use the original name in `imports`.
+- **Tagged templates** are validated **at runtime** via the existing template walker (already covered before this feature). Static JSX validation is build-time only and complements — it doesn't replace — the runtime check for `html\`\``.
+
+### Programmatic access
+
+```ts
+import { scanDirectory, validateJsxTags, formatIssue } from '@flint/jsx-codegen';
+
+const decls = scanDirectory('./src');
+const issues = validateJsxTags(decls);
+
+for (const issue of issues) {
+  console.warn(formatIssue(issue));
+}
+```
+
+Useful for CI gates that should fail on unregistered tags, or custom IDE diagnostics.
+
+---
+
 ## Limitations (current MVP)
 
-- **Dev validation against `imports: [...]`** runs only for tagged templates. JSX-rendered children aren't statically analyzed; misspelled tag names still throw at runtime (Custom Element won't upgrade).
 - **No HMR for `@Component` modules.** The Vite plugin does a full-page reload on changes to files containing `@Component` decorators (Custom Elements registry is a singleton — see [`@flint/vite` HMR section](/en/packages/vite/#why-full-reload)). Non-component code (services, signals, utils) gets standard Vite HMR.
 - **In-place patch for keyed JSX rebuilds inner children** while keeping the root element. If you need DOM identity for nested elements (a `<canvas>` inside a keyed `<li>`), wrap them as their own keyed item.
 

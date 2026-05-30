@@ -1,5 +1,5 @@
-import { resolve } from 'node:path';
-import { generate } from '@flint/jsx-codegen';
+import { relative, resolve } from 'node:path';
+import { generate, validateJsxTags } from '@flint/jsx-codegen';
 import type { JSXCodegenOptions } from './index.js';
 
 export interface ResolvedCodegen {
@@ -37,6 +37,27 @@ export function runCodegen(c: ResolvedCodegen, logger: (msg: string) => void): n
       logger(`  ${sel}:`);
       for (const d of list) logger(`    - ${d.className} (${d.filePath})`);
     }
+  }
+
+  // JSX static validation: every dashed JSX tag in a component's body must
+  // resolve to a class listed in its `imports: [...]`. Soft warnings — we
+  // log, never fail the build (tags from external packages legitimately
+  // can't be resolved by the scanner).
+  const issues = validateJsxTags(result.decls);
+  if (issues.length > 0) {
+    const notImported = issues.filter(i => i.reason === 'not-imported');
+    const unknown = issues.filter(i => i.reason === 'unknown');
+    if (notImported.length > 0) {
+      logger(`flint:codegen — ${notImported.length} JSX tag(s) used without imports declaration:`);
+      for (const i of notImported) {
+        const file = relative(c.src, i.component.filePath);
+        logger(`  <${i.tag}> in <${i.component.selector}> (${file}) — add ${i.owningClass} to imports: [...]`);
+      }
+    }
+    // Skip `unknown` warnings here — too noisy for typical projects with
+    // cross-package tags. Callers that want them can invoke validateJsxTags
+    // directly.
+    void unknown;
   }
   return result.decls.length;
 }
