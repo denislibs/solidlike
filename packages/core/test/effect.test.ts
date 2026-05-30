@@ -60,4 +60,40 @@ describe('cycle detection', () => {
     const a = signal(0);
     expect(() => effect(() => { a.value = a.value + 1; })).toThrow(/cycle/i);
   });
+
+  it('catches mutual effect cycles (A writes to B, B writes to A) via MAX_RERUNS', async () => {
+    // Without cross-wave rerunCount retention, mutual cycles bounce forever
+    // — each effect's counter would reset before reaching MAX_RERUNS.
+    const a = signal(0);
+    const b = signal(0);
+    let runs = 0;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let allLogs = '';
+    let logCount = 0;
+    try {
+      effect(() => { runs++; if (a.value < 100000) b.value = a.value + 1; });
+      effect(() => { runs++; if (b.value < 100000) a.value = b.value + 1; });
+      a.value = 1;
+      for (let i = 0; i < 500; i++) await Promise.resolve();
+      // Read mock state BEFORE mockRestore — restore clears `mock.calls`.
+      logCount = errSpy.mock.calls.length;
+      allLogs = errSpy.mock.calls.flat().map(String).join('|');
+    } finally {
+      errSpy.mockRestore();
+    }
+    // Without the fix, `runs` would explode into the millions. MAX_RERUNS
+    // = 100, so total runs stay bounded close to that.
+    expect(runs).toBeLessThan(1000);
+    expect(logCount).toBeGreaterThan(0);
+    expect(allLogs).toMatch(/cycle|re-run limit/i);
+  });
+
+  it('disposes the effect when its initial run throws (no leaked trackers)', () => {
+    const a = signal(0);
+    expect(() => effect(() => { void a.value; throw new Error('boom'); })).toThrow(/boom/);
+    // After the throw, writing to `a` must NOT throw again — if trackers
+    // had leaked, the orphaned effect's rerun would re-throw on every
+    // change to `a`.
+    expect(() => { a.value = 1; }).not.toThrow();
+  });
 });
