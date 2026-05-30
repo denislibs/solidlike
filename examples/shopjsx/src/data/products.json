@@ -1,0 +1,539 @@
+[
+  {
+    "id": "p-001",
+    "name": "Bluetooth наушники Nova X1",
+    "brand": "Nova",
+    "sku": "NV-X1-BLK",
+    "shortDescription": "Беспроводные наушники с активным шумоподавлением",
+    "description": "Беспроводные наушники с активным шумоподавлением и 30 часами автономной работы. Поддержка кодеков LDAC и AAC. Складная конструкция и чехол в комплекте.",
+    "price": 1299900,
+    "oldPrice": 1599900,
+    "categoryId": "audio",
+    "storeId": "store-aurora",
+    "images": [
+      "https://picsum.photos/seed/headphones/600/600",
+      "https://picsum.photos/seed/headphones-side/600/600",
+      "https://picsum.photos/seed/headphones-case/600/600"
+    ],
+    "specs": {
+      "Тип": "Накладные, закрытые",
+      "Шумоподавление": "Активное (ANC)",
+      "Время работы": "30 часов",
+      "Bluetooth": "5.3",
+      "Кодеки": "LDAC, AAC, SBC",
+      "Вес": "265 г"
+    },
+    "popularity": 92,
+    "rating": 4.7,
+    "reviewCount": 1245,
+    "inStock": true,
+    "createdAt": "2026-04-12T10:00:00Z"
+  },
+  {
+    "id": "p-002",
+    "name": "Колонка Echo Compact",
+    "brand": "Echo",
+    "sku": "EC-CMP-G",
+    "shortDescription": "Портативная Bluetooth-колонка с водозащитой",
+    "description": "Портативная Bluetooth-колонка с насыщенным звуком и водозащитой IPX7. Поддержка стерео-пары. Время работы до 18 часов.",
+    "price": 459900,
+    "categoryId": "audio",
+    "storeId": "store-aurora",
+    "images": [
+      "https://picsum.photos/seed/speaker/600/600",
+      "https://picsum.photos/seed/speaker-back/600/600"
+    ],
+    "specs": {
+      "Мощность": "20 Вт",
+      "Защита": "IPX7",
+      "Время работы": "18 часов",
+      "Bluetooth": "5.3",
+      "Стерео-пара": "Да"
+    },
+    "popularity": 78,
+    "rating": 4.5,
+    "reviewCount": 487,
+    "inStock": true,
+    "createdAt": "2026-03-20T10:00:00Z"
+  },
+  {
+    "id": "p-003",
+    "name": "Микрофон Studio Pro",
+    "brand": "AudioCraft",
+    "sku": "AC-SP-01",
+    "shortDescription": "Конденсаторный USB-микрофон для подкастов",
+    "description": "Конденсаторный USB-микрофон для подкастов и стриминга. Кардиоидная диаграмма направленности. Встроенный поп-фильтр и регулировка усиления.",
+    "price": 899900,
+    "oldPrice": 1099900,
+    "categoryId": "audio",
+    "storeId": "store-aurora",
+    "images": [
+      "https://picsum.photos/seed/microphone/600/600",
+      "https://picsum.photos/seed/microphone-base/600/600"
+    ],
+    "specs": {
+      "Тип": "Конденсаторный",
+      "Подключение": "USB-C",
+      "Частотный диапазон": "20 Гц – 20 кГц",
+      "Диаграмма направленности": "Кардиоида"
+    },
+    "popularity": 65,
+    "rating": 4.6,
+    "reviewCount": 213,
+    "inStock": false,
+    "createdAt": "2026-02-05T10:00:00Z"
+  },
+  {
+    "id": "p-101",
+    "name": "Смарт-часы Pulse 5",
+    "brand": "Pulse",
+    "sku": "PL-5-SLV",
+    "shortDescription": "AMOLED-часы с GPS, ЭКГ и мониторингом сна",
+    "description": "Смарт-часы с AMOLED-дисплеем, GPS, ЭКГ-датчиком и расширенным мониторингом сна. Совместимы с iOS 14+ и Android 9+. Зарядки хватает на 7 дней.",
+    "price": 1899900,
+    "categoryId": "wearables",
+    "storeId": "store-orbit",
+    "images": [
+      "https://picsum.photos/seed/smartwatch/600/600",
+      "https://picsum.photos/seed/smartwatch-strap/600/600",
+      "https://picsum.photos/seed/smartwatch-face/600/600"
+    ],
+    "specs": {
+      "Дисплей": "1.43\" AMOLED, 466×466",
+      "GPS": "Да, dual-band",
+      "Датчики": "ЭКГ, SpO2, пульс",
+      "Защита": "5 ATM",
+      "Время работы": "7 дней"
+    },
+    "popularity": 95,
+    "rating": 4.8,
+    "reviewCount": 2105,
+    "inStock": true,
+    "createdAt": "2026-04-25T10:00:00Z"
+  },
+  {
+    "id": "p-102",
+    "name": "Фитнес-браслет Lite",
+    "brand": "Pulse",
+    "sku": "PL-LT-BLU",
+    "shortDescription": "Тонкий трекер активности на 14 дней работы",
+    "description": "Базовый фитнес-трекер для подсчёта шагов, мониторинга пульса и сна. 14 дней автономной работы. Водонепроницаемый.",
+    "price": 349900,
+    "oldPrice": 449900,
+    "categoryId": "wearables",
+    "storeId": "store-orbit",
+    "images": [
+      "https://picsum.photos/seed/fitnessband/600/600"
+    ],
+    "specs": {
+      "Дисплей": "0.96\" AMOLED",
+      "Время работы": "14 дней",
+      "Защита": "5 ATM",
+      "Вес": "16 г"
+    },
+    "popularity": 70,
+    "rating": 4.4,
+    "reviewCount": 856,
+    "inStock": true,
+    "createdAt": "2026-01-10T10:00:00Z"
+  },
+  {
+    "id": "p-103",
+    "name": "AR-очки Vision One",
+    "brand": "Vision",
+    "sku": "VS-1-WHT",
+    "shortDescription": "Очки дополненной реальности с прозрачным OLED",
+    "description": "Очки дополненной реальности с прозрачным OLED-дисплеем. Распознавание жестов, голосовое управление. 4 часа автономии.",
+    "price": 7499900,
+    "categoryId": "wearables",
+    "storeId": "store-orbit",
+    "images": [
+      "https://picsum.photos/seed/glasses/600/600",
+      "https://picsum.photos/seed/glasses-side/600/600"
+    ],
+    "specs": {
+      "Дисплей": "Двойной OLED, FOV 60°",
+      "Вес": "62 г",
+      "Время работы": "4 часа",
+      "Совместимость": "iOS, Android, Windows"
+    },
+    "popularity": 58,
+    "rating": 4.2,
+    "reviewCount": 87,
+    "inStock": true,
+    "createdAt": "2026-04-30T10:00:00Z"
+  },
+  {
+    "id": "p-201",
+    "name": "Камера Lumen R5",
+    "brand": "Lumen",
+    "sku": "LM-R5-BLK",
+    "shortDescription": "Беззеркальная камера 24 МП с 4K видео",
+    "description": "Беззеркальная камера 24 МП с 4K-видео и стабилизацией матрицы. Гибридный автофокус с распознаванием лиц и глаз. Корпус с защитой от пыли и влаги.",
+    "price": 14999900,
+    "categoryId": "photo",
+    "storeId": "store-pixelcraft",
+    "images": [
+      "https://picsum.photos/seed/camera/600/600",
+      "https://picsum.photos/seed/camera-back/600/600",
+      "https://picsum.photos/seed/camera-top/600/600"
+    ],
+    "specs": {
+      "Матрица": "Full-frame, 24 МП",
+      "Видео": "4K@60fps, FHD@120fps",
+      "Стабилизация": "5-осевая в матрице",
+      "Автофокус": "Гибридный, 759 точек",
+      "Защита": "Пыле- и влагозащита"
+    },
+    "popularity": 88,
+    "rating": 4.9,
+    "reviewCount": 412,
+    "inStock": true,
+    "createdAt": "2026-03-15T10:00:00Z"
+  },
+  {
+    "id": "p-202",
+    "name": "Объектив 50mm f/1.4",
+    "brand": "Lumen",
+    "sku": "LM-50-14",
+    "shortDescription": "Светосильный портретный объектив",
+    "description": "Светосильный портретный объектив с тихим автофокусом и круглой диафрагмой из 11 лепестков. Идеален для портретов и съёмки в слабом свете.",
+    "price": 4299900,
+    "categoryId": "photo",
+    "storeId": "store-pixelcraft",
+    "images": [
+      "https://picsum.photos/seed/lens/600/600"
+    ],
+    "specs": {
+      "Фокусное": "50 мм",
+      "Диафрагма": "f/1.4 – f/16",
+      "Лепестки": "11",
+      "Минимальная дистанция": "0.45 м",
+      "Вес": "510 г"
+    },
+    "popularity": 72,
+    "rating": 4.8,
+    "reviewCount": 192,
+    "inStock": true,
+    "createdAt": "2026-02-22T10:00:00Z"
+  },
+  {
+    "id": "p-203",
+    "name": "Штатив Carbon X",
+    "brand": "Stedi",
+    "sku": "ST-CX-180",
+    "shortDescription": "Карбоновый штатив с шаровой головой",
+    "description": "Лёгкий карбоновый штатив с шаровой головой. Выдерживает нагрузку до 12 кг. Максимальная высота 180 см, минимальная — 18 см.",
+    "price": 1599900,
+    "categoryId": "photo",
+    "storeId": "store-pixelcraft",
+    "images": [
+      "https://picsum.photos/seed/tripod/600/600"
+    ],
+    "specs": {
+      "Материал": "Карбон 10x",
+      "Макс. высота": "180 см",
+      "Мин. высота": "18 см",
+      "Нагрузка": "12 кг",
+      "Вес": "1.4 кг"
+    },
+    "popularity": 55,
+    "rating": 4.5,
+    "reviewCount": 134,
+    "inStock": true,
+    "createdAt": "2026-01-30T10:00:00Z"
+  },
+  {
+    "id": "p-301",
+    "name": "Робот-пылесос CleanBot",
+    "brand": "CleanBot",
+    "sku": "CB-LDR-01",
+    "shortDescription": "LiDAR-пылесос с влажной уборкой",
+    "description": "Робот-пылесос с LiDAR-навигацией и режимом влажной уборки. 180 минут работы на одном заряде. Управление через приложение, поддержка карт квартир.",
+    "price": 3499900,
+    "oldPrice": 4299900,
+    "categoryId": "home",
+    "storeId": "store-lumiere",
+    "images": [
+      "https://picsum.photos/seed/robotvacuum/600/600",
+      "https://picsum.photos/seed/robotvacuum-app/600/600"
+    ],
+    "specs": {
+      "Навигация": "LiDAR + ToF",
+      "Время работы": "180 минут",
+      "Влажная уборка": "Да",
+      "Управление": "Приложение, голос",
+      "Контейнер": "550 мл"
+    },
+    "popularity": 84,
+    "rating": 4.6,
+    "reviewCount": 928,
+    "inStock": true,
+    "createdAt": "2026-04-01T10:00:00Z"
+  },
+  {
+    "id": "p-302",
+    "name": "Кофемашина Brew Master",
+    "brand": "BrewMaster",
+    "sku": "BM-PRO-02",
+    "shortDescription": "Автоматическая эспрессо со встроенным капучинатором",
+    "description": "Автоматическая кофемашина для эспрессо и капучино. Встроенный молочник, 12 рецептов в одно нажатие. Кофемолка с регулировкой помола.",
+    "price": 5299900,
+    "categoryId": "home",
+    "storeId": "store-lumiere",
+    "images": [
+      "https://picsum.photos/seed/coffeemaker/600/600",
+      "https://picsum.photos/seed/coffeemaker-frothing/600/600"
+    ],
+    "specs": {
+      "Давление": "19 бар",
+      "Резервуар": "1.8 л",
+      "Кофемолка": "Стальная, 12 ступеней",
+      "Капучинатор": "Автоматический",
+      "Программ": "12"
+    },
+    "popularity": 79,
+    "rating": 4.7,
+    "reviewCount": 612,
+    "inStock": true,
+    "createdAt": "2026-03-08T10:00:00Z"
+  },
+  {
+    "id": "p-303",
+    "name": "Очиститель воздуха AirPure",
+    "brand": "AirPure",
+    "sku": "AP-H13-X",
+    "shortDescription": "HEPA H13 + ионизация",
+    "description": "Очиститель воздуха с фильтром HEPA H13 и встроенной ионизацией. Индикатор качества воздуха. Тихий режим для сна — 24 дБ.",
+    "price": 1899900,
+    "categoryId": "home",
+    "storeId": "store-lumiere",
+    "images": [
+      "https://picsum.photos/seed/airpurifier/600/600"
+    ],
+    "specs": {
+      "Площадь": "до 60 м²",
+      "Фильтр": "HEPA H13 + угольный",
+      "Ионизация": "Да",
+      "Шум": "от 24 дБ",
+      "Управление": "Приложение, голос"
+    },
+    "popularity": 60,
+    "rating": 4.4,
+    "reviewCount": 287,
+    "inStock": false,
+    "createdAt": "2026-02-14T10:00:00Z"
+  },
+  {
+    "id": "p-401",
+    "name": "Игровая консоль Voxa Pro",
+    "brand": "Voxa",
+    "sku": "VX-PRO-1TB",
+    "shortDescription": "Топовая консоль 4K@120fps, SSD 1 ТБ",
+    "description": "Игровая консоль с поддержкой 4K@120fps и быстрым NVMe SSD на 1 ТБ. Контроллер с тактильной отдачей и адаптивными триггерами в комплекте.",
+    "price": 6499900,
+    "categoryId": "gaming",
+    "storeId": "store-arena",
+    "images": [
+      "https://picsum.photos/seed/console/600/600",
+      "https://picsum.photos/seed/console-controller/600/600",
+      "https://picsum.photos/seed/console-back/600/600"
+    ],
+    "specs": {
+      "Разрешение": "до 4K@120fps",
+      "Хранилище": "1 ТБ NVMe SSD",
+      "RAM": "16 ГБ GDDR6",
+      "Привод": "Ultra HD Blu-ray",
+      "Контроллер": "Адаптивные триггеры"
+    },
+    "popularity": 96,
+    "rating": 4.9,
+    "reviewCount": 3450,
+    "inStock": true,
+    "createdAt": "2026-04-18T10:00:00Z"
+  },
+  {
+    "id": "p-402",
+    "name": "Геймерская мышь Strike 8K",
+    "brand": "Strike",
+    "sku": "ST-8K-WL",
+    "shortDescription": "Сенсор 26K DPI, 8000Hz polling",
+    "description": "Геймерская беспроводная мышь с сенсором 26 000 DPI и polling rate 8000 Hz. Ультралёгкий корпус 58 г, оптические переключатели.",
+    "price": 1199900,
+    "oldPrice": 1499900,
+    "categoryId": "gaming",
+    "storeId": "store-arena",
+    "images": [
+      "https://picsum.photos/seed/gamingmouse/600/600",
+      "https://picsum.photos/seed/gamingmouse-side/600/600"
+    ],
+    "specs": {
+      "Сенсор": "26 000 DPI",
+      "Polling rate": "8000 Hz",
+      "Подключение": "USB-C, 2.4G, BT",
+      "Вес": "58 г",
+      "Время работы": "90 часов"
+    },
+    "popularity": 81,
+    "rating": 4.7,
+    "reviewCount": 729,
+    "inStock": true,
+    "createdAt": "2026-03-25T10:00:00Z"
+  },
+  {
+    "id": "p-403",
+    "name": "Механическая клавиатура K9",
+    "brand": "Strike",
+    "sku": "ST-K9-RGB",
+    "shortDescription": "Hot-swap, RGB, алюминиевый корпус",
+    "description": "Механическая клавиатура с hot-swap переключателями, индивидуальной RGB-подсветкой и алюминиевым корпусом. Шумо-демпфирующая прокладка.",
+    "price": 1599900,
+    "categoryId": "gaming",
+    "storeId": "store-arena",
+    "images": [
+      "https://picsum.photos/seed/keyboard/600/600"
+    ],
+    "specs": {
+      "Раскладка": "ANSI 75%",
+      "Switches": "Hot-swap, 3-pin",
+      "Подсветка": "RGB per-key",
+      "Корпус": "Алюминий 6063",
+      "Подключение": "USB-C"
+    },
+    "popularity": 73,
+    "rating": 4.6,
+    "reviewCount": 384,
+    "inStock": true,
+    "createdAt": "2026-02-28T10:00:00Z"
+  },
+  {
+    "id": "p-404",
+    "name": "Геймерское кресло Throne",
+    "brand": "Throne",
+    "sku": "TH-PRO-BLK",
+    "shortDescription": "Эргономичное кресло с поясничной поддержкой",
+    "description": "Эргономичное игровое кресло с регулируемыми подлокотниками и поясничной поддержкой. Обивка из дышащей экокожи. Нагрузка до 150 кг.",
+    "price": 4799900,
+    "categoryId": "gaming",
+    "storeId": "store-arena",
+    "images": [
+      "https://picsum.photos/seed/gamingchair/600/600"
+    ],
+    "specs": {
+      "Материал": "Экокожа, металл",
+      "Нагрузка": "до 150 кг",
+      "Регулировка": "Высота, наклон, подлокотники",
+      "Поддержка": "Поясничная подушка",
+      "Класс газлифта": "4"
+    },
+    "popularity": 62,
+    "rating": 4.4,
+    "reviewCount": 198,
+    "inStock": true,
+    "createdAt": "2026-01-20T10:00:00Z"
+  },
+  {
+    "id": "p-501",
+    "name": "Беспроводная зарядка 30W",
+    "brand": "Volt",
+    "sku": "VL-Q2-30",
+    "shortDescription": "Qi2 для телефона, наушников и часов",
+    "description": "Беспроводная зарядная станция 3-в-1 для телефона, наушников и часов. Поддержка Qi2 и MagSafe. Адаптер питания в комплекте.",
+    "price": 449900,
+    "categoryId": "accessories",
+    "storeId": "store-circuit",
+    "images": [
+      "https://picsum.photos/seed/charger/600/600",
+      "https://picsum.photos/seed/charger-stack/600/600"
+    ],
+    "specs": {
+      "Стандарт": "Qi2 + MagSafe",
+      "Мощность": "30 Вт суммарно",
+      "Устройства": "Телефон + часы + наушники",
+      "Длина кабеля": "1.5 м"
+    },
+    "popularity": 75,
+    "rating": 4.5,
+    "reviewCount": 462,
+    "inStock": true,
+    "createdAt": "2026-04-05T10:00:00Z"
+  },
+  {
+    "id": "p-502",
+    "name": "USB-C хаб Pro 8-в-1",
+    "brand": "Circuit",
+    "sku": "CR-HUB-8",
+    "shortDescription": "HDMI 4K, Ethernet, картридер, 100W PD",
+    "description": "Многофункциональный USB-C хаб 8-в-1: HDMI 4K@60Hz, Ethernet 1Gbps, SD/microSD, USB-A 3.2, USB-C Power Delivery 100 Вт.",
+    "price": 549900,
+    "categoryId": "accessories",
+    "storeId": "store-circuit",
+    "images": [
+      "https://picsum.photos/seed/usbhub/600/600"
+    ],
+    "specs": {
+      "HDMI": "4K@60Hz",
+      "Ethernet": "1 Gbps",
+      "USB-A": "3× USB 3.2",
+      "Картридер": "SD + microSD",
+      "PD": "100 Вт passthrough"
+    },
+    "popularity": 68,
+    "rating": 4.4,
+    "reviewCount": 311,
+    "inStock": true,
+    "createdAt": "2026-03-12T10:00:00Z"
+  },
+  {
+    "id": "p-503",
+    "name": "Монитор изогнутый 34” UWQHD",
+    "brand": "Prism",
+    "sku": "PR-34UW-165",
+    "shortDescription": "Игровой 165Hz HDR400 USB-C 90W",
+    "description": "Игровой изогнутый монитор 34” UWQHD (3440×1440) с частотой 165 Гц, HDR400 и USB-C 90W для подключения ноутбука. KVM-переключатель.",
+    "price": 8499900,
+    "categoryId": "accessories",
+    "storeId": "store-prism",
+    "images": [
+      "https://picsum.photos/seed/monitor/600/600",
+      "https://picsum.photos/seed/monitor-ports/600/600"
+    ],
+    "specs": {
+      "Диагональ": "34\"",
+      "Разрешение": "3440 × 1440",
+      "Частота": "165 Гц",
+      "HDR": "HDR400",
+      "Подключение": "HDMI 2.1, DP 1.4, USB-C 90W"
+    },
+    "popularity": 89,
+    "rating": 4.8,
+    "reviewCount": 521,
+    "inStock": true,
+    "createdAt": "2026-04-22T10:00:00Z"
+  },
+  {
+    "id": "p-504",
+    "name": "Power Bank 20000mAh",
+    "brand": "Volt",
+    "sku": "VL-PB-20K",
+    "shortDescription": "Тонкий аккумулятор с быстрой зарядкой 45W",
+    "description": "Тонкий аккумулятор 20000 мАч с быстрой зарядкой 45 Вт и тремя портами одновременно. Цифровой индикатор оставшегося заряда.",
+    "price": 379900,
+    "categoryId": "accessories",
+    "storeId": "store-circuit",
+    "images": [
+      "https://picsum.photos/seed/powerbank/600/600"
+    ],
+    "specs": {
+      "Ёмкость": "20 000 мАч",
+      "Мощность": "45 Вт PD",
+      "Порты": "USB-C × 2, USB-A",
+      "Индикатор": "Цифровой"
+    },
+    "popularity": 71,
+    "rating": 4.5,
+    "reviewCount": 408,
+    "inStock": true,
+    "createdAt": "2026-02-08T10:00:00Z"
+  }
+]

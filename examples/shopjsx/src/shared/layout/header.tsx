@@ -1,0 +1,206 @@
+import {
+  Component,
+  FlintElement,
+  signal,
+  inject,
+  effect,
+  derived,
+  Show,
+} from '@flint/core';
+import type { OnMount, OnUnmount } from '@flint/core';
+import { keyPressed } from '@flint/utils';
+import { CartService } from '~/features/cart/cart.service.js';
+import { FavoritesService } from '~/features/favorites/favorites.service.js';
+import { OrderService } from '~/features/orders/order.service.js';
+import { CatalogService } from '~/features/catalog/catalog.service.js';
+import { RouterService, RouterLink } from '@flint/router';
+import { CategoryMenu } from '~/features/categories/components/category-menu.js';
+import { UserMenu } from '~/features/auth/components/user-menu.js';
+
+@Component({
+  selector: 'app-header',
+  shadow: 'none',
+  imports: [CategoryMenu, UserMenu, RouterLink],
+})
+export class AppHeader extends FlintElement implements OnMount, OnUnmount {
+  #cart = inject(CartService);
+  #favorites = inject(FavoritesService);
+  #orders = inject(OrderService);
+  #catalog = inject(CatalogService);
+  #router = inject(RouterService);
+
+  #menuOpen = signal<boolean>(false);
+  #escapePressed = keyPressed('Escape');
+  #lastPath: string | null = null;
+
+  #catalogBtnClass = derived(() =>
+    this.#menuOpen.value
+      ? 'flex items-center gap-2 px-3 py-2 rounded-lg bg-brand-600 text-white font-medium text-sm transition'
+      : 'flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-sm transition',
+  );
+
+  #hasOrders = derived(() => this.#orders.activeOrdersCount.value > 0);
+  #hasFavorites = derived(() => this.#favorites.count.value > 0);
+  #hasCartItems = derived(() => this.#cart.count.value > 0);
+
+  onMount() {
+    document.addEventListener('click', this.#onDocClick);
+
+    effect(() => {
+      const path = this.#router.route.value?.path ?? null;
+      if (this.#lastPath !== null && path !== this.#lastPath) {
+        this.#menuOpen.value = false;
+      }
+      this.#lastPath = path;
+    });
+
+    effect(() => {
+      if (this.#escapePressed.value && this.#menuOpen.peek()) {
+        this.#menuOpen.value = false;
+      }
+    });
+  }
+
+  onUnmount() {
+    document.removeEventListener('click', this.#onDocClick);
+  }
+
+  #onDocClick = (e: MouseEvent) => {
+    if (!this.#menuOpen.peek()) return;
+    const target = e.target as Node | null;
+    if (target && this.contains(target)) return;
+    this.#menuOpen.value = false;
+  };
+
+  #toggleMenu = (e: MouseEvent) => {
+    e.stopPropagation();
+    this.#menuOpen.value = !this.#menuOpen.peek();
+  };
+
+  #closeMenu = () => {
+    this.#menuOpen.value = false;
+  };
+
+  #onSearchSubmit = (e: Event) => {
+    e.preventDefault();
+    void this.#router.push('/catalog');
+  };
+
+  render() {
+    return (
+      <header class="bg-white border-b border-slate-200 sticky top-0 z-30 relative">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex items-center gap-4">
+          <router-link
+            to="/"
+            class="flex items-center gap-2 font-bold text-lg text-slate-900 hover:text-brand-600 transition flex-shrink-0"
+          >
+            <span class="text-brand-600">⚡</span>
+            <span class="hidden sm:inline">Flint Shop</span>
+          </router-link>
+
+          <button onClick={this.#toggleMenu} class={this.#catalogBtnClass} type="button">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+            <span class="hidden sm:inline">Каталог</span>
+          </button>
+
+          <form onSubmit={this.#onSearchSubmit} class="flex-1 max-w-2xl">
+            <div class="relative">
+              <input
+                type="search"
+                placeholder="Найти товар..."
+                bind:value={this.#catalog.search}
+                class="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg text-sm bg-slate-50 focus:bg-white focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+              />
+              <svg
+                class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </div>
+          </form>
+
+          <nav class="flex items-center gap-1">
+            <router-link
+              to="/orders"
+              class="relative px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 transition flex flex-col items-center gap-0.5"
+            >
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2 3 7v10c0 1 1 2 2 2h14c1 0 2-1 2-2V7l-9-5z" />
+                <path d="M3 7l9 5 9-5" />
+              </svg>
+              <span class="hidden sm:inline text-[10px]">Заказы</span>
+              <Show when={this.#hasOrders}>
+                <span class="absolute top-0 right-1 bg-brand-600 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
+                  {this.#orders.activeOrdersCount}
+                </span>
+              </Show>
+            </router-link>
+
+            <router-link
+              to="/favorites"
+              class="relative px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 transition flex flex-col items-center gap-0.5"
+            >
+              <svg
+                class="w-5 h-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+              </svg>
+              <span class="hidden sm:inline text-[10px]">Избранное</span>
+              <Show when={this.#hasFavorites}>
+                <span class="absolute top-0 right-1 bg-rose-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
+                  {this.#favorites.count}
+                </span>
+              </Show>
+            </router-link>
+
+            <router-link
+              to="/cart"
+              class="relative px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 transition flex flex-col items-center gap-0.5"
+            >
+              <svg
+                class="w-5 h-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="9" cy="21" r="1" />
+                <circle cx="20" cy="21" r="1" />
+                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+              </svg>
+              <span class="hidden sm:inline text-[10px]">Корзина</span>
+              <Show when={this.#hasCartItems}>
+                <span class="absolute top-0 right-1 bg-brand-600 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
+                  {this.#cart.count}
+                </span>
+              </Show>
+            </router-link>
+
+            <user-menu />
+          </nav>
+        </div>
+
+        <Show when={this.#menuOpen}>
+          <category-menu onClosed={this.#closeMenu} />
+        </Show>
+      </header>
+    );
+  }
+}

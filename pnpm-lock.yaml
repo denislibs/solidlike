@@ -211,6 +211,43 @@ importers:
         specifier: ^5.5.0
         version: 5.9.3
 
+  examples/shopjsx:
+    dependencies:
+      '@flint/animations':
+        specifier: workspace:*
+        version: link:../../packages/animations
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@flint/forms':
+        specifier: workspace:*
+        version: link:../../packages/forms
+      '@flint/head':
+        specifier: workspace:*
+        version: link:../../packages/head
+      '@flint/portal':
+        specifier: workspace:*
+        version: link:../../packages/portal
+      '@flint/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+      '@flint/store':
+        specifier: workspace:*
+        version: link:../../packages/store
+      '@flint/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
+      valibot:
+        specifier: ^1.0.0
+        version: 1.4.0(typescript@5.9.3)
+    devDependencies:
+      '@flint/vite':
+        specifier: workspace:*
+        version: link:../../packages/vite
+      vite:
+        specifier: ^6.0.0
+        version: 6.4.2(@types/node@20.19.41)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.4)
+
   examples/todomvc:
     dependencies:
       '@flint/core':

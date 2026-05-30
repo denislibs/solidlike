@@ -1,0 +1,26 @@
+{
+  "name": "@flint/example-shopjsx",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@flint/animations": "workspace:*",
+    "@flint/core": "workspace:*",
+    "@flint/forms": "workspace:*",
+    "@flint/head": "workspace:*",
+    "@flint/portal": "workspace:*",
+    "@flint/router": "workspace:*",
+    "@flint/store": "workspace:*",
+    "@flint/utils": "workspace:*",
+    "valibot": "^1.0.0"
+  },
+  "devDependencies": {
+    "@flint/vite": "workspace:*",
+    "vite": "^6.0.0"
+  }
+}
