@@ -18,7 +18,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT ?? '5180', 10);
 const SESSION_SECRET = process.env.SESSION_SECRET ?? 'dev-secret-change-in-production-please';
 const CSRF_SECRET = process.env.CSRF_SECRET ?? 'csrf-dev-secret-change-in-production';
-const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5175';
+// Dev: reflect any origin. Credentialed CORS needs an explicit origin (not '*'),
+// so we echo back whatever the client sent. For prod, set FRONTEND_ORIGIN to a
+// CSV of allowed origins.
+const FRONTEND_ORIGINS = process.env.FRONTEND_ORIGIN
+  ? process.env.FRONTEND_ORIGIN.split(',').map(s => s.trim())
+  : null;
 
 const SQLiteStore = connectSqlite3(session);
 
@@ -26,8 +31,10 @@ const app = express();
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin === FRONTEND_ORIGIN) {
+  const allowed = origin && (FRONTEND_ORIGINS === null || FRONTEND_ORIGINS.includes(origin));
+  if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-csrf-token');
