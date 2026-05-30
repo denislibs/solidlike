@@ -12,6 +12,25 @@ export interface ComponentDecl {
   /** True if the class is exported (only exported classes can be imported
    *  into the generated .d.ts). */
   exported: boolean;
+  /** Class identifiers listed in `@Component({ imports: [...] })`. Used by
+   *  the JSX static validator to check that every dashed tag used in this
+   *  component's render() resolves to a registered selector. */
+  imports: string[];
+  /** Custom-element-named tags (containing a dash) referenced by JSX
+   *  literals in this class's render-related methods. Static lookup of
+   *  `JsxElement`/`JsxSelfClosingElement` opening identifiers with a
+   *  hyphen. Dynamic / computed tag names aren't tracked.
+   *
+   *  Tagged-template (`html\`...\``) usage is validated at runtime via the
+   *  existing template walker — this field only covers JSX. */
+  jsxTagsUsed: string[];
+}
+
+export interface JsxTagUse {
+  /** The tag name as it appears in source (e.g. `'my-button'`). */
+  tag: string;
+  /** Line number (1-indexed) in the source file where the tag opens. */
+  line: number;
 }
 
 const TS_EXTENSIONS: ReadonlySet<string> = new Set(['.ts', '.tsx']);
@@ -46,10 +65,18 @@ export function scanFile(filePath: string, source?: string): ComponentDecl[] {
       const decoratorList = ts.canHaveDecorators(node) ? ts.getDecorators(node) : undefined;
       if (decoratorList) {
         for (const dec of decoratorList) {
-          const sel = readSelector(dec);
-          if (sel !== null) {
+          const decoratorInfo = readComponentDecorator(dec);
+          if (decoratorInfo !== null) {
             const exported = hasExportModifier(node);
-            decls.push({ selector: sel, className, filePath, exported });
+            const jsxTagsUsed = collectJsxTags(node);
+            decls.push({
+              selector: decoratorInfo.selector,
+              className,
+              filePath,
+              exported,
+              imports: decoratorInfo.imports,
+              jsxTagsUsed,
+            });
             break; // one Component decorator per class
           }
         }
@@ -69,9 +96,15 @@ function hasExportModifier(node: ts.ClassDeclaration): boolean {
   return mods.some(m => m.kind === ts.SyntaxKind.ExportKeyword);
 }
 
-/** If `decorator` is a `@Component({ selector: '...' })` call, return the
- *  selector string. Otherwise return null. */
-function readSelector(dec: ts.Decorator): string | null {
+interface DecoratorInfo {
+  selector: string;
+  imports: string[];
+}
+
+/** If `decorator` is a `@Component({ selector: '...', imports?: [...] })` call,
+ *  return its statically-readable selector + imports class identifiers.
+ *  Otherwise return null. */
+function readComponentDecorator(dec: ts.Decorator): DecoratorInfo | null {
   const expr = dec.expression;
   if (!ts.isCallExpression(expr)) return null;
   // Decorator name: identifier check supports both `@Component(...)` and
@@ -82,22 +115,64 @@ function readSelector(dec: ts.Decorator): string | null {
   if (name !== 'Component') return null;
   const [arg] = expr.arguments;
   if (!arg || !ts.isObjectLiteralExpression(arg)) return null;
+
+  let selector: string | null = null;
+  const imports: string[] = [];
+
   for (const prop of arg.properties) {
     if (!ts.isPropertyAssignment(prop)) continue;
     const key = prop.name;
     const keyText = ts.isIdentifier(key) ? key.text
                   : ts.isStringLiteral(key) ? key.text
                   : null;
-    if (keyText !== 'selector') continue;
-    const init = prop.initializer;
-    if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
-      return init.text;
+    if (keyText === 'selector') {
+      const init = prop.initializer;
+      if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
+        selector = init.text;
+      }
+      // Non-literal selector (variable, expression) — can't statically resolve.
+    } else if (keyText === 'imports') {
+      const init = prop.initializer;
+      if (ts.isArrayLiteralExpression(init)) {
+        for (const el of init.elements) {
+          // Each entry should be an identifier (`MyButton`). Spread elements
+          // and computed expressions can't be resolved statically — skip.
+          if (ts.isIdentifier(el)) imports.push(el.text);
+        }
+      }
     }
-    // Non-literal selector (variable, expression) — can't statically resolve;
-    // emit a warning at the caller, skip this class.
-    return null;
   }
-  return null;
+
+  if (selector === null) return null;
+  return { selector, imports };
+}
+
+/** Walk every JSX literal in a class body (across all methods, including
+ *  arrow functions and nested expressions) and collect tag names that
+ *  contain a hyphen — i.e. Custom Element / Web Component tags. Standard
+ *  HTML / SVG tags are skipped: they aren't subject to import validation.
+ *
+ *  Only static tag names are tracked. Dynamic JSX like
+ *  `const T = mode === 'a' ? A : B; <T />` is ignored — there's no
+ *  resolvable identifier.
+ */
+function collectJsxTags(classNode: ts.ClassDeclaration): string[] {
+  const tags = new Set<string>();
+  function visit(node: ts.Node): void {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tagName = node.tagName;
+      // tagName can be an Identifier (uppercase = component in React land,
+      // lowercase = intrinsic), PropertyAccessExpression (`Foo.Bar`), or
+      // ThisExpression. We only care about lowercase identifiers with `-`.
+      if (ts.isIdentifier(tagName)) {
+        const t = tagName.text;
+        if (t.includes('-')) tags.add(t);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(classNode);
+  return [...tags];
 }
 
 /** Scan a directory tree for all `@Component({ selector })` declarations. */

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanFile, scanDirectory, findConflicts } from '../src/scan.js';
+import { validateJsxTags } from '../src/validate.js';
 
 const FIXTURES = join(fileURLToPath(import.meta.url), '..', 'fixtures');
 
@@ -14,6 +15,8 @@ describe('scanFile', () => {
         className: 'MyCard',
         filePath: join(FIXTURES, 'single.ts'),
         exported: true,
+        imports: [],
+        jsxTagsUsed: [],
       },
     ]);
   });
@@ -64,5 +67,59 @@ describe('findConflicts', () => {
   it('returns empty map when selectors are unique', () => {
     const filtered = scanDirectory(FIXTURES).filter(d => d.selector !== 'shared-tag');
     expect(findConflicts(filtered).size).toBe(0);
+  });
+});
+
+describe('scanFile — imports + JSX tags', () => {
+  it('captures imports class identifiers from @Component options', () => {
+    const found = scanFile(join(FIXTURES, 'with-jsx.tsx'));
+    expect(found).toHaveLength(1);
+    expect(found[0]!.imports).toEqual(['MyButton', 'MyIcon']);
+  });
+
+  it('captures dashed JSX tag names from the class body', () => {
+    const found = scanFile(join(FIXTURES, 'with-jsx.tsx'));
+    expect(found[0]!.jsxTagsUsed.sort()).toEqual(['my-button', 'my-icon']);
+  });
+
+  it('ignores plain HTML tags (no dash) and only collects custom elements', () => {
+    const found = scanFile(join(FIXTURES, 'with-jsx.tsx'));
+    expect(found[0]!.jsxTagsUsed).not.toContain('div');
+    expect(found[0]!.jsxTagsUsed).not.toContain('span');
+  });
+
+  it('defaults imports and jsxTagsUsed to [] for non-JSX components', () => {
+    const found = scanFile(join(FIXTURES, 'single.ts'));
+    expect(found[0]!.imports).toEqual([]);
+    expect(found[0]!.jsxTagsUsed).toEqual([]);
+  });
+});
+
+describe('validateJsxTags', () => {
+  it('reports `not-imported` when a tag is used without being in imports', () => {
+    const broken = scanFile(join(FIXTURES, 'missing-import.tsx'));
+    const decls = [...broken, ...scanFile(join(FIXTURES, 'declared-tags.ts'))];
+    const issues = validateJsxTags(decls);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      tag: 'my-button',
+      reason: 'not-imported',
+      owningClass: 'MyButton',
+    });
+    expect(issues[0]!.component.className).toBe('AppBroken');
+  });
+
+  it('passes when every used tag has its class in imports', () => {
+    const ok = scanFile(join(FIXTURES, 'with-jsx.tsx'));
+    const decls = [...ok, ...scanFile(join(FIXTURES, 'declared-tags.ts'))];
+    expect(validateJsxTags(decls)).toEqual([]);
+  });
+
+  it('reports `unknown` for tags whose class is nowhere in the project', () => {
+    // Same broken fixture, but without the declared-tags file in the set —
+    // <my-button> can't be resolved anywhere → unknown.
+    const issues = validateJsxTags(scanFile(join(FIXTURES, 'missing-import.tsx')));
+    const unknown = issues.filter(i => i.reason === 'unknown');
+    expect(unknown.map(i => i.tag).sort()).toEqual(['my-button', 'my-icon']);
   });
 });
