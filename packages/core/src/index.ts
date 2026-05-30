@@ -17,5 +17,6 @@ export type { ServiceToken, InjectOptions } from './inject.js';
 export { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRootInjector } from './injector.js';
 export type { Provider, ProviderEntry } from './injector.js';
 export { ref } from './ref.js';
+export { ErrorBoundary } from './error-boundary.js';
 export type { Signal, SignalOptions, SubscribeOptions, TemplateResult, TypeHint } from './types.js';
 export type { Ref, RefObject } from './ref.js';

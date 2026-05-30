@@ -177,7 +177,23 @@ export abstract class Component extends HTMLElement {
         try {
           rendered = this.render();
         } catch (err) {
-          rendered = this._buildErrorFallback(err);
+          // Dispatch a cancelable `flint:error` event before falling back —
+          // an ancestor `<error-boundary>` can listen for it, call
+          // `preventDefault()` to claim the error, and swap the visible
+          // subtree to a fallback. If nobody handles it, we render the
+          // local error placeholder as before.
+          const event = new CustomEvent('flint:error', {
+            detail: { error: err, source: this },
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+          });
+          this.dispatchEvent(event);
+          rendered = event.defaultPrevented
+            // Boundary took over — render nothing locally; it will swap our
+            // subtree out on the next microtask.
+            ? this._buildEmptyFallback()
+            : this._buildErrorFallback(err);
         }
         if (isTemplateResult(rendered)) {
           this.mounted = mount(root, rendered);
@@ -263,6 +279,14 @@ export abstract class Component extends HTMLElement {
       }
     }
     return html`<div style="padding:8px;border:1px solid #f88;background:#fee;color:#900;font:12px ui-monospace,monospace;border-radius:6px">⚠️ Render error in &lt;${tag}&gt;: ${message}</div>`;
+  }
+
+  /** When an ancestor `<error-boundary>` claims a render error via
+   *  `preventDefault()`, we still need to mount *something* locally — the
+   *  boundary will swap our subtree out on the next microtask. An empty
+   *  template is the cleanest placeholder. */
+  private _buildEmptyFallback(): TemplateResult {
+    return html``;
   }
 }
 
