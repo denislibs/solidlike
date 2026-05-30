@@ -35,21 +35,19 @@ export class TodoApp extends FlintElement {
         <todo-input onAdd={(e: CustomEvent<string>) => this.#store.add(e.detail)} />
 
         <Show when={this.#hasItems}>
-          {() => (
-            <div class={classes.toolbar!}>
-              <label class={classes.toggleAllLabel!}>
-                <input
-                  type="checkbox"
-                  class={classes.toggleAll!}
-                  checked={this.#store.allDone}
-                  onChange={() => this.#store.toggleAll()}
-                />
-                <span>Mark all complete</span>
-              </label>
-              <span class={classes.spacer!} />
-              <span class={classes.count!}>{this.#remainingLabel}</span>
-            </div>
-          )}
+          <div class={classes.toolbar!}>
+            <label class={classes.toggleAllLabel!}>
+              <input
+                type="checkbox"
+                class={classes.toggleAll!}
+                checked={this.#store.allDone}
+                onChange={() => this.#store.toggleAll()}
+              />
+              <span>Mark all complete</span>
+            </label>
+            <span class={classes.spacer!} />
+            <span class={classes.count!}>{this.#remainingLabel}</span>
+          </div>
         </Show>
 
         <todo-list />
