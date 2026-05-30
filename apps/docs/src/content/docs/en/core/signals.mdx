@@ -96,7 +96,10 @@ count.value = 2;
 
 ### Cleanup callbacks
 
-Pass a function to register a cleanup that runs *before the next execution* and on disposal:
+Return a function from the effect body and Flint will call it for you:
+
+- right **before the next run** (so listeners, timers and observers installed on the previous pass tear down before the new ones get installed)
+- **on disposal** (when the effect's owner component unmounts, or when the disposer returned by `effect()` is called)
 
 ```ts
 effect(() => {
@@ -104,6 +107,21 @@ effect(() => {
   return () => clearInterval(t);
 });
 ```
+
+The pattern composes naturally with reactive dependencies — re-bind any time a signal-derived target changes:
+
+```ts
+effect(() => {
+  const el = currentTarget.value;          // signal — re-run when target swaps
+  const handler = (e: Event) => log(e);
+  el.addEventListener('scroll', handler);
+  return () => el.removeEventListener('scroll', handler);
+});
+```
+
+If the cleanup itself throws, Flint logs it via `console.error` and continues — a broken cleanup never blocks the next run or other effects in the same batch. If the effect **body** throws, Flint discards the partial run; no cleanup is captured because the function never returned.
+
+Return values other than a function are silently ignored, so `effect(() => doSomething())` with a non-`void` return remains harmless.
 
 ### Inside components
 

@@ -68,6 +68,113 @@ export class ProductCard extends FlintElement implements OnRenderError {
 </TabItem>
 </Tabs>
 
+## Composable boundary: `<error-boundary>`
+
+`OnRenderError` — **per-component**: каждый компонент обрабатывает свой throw локально. Для **общего fallback'а на subtree** (например "если что-то внутри этой карточки упало, показать одно и то же error UI"), используйте встроенный `<error-boundary>`.
+
+Передаются два thunk'а: `content` производит защищённое subtree, `fallback` принимает пойманную ошибку и функцию `retry`.
+
+<Tabs syncKey="syntax">
+<TabItem label="JSX">
+
+```tsx
+import { ErrorBoundary } from '@flint/core';
+
+@Component({
+  selector: 'product-page',
+  shadow: 'none',
+  imports: [ErrorBoundary, ProductCard, ProductReviews],
+})
+class ProductPage extends FlintElement {
+  render() {
+    return (
+      <main>
+        <error-boundary
+          fallback={(err, retry) => (
+            <div class="error">
+              <p>Не удалось загрузить отзывы: {(err as Error).message}</p>
+              <button onClick={retry}>Повторить</button>
+            </div>
+          )}
+          content={() => <product-reviews product-id={this.id} />}
+        />
+        <product-card product-id={this.id} />
+      </main>
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Tagged template">
+
+```ts
+import { ErrorBoundary } from '@flint/core';
+
+@Component({
+  selector: 'product-page',
+  imports: [ErrorBoundary, ProductCard, ProductReviews],
+})
+class ProductPage extends FlintElement {
+  render() {
+    return html`
+      <main>
+        <error-boundary
+          .fallback=${(err, retry) => html`
+            <div class="error">
+              <p>Не удалось загрузить отзывы: ${(err as Error).message}</p>
+              <button @click=${retry}>Повторить</button>
+            </div>
+          `}
+          .content=${() => html`<product-reviews .productId=${this.id}></product-reviews>`}
+        ></error-boundary>
+        <product-card .productId=${this.id}></product-card>
+      </main>
+    `;
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### Что ловит
+
+Когда **любой потомок** Flint-компонента бросает в `render()`, он dispatch'ит cancelable `flint:error` CustomEvent, который bubbles. Ближайший `<error-boundary>` слушает этот event, вызывает `preventDefault()` чтобы забрать ошибку себе, и на следующем microtask свопит render-output на `fallback`.
+
+Также ловит **синхронные throws** изнутри самого `content()` thunk'а — полезно для guard-clause'ов типа `if (!data) throw new Error(...)` в pure expressions.
+
+### Почему thunk, а не children?
+
+С `shadow: 'none'` Flint заменяет light-DOM children при mount, так что мы не можем восстановить externally-projected children когда boundary takeover render'ом. `content` thunk даёт boundary'и явный контроль **когда** evaluate'ить (и re-evaluate'ить) защищённое subtree — включая при retry.
+
+### Вложенность
+
+Boundaries композируются естественно. Внутренний boundary выигрывает — он забирает ошибку через `stopPropagation()`, внешние не видят.
+
+```tsx
+<error-boundary fallback={pageLevelFallback} content={() => (
+  <error-boundary fallback={widgetFallback} content={() => <risky />} />
+)} />
+```
+
+Если `<risky>` падает, показывается только внутренний widget fallback. Внешний boundary не затронут.
+
+### Retry
+
+Функция `retry` переданная в fallback сбрасывает error-state boundary'и. Следующий render вызывает `content()` заново с нуля — свежие инстансы любых descendant-компонентов. Если корневая проблема устранена, subtree восстанавливается.
+
+### Boundary vs `OnRenderError` — что использовать
+
+| Нужда | Использовать |
+|-------|--------------|
+| Component-local fallback (recovery на уровне самого компонента) | `OnRenderError` |
+| Общий fallback для subtree из несвязанных компонентов | `<error-boundary>` |
+| Поймать ошибки из 3rd-party plugin-компонента который ты не контролируешь | `<error-boundary>` |
+| Production-уровень "App crashed, sorry screen" на корне | `<error-boundary>` |
+
+**Приоритет:** когда `render()` бросает, Flint сначала dispatch'ит `flint:error`. Если boundary забирает через `preventDefault()`, всё — `OnRenderError` на failing-компоненте **НЕ** вызывается. Если ни один boundary не забрал, `OnRenderError` отрабатывает как обычно (либо default banner если hook'а нет). Boundaries приоритетнее local fallbacks.
+
 ## Ошибки в реактивных thunk'ах
 
 Thunk внутри `${() => …}` (templates) / `{() => …}` (JSX) — это маленький рендер. Если он бросает:
