@@ -1,4 +1,5 @@
 import { transform as swcTransform } from '@swc/core';
+import { precompileJsxToTemplate } from './jsx-template-precompile.js';
 
 /**
  * Transform a TypeScript / TSX source through SWC.
@@ -12,6 +13,12 @@ import { transform as swcTransform } from '@swc/core';
  * We still go through esbuild for jsxImportSource — but only as a config
  * value; the actual JSX transform here goes through SWC in the same pass
  * as the decorator transform so we emit one cohesive ESM module per file.
+ *
+ * Two-pass for .tsx:
+ *   1. TypeScript AST pre-pass — fold compilable JSX subtrees into tagged
+ *      `_$html` templates (same runtime fast path as `html\`\``).
+ *   2. SWC main pass — TypeScript + decorators + jsx() factory for the
+ *      remaining JSX (PascalCase components, spread, etc.).
  */
 export interface SwcOpts {
   /** Source code as a string. */
@@ -20,6 +27,8 @@ export interface SwcOpts {
   filename: string;
   /** Production mode — minify + drop dev-only JSX info. */
   isProd: boolean;
+  /** Disable the JSX→template precompile pass. */
+  jsxTemplatePrecompile?: boolean;
 }
 
 export interface SwcOut {
@@ -29,7 +38,12 @@ export interface SwcOut {
 
 export async function transformWithSwc(opts: SwcOpts): Promise<SwcOut> {
   const isTsx = opts.filename.endsWith('.tsx');
-  const result = await swcTransform(opts.source, {
+  let source = opts.source;
+  if (isTsx && opts.jsxTemplatePrecompile !== false) {
+    const pre = precompileJsxToTemplate(source, opts.filename);
+    if (pre.transformed) source = pre.code;
+  }
+  const result = await swcTransform(source, {
     filename: opts.filename,
     sourceMaps: true,
     isModule: true,
