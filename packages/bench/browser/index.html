@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Flint browser bench</title>
+  <style>
+    body { font-family: monospace; padding: 1em; }
+    #host { position: absolute; left: -9999px; }
+  </style>
+</head>
+<body>
+  <h1>Flint keyed list benchmark — Chrome via Playwright</h1>
+  <pre id="status">Running…</pre>
+  <pre id="results">—</pre>
+  <div id="host"></div>
+  <script type="module" src="/keyed-runner.ts"></script>
+</body>
+</html>
