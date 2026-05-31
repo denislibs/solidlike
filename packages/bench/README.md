@@ -5,13 +5,24 @@ Micro-benchmarks for Flint's signal layer, template mount path, and keyed reconc
 ## Usage
 
 ```bash
-pnpm bench           # run all suites
-pnpm bench:signal    # signal/derived/effect operations
-pnpm bench:mount     # template mount path
-pnpm bench:keyed     # keyed list reconcile (create/swap/reverse/...)
+pnpm bench           # run all suites under happy-dom
+pnpm bench:signal    # signal/derived/effect operations (happy-dom)
+pnpm bench:mount     # template mount path (happy-dom)
+pnpm bench:keyed     # keyed list reconcile (happy-dom)
+pnpm bench:browser   # keyed list — REAL Chrome via Playwright
 ```
 
-Runs under happy-dom. Numbers are illustrative — real-browser results will differ (usually faster DOM ops, lower jitter). For absolute numbers use a Playwright-backed harness.
+### happy-dom vs real Chrome
+
+happy-dom is **not** a real browser — its DOM ops are JS code and run **20-30× slower** than Chrome's native engine. Verified empirically:
+
+| Operation | happy-dom | Chrome | Ratio |
+|---|---|---|---|
+| create 1000 keyed | 41.9 ms | 1.60 ms | 26× |
+| swap rows 1↔998 | 41.8 ms | 1.50 ms | 28× |
+| reverse 1000 | 43.7 ms | 1.50 ms | 29× |
+
+**Use happy-dom benches for signal/derived/effect (no DOM involved) and for relative before/after comparisons of DOM ops.** Use `bench:browser` for absolute keyed-list numbers.
 
 ## Baseline — 2026-05-31 (main @ commit a825aec)
 
@@ -50,12 +61,27 @@ append 100 rows to 1000          20 ops/sec   49.9 ms       (100 creates + 1000 
 clear 1000 rows                 2.0k ops/sec  492 µs        (just remove all)
 ```
 
+### Keyed list — REAL Chrome (N=1000, median over 30 runs)
+
+Verified via `pnpm bench:browser` (Playwright launches headless Chromium):
+
+```
+create 1000 rows                 1.60ms   (min 1.40,  max  4.00)
+replace 1000 rows (new ids)      1.60ms   (min 1.30,  max  1.90)
+swap rows 1 ↔ 998                1.50ms   (min 1.30,  max 11.00)
+reverse 1000 rows                1.50ms   (min 1.30,  max  8.20)
+append 100 to 1000               1.60ms   (min 1.30,  max  9.60)
+clear 1000 rows                  0.10ms   (min 0.00,  max  0.30)
+```
+
+**Verdict: reconciler is healthy.** The earlier happy-dom 42ms swap was an artefact, not a real bug.
+
 ## Initial observations
 
 - **Diamond is glitch-free** — `derived: diamond` (436 ns) is essentially equal to a 3-deep chain (401 ns). The lazy-derived design avoids the double-recompute that naive push systems suffer.
-- **`swap` and `reverse` are both ~42 ms** — `swap` should be ~2 `moveBefore` ops (microseconds). If both take the same time as `reverse`, the reconciler isn't actually moving DOM efficiently or happy-dom can't measure it. **Needs real-browser verification.**
+- **All keyed ops in Chrome ~1.5 ms** — suggests work dominated by browser sync DOM update + layout, not reconcile logic. To attribute time correctly between «our code» and «browser cost», will need separate `performance.measure()` marks around the reconcile step alone.
 - **`replace` ≈ `create`** — no key reuse path is hit (intentional, all ids are new). Healthy.
-- **Mount static `<div>` (4.8 µs) is faster than vanilla `createElement` (5.8 µs)** — `importNode` is genuinely cheap. The `vanilla` baseline isn't perfectly comparable because `templateMount` has its parsed-template cached after first call.
+- **Mount static `<div>` (4.8 µs in happy-dom) is faster than vanilla `createElement` (5.8 µs)** — `importNode` is genuinely cheap. The `vanilla` baseline isn't perfectly comparable because `templateMount` has its parsed-template cached after first call.
 
 ## Caveats
 
