@@ -61,20 +61,29 @@ append 100 rows to 1000          20 ops/sec   49.9 ms       (100 creates + 1000 
 clear 1000 rows                 2.0k ops/sec  492 µs        (just remove all)
 ```
 
-### Keyed list — REAL Chrome (N=1000, median over 30 runs)
+### Keyed list — Flint vs Solid in REAL Chrome (N=1000, median over 30 runs)
 
-Verified via `pnpm bench:browser` (Playwright launches headless Chromium):
+`pnpm bench:browser` boots Vite serving both runners + opens each in headless Chromium:
 
 ```
-create 1000 rows                 1.60ms   (min 1.40,  max  4.00)
-replace 1000 rows (new ids)      1.60ms   (min 1.30,  max  1.90)
-swap rows 1 ↔ 998                1.50ms   (min 1.30,  max 11.00)
-reverse 1000 rows                1.50ms   (min 1.30,  max  8.20)
-append 100 to 1000               1.60ms   (min 1.30,  max  9.60)
-clear 1000 rows                  0.10ms   (min 0.00,  max  0.30)
+name                              Flint        Solid    ratio
+─────────────────────────────────────────────────────────────────
+create 1000 rows                 1.60ms       0.60ms   2.67×
+replace 1000 rows (new ids)      1.60ms       0.80ms   2.00×
+swap rows 1 ↔ 998                1.50ms       0.10ms  15.00×  ⚠
+reverse 1000 rows                1.50ms       0.30ms   5.00×
+append 100 to 1000               1.50ms       0.10ms  15.00×  ⚠
+clear 1000 rows                  0.10ms       0.20ms   0.50×  ✓
 ```
 
-**Verdict: reconciler is healthy.** The earlier happy-dom 42ms swap was an artefact, not a real bug.
+(ratio = Flint / Solid; <1 = Flint faster)
+
+**Reconciler itself is healthy** (was suspected to be the bug after happy-dom showed 42ms — actually a happy-dom artefact). But the **per-mutation overhead is high**: every list update allocates a fresh `MountedItem[]` snapshot, builds a `Map<key>`, runs `sameShape` dispatch. Solid generates inline reconcile code per-call-site that knows there are no shape changes and just moves 2 nodes for `swap`.
+
+**Priority shift** for the optimisation plan:
+1. ~~#1 prop classification first~~ → **#2 inline keyed reconciler first** (15× gap on swap is the worst pain point)
+2. Then #1 prop classification for the mount-time gap (2.67×)
+3. #5 bulk dispose already wins — Solid actually slower at `clear`
 
 ## Initial observations
 

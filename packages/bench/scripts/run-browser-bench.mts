@@ -50,27 +50,46 @@ try {
   });
   page.on('pageerror', (err) => console.error('[page-err]', err.message));
 
-  await page.goto(url, { waitUntil: 'networkidle' });
-  console.log('Page loaded, waiting for results…');
+  async function runOne(path: string, label: string) {
+    const page = await browser.newPage();
+    page.on('console', (msg) => { if (msg.type() === 'error') console.error(`[${label}-err]`, msg.text()); });
+    page.on('pageerror', (err) => console.error(`[${label}-err]`, err.message));
+    await page.goto(url + path, { waitUntil: 'networkidle' });
+    console.log(`${label}: page loaded, waiting for results…`);
+    await page.waitForFunction(() => (window as any).__done__ === true, { timeout: 120_000 });
+    const r = await page.evaluate(() => (window as any).__results__);
+    await page.close();
+    return r as Array<{ name: string; medianMs: number; minMs: number; maxMs: number }>;
+  }
 
-  await page.waitForFunction(() => (window as any).__done__ === true, { timeout: 120_000 });
-
-  const results = await page.evaluate(() => (window as any).__results__);
+  const flintResults = await runOne('', 'flint');
+  const solidResults = await runOne('solid.html', 'solid');
   await browser.close();
 
-  console.log('\n┌─────────────────────────────────────────────────────────────────');
-  console.log('│ Keyed list — REAL CHROME (median over 30 runs)');
-  console.log('└─────────────────────────────────────────────────────────────────');
-  console.log(['name'.padEnd(28), 'median'.padStart(10), 'min'.padStart(10), 'max'.padStart(10)].join(''));
-  console.log('─'.repeat(58));
-  for (const r of results as Array<{ name: string; medianMs: number; minMs: number; maxMs: number }>) {
+  console.log('\n┌──────────────────────────────────────────────────────────────────────────');
+  console.log('│ Keyed list (N=1000) — Flint vs Solid in REAL Chrome — median over 30 runs');
+  console.log('└──────────────────────────────────────────────────────────────────────────');
+  const head = 'name'.padEnd(30) + 'Flint'.padStart(12) + 'Solid'.padStart(12) + 'ratio'.padStart(10);
+  console.log(head);
+  console.log('─'.repeat(head.length));
+  for (let i = 0; i < flintResults.length; i++) {
+    const f = flintResults[i]!;
+    const s = solidResults[i]!;
+    const ratio = (f.medianMs / s.medianMs).toFixed(2);
+    const ratioStr = ratio + '×';
+    const color =
+      f.medianMs <= s.medianMs * 1.05 ? '\x1b[32m' :
+      f.medianMs <= s.medianMs * 1.5 ? '' : '\x1b[33m';
     console.log(
-      r.name.padEnd(28) +
-      (r.medianMs.toFixed(2) + 'ms').padStart(10) +
-      (r.minMs.toFixed(2) + 'ms').padStart(10) +
-      (r.maxMs.toFixed(2) + 'ms').padStart(10),
+      color +
+      f.name.padEnd(30) +
+      (f.medianMs.toFixed(2) + 'ms').padStart(12) +
+      (s.medianMs.toFixed(2) + 'ms').padStart(12) +
+      ratioStr.padStart(10) +
+      '\x1b[0m',
     );
   }
+  console.log('\n  ratio = Flint / Solid  (1.00× = equal, <1 = Flint faster, >1 = Solid faster)\n');
 } finally {
   cleanup();
 }
