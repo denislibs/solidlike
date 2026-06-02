@@ -300,6 +300,12 @@ importers:
 
   packages/core: {}
 
+  packages/dom-runtime:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/forms:
     dependencies:
       '@flint/core':
@@ -327,6 +333,12 @@ importers:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
+
+  packages/jsx-compiler:
+    dependencies:
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40
 
   packages/portal:
     dependencies:
@@ -366,6 +378,9 @@ importers:
       '@flint/jsx-codegen':
         specifier: workspace:*
         version: link:../jsx-codegen
+      '@flint/jsx-compiler':
+        specifier: workspace:*
+        version: link:../jsx-compiler
       '@swc/core':
         specifier: ^1.15.40
         version: 1.15.40

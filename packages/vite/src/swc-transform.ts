@@ -1,5 +1,6 @@
 import { transform as swcTransform } from '@swc/core';
 import { precompileJsxToTemplate } from './jsx-template-precompile.js';
+import { compile as compileDomRuntime } from '@flint/jsx-compiler';
 
 /**
  * Transform a TypeScript / TSX source through SWC.
@@ -10,16 +11,19 @@ import { precompileJsxToTemplate } from './jsx-template-precompile.js';
  * esbuild as a syntax error in the browser. SWC supports the 2022-03 spec
  * and the only mature transformer that does.
  *
- * We still go through esbuild for jsxImportSource — but only as a config
- * value; the actual JSX transform here goes through SWC in the same pass
- * as the decorator transform so we emit one cohesive ESM module per file.
+ * Two JSX modes:
+ *   - 'template' (default): folds JSX subtrees into `_$html` tagged-template
+ *     literals → @flint/template runtime path. No package additions, full
+ *     backwards compat.
+ *   - 'dom-runtime': compiles JSX into specialised imperative DOM code calling
+ *     @flint/dom-runtime helpers (`_$template`, `_$insert`, `_$className`, ...).
+ *     Solid-grade fast path; requires the @flint/dom-runtime package at
+ *     runtime.
  *
- * Two-pass for .tsx:
- *   1. TypeScript AST pre-pass — fold compilable JSX subtrees into tagged
- *      `_$html` templates (same runtime fast path as `html\`\``).
- *   2. SWC main pass — TypeScript + decorators + jsx() factory for the
- *      remaining JSX (PascalCase components, spread, etc.).
+ * SWC always runs as the final stage to handle Stage-3 decorators + TS.
  */
+export type JsxMode = 'template' | 'dom-runtime';
+
 export interface SwcOpts {
   /** Source code as a string. */
   source: string;
@@ -29,6 +33,8 @@ export interface SwcOpts {
   isProd: boolean;
   /** Disable the JSX→template precompile pass. */
   jsxTemplatePrecompile?: boolean;
+  /** JSX compilation target. Default: 'template'. */
+  jsxMode?: JsxMode;
 }
 
 export interface SwcOut {
@@ -39,10 +45,22 @@ export interface SwcOut {
 export async function transformWithSwc(opts: SwcOpts): Promise<SwcOut> {
   const isTsx = opts.filename.endsWith('.tsx');
   let source = opts.source;
-  if (isTsx && opts.jsxTemplatePrecompile !== false) {
-    const pre = precompileJsxToTemplate(source, opts.filename);
-    if (pre.transformed) source = pre.code;
+  const mode: JsxMode = opts.jsxMode ?? 'template';
+
+  if (isTsx) {
+    if (mode === 'dom-runtime') {
+      // New pipeline: emit imperative DOM code → @flint/dom-runtime helpers.
+      // The remaining JSX (if any — fragments inside non-compilable subtrees)
+      // still falls through SWC's react transform as a runtime jsx() fallback.
+      const pre = compileDomRuntime(source);
+      if (pre.transformed) source = pre.code;
+    } else if (opts.jsxTemplatePrecompile !== false) {
+      // Default pipeline: fold JSX subtrees into `_$html` tagged templates.
+      const pre = precompileJsxToTemplate(source, opts.filename);
+      if (pre.transformed) source = pre.code;
+    }
   }
+
   const result = await swcTransform(source, {
     filename: opts.filename,
     sourceMaps: true,
