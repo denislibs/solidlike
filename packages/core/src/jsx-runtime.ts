@@ -237,4 +237,30 @@ export namespace JSX {
     & HTMLElementAttributeMap
     & SVGElementAttributeMap
     & { [K in keyof CustomElements]: FlintProps<CustomElements[K]> };
+
+  /**
+   * How TypeScript derives props for `<UpperCase />` elements in JSX. By
+   * default it uses the second type-arg (P) which TypeScript fills in for
+   * function-components and React-style class components. We override for
+   * **Flint component classes** — when `Tag` is a class with `input()`
+   * fields, we extract a `FlintProps<InstanceType>` shape so `<MyCard
+   * title={x} count={5}/>` validates the same way `<my-card>` does via the
+   * kebab IntrinsicElements path.
+   *
+   * Function-components (Show, For, user functions) fall through to `P`
+   * — TypeScript already takes their props from the function signature.
+   *
+   *     class MyCard extends FlintElement {
+   *       title = input<string>('hi');
+   *       count = input.required<number>();
+   *     }
+   *     <MyCard title="ok" count={5} />     // ✓
+   *     <MyCard title={42}/>                // TS error: title expects string
+   *     <MyCard count={5} />                // ✓
+   *     <MyCard title="ok" />               // TS error: count is required
+   */
+  export type LibraryManagedAttributes<C, P> =
+    C extends abstract new (...args: never[]) => infer Inst
+      ? FlintProps<Inst>
+      : P;
 }

@@ -1,4 +1,5 @@
 export { signal, derived, effect, untrack } from './signal.js';
+export { isSignal } from './utils.js';
 export { store } from './store.js';
 export { resource } from './resource.js';
 export type { Resource, ResourceOptions } from './resource.js';
