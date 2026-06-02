@@ -23,5 +23,7 @@ export {
 } from './setters.js';
 export { _$on } from './events.js';
 export { _$ref } from './refs.js';
+export { _$use } from './use.js';
+export { _$spread } from './spread.js';
 export { _$mapArray } from './map-array.js';
 export { _$createComponent } from './component.js';

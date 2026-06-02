@@ -25,6 +25,7 @@ const LOCAL = {
   effect: '_$e',
   className: '_$c',
   setAttr: '_$a',
+  setAttrNS: '_$ans',
   setProp: '_$p',
   setBool: '_$b',
   style: '_$s',
@@ -32,6 +33,8 @@ const LOCAL = {
   classList: '_$cl',
   on: '_$on',
   ref: '_$ref',
+  use: '_$use',
+  spread: '_$spread',
   mapArray: '_$ma',
   createComponent: '_$cc',
 };
@@ -70,6 +73,40 @@ const PROPERTY_ATTRS = new Set([
   'value', 'checked', 'selected', 'innerHTML', 'textContent',
 ]);
 
+/**
+ * React-style aliases. Authors writing JSX from React/Preact background expect
+ * these names; we map them to standard HTML at compile time so authors don't
+ * need to learn Flint-specific conventions. Subset of dom-expressions Aliases.
+ */
+const PROP_ALIASES = new Map<string, string>([
+  ['className', 'class'],
+  ['htmlFor', 'for'],
+]);
+
+/**
+ * SVG tag names — mixed case included (`linearGradient`, `foreignObject`,
+ * `feGaussianBlur`...). Used to opt out of PascalCase = component check
+ * when inside an SVG context.
+ */
+const SVG_ELEMENTS = new Set([
+  'svg', 'animate', 'animateMotion', 'animateTransform', 'circle', 'clipPath',
+  'defs', 'desc', 'ellipse', 'feBlend', 'feColorMatrix', 'feComponentTransfer',
+  'feComposite', 'feConvolveMatrix', 'feDiffuseLighting', 'feDisplacementMap',
+  'feDistantLight', 'feDropShadow', 'feFlood', 'feFuncA', 'feFuncB', 'feFuncG',
+  'feFuncR', 'feGaussianBlur', 'feImage', 'feMerge', 'feMergeNode',
+  'feMorphology', 'feOffset', 'fePointLight', 'feSpecularLighting',
+  'feSpotLight', 'feTile', 'feTurbulence', 'filter', 'foreignObject', 'g',
+  'image', 'line', 'linearGradient', 'marker', 'mask', 'metadata', 'mpath',
+  'path', 'pattern', 'polygon', 'polyline', 'radialGradient', 'rect', 'set',
+  'stop', 'switch', 'symbol', 'text', 'textPath', 'tspan', 'use', 'view',
+]);
+
+/** SVG attributes that need `setAttributeNS` with xlink namespace. */
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
+function isXlinkAttr(name: string): boolean {
+  return name.startsWith('xlink:');
+}
+
 export interface CompileOptions {
   module?: string;     // default '@flint/dom-runtime'
   filename?: string;   // for error messages and source maps later
@@ -89,7 +126,10 @@ interface Edit {
 interface CompileCtx {
   source: string;
   edits: Edit[];
-  templates: Map<string, string>;       // html → tmplName
+  /** key = isSvgFlag + '\0' + html. Maps to generated tmpl variable name. */
+  templates: Map<string, string>;
+  /** tmplName → metadata for the emit phase. */
+  templateMeta: Map<string, { html: string; isSvg: boolean }>;
   helpersUsed: Set<keyof typeof LOCAL>;
   freshId: number;
   module: string;
@@ -114,6 +154,7 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
     source,
     edits: [],
     templates: new Map(),
+    templateMeta: new Map(),
     helpersUsed: new Set(),
     freshId: 0,
     module: options.module ?? HELPER_IMPORT,
@@ -208,26 +249,32 @@ function tryCompileJsxRoot(node: any, ctx: CompileCtx): string | null {
   if (node.type === 'JSXElement') {
     const tagName = getJsxTagName(node.opening?.name);
     if (!tagName) return null;
-    if (isPascalCase(tagName)) {
+    // SVG elements use mixed case (linearGradient, foreignObject) — opt out
+    // of the PascalCase = function-component interpretation for them.
+    const isSvg = SVG_ELEMENTS.has(tagName);
+    if (isPascalCase(tagName) && !isSvg) {
       return compilePascalCaseElement(node, tagName, ctx);
     }
-    return compileIntrinsicElement(node, tagName, ctx);
+    return compileIntrinsicElement(node, tagName, ctx, isSvg);
   }
 
   return null;
 }
 
-function compileIntrinsicElement(node: any, tagName: string, ctx: CompileCtx): string | null {
+function compileIntrinsicElement(node: any, tagName: string, ctx: CompileCtx, isSvg = false): string | null {
   // Phase 1: serialise the static skeleton + collect dynamic ops
   const skeleton = new SkeletonBuilder();
   const ops: Op[] = [];
-  if (!serializeIntrinsicInto(node, tagName, skeleton, ops, ctx, [])) return null;
+  if (!serializeIntrinsicInto(node, tagName, skeleton, ops, ctx, [], isSvg)) return null;
 
-  // Phase 2: build template at module level
+  // Phase 2: build template at module level. Key by `<isSVG> <html>`
+  // so an HTML `<svg>...</svg>` and an SVG-rooted template don't collide.
   const html = skeleton.toString();
-  const tmplName = ctx.templates.get(html) ?? (() => {
+  const key = (isSvg ? '1' : '0') + ' ' + html;
+  const tmplName = ctx.templates.get(key) ?? (() => {
     const name = `_$tmpl${ctx.templates.size}`;
-    ctx.templates.set(html, name);
+    ctx.templates.set(key, name);
+    ctx.templateMeta.set(name, { html, isSvg });
     return name;
   })();
   ctx.helpersUsed.add('template');
@@ -247,9 +294,10 @@ function buildPropsObject(node: any, ctx: CompileCtx): string | null {
   const entries: string[] = [];
   const attrs = node.opening?.attributes ?? [];
   for (const a of attrs) {
-    if (a.type === 'JSXSpreadAttribute') {
-      // For PascalCase only, we let spread go through Object.assign
-      const exprSrc = ctx.source.slice(a.argument.span.start - ctx.spanBase, a.argument.span.end - ctx.spanBase);
+    if (a.type === 'JSXSpreadAttribute' || a.type === 'SpreadElement') {
+      const arg = a.argument ?? a.arguments;
+      if (!arg) return null;
+      const exprSrc = ctx.source.slice(arg.span.start - ctx.spanBase, arg.span.end - ctx.spanBase);
       entries.push(`...${exprSrc}`);
       continue;
     }
@@ -297,17 +345,38 @@ function serializeIntrinsicInto(
   ops: Op[],
   ctx: CompileCtx,
   path: string[],
+  isSvg = false,
 ): boolean {
   const isCustomElement = tagName.includes('-');
   sk.push(`<${tagName}`);
 
   const attrs = node.opening?.attributes ?? node.attributes ?? [];
+  // Pending spreads — emitted after all named attrs so explicit overrides come last
+  const spreadExprs: string[] = [];
   for (const a of attrs) {
-    if (a.type === 'JSXSpreadAttribute') {
-      // spread on intrinsic = not supported in v0
-      return false;
+    // SWC types JSX spreads as `SpreadElement` with `arguments` field
+    // (not `JSXSpreadAttribute` with `argument` like Babel)
+    if (a.type === 'JSXSpreadAttribute' || a.type === 'SpreadElement') {
+      const arg = a.argument ?? a.arguments;
+      if (!arg) return false;
+      const exprSrc = ctx.source.slice(
+        arg.span.start - ctx.spanBase,
+        arg.span.end - ctx.spanBase,
+      );
+      spreadExprs.push(exprSrc);
+      continue;
     }
-    if (!serializeAttribute(a, tagName, isCustomElement, sk, ops, ctx, path)) return false;
+    if (!serializeAttribute(a, tagName, isCustomElement, isSvg, sk, ops, ctx, path)) return false;
+  }
+  // After named attrs are wired, push spread ops (one per spread, in source order)
+  for (const exprSrc of spreadExprs) {
+    ctx.helpersUsed.add('spread');
+    ctx.helpersUsed.add('effect');
+    ops.push({
+      path: path.slice(),
+      reactive: true,
+      emit: (ref) => `${LOCAL.spread}(${ref}, ${exprSrc})`,
+    });
   }
   sk.push('>');
 
@@ -317,7 +386,7 @@ function serializeIntrinsicInto(
   }
 
   const children = node.children ?? [];
-  if (!serializeChildren(children, sk, ops, ctx, path)) return false;
+  if (!serializeChildren(children, sk, ops, ctx, path, isSvg)) return false;
   if (!HTML_VOID.has(tagName)) sk.push(`</${tagName}>`);
   return true;
 }
@@ -326,13 +395,18 @@ function serializeAttribute(
   a: any,
   tagName: string,
   isCustomElement: boolean,
+  isSvg: boolean,
   sk: SkeletonBuilder,
   ops: Op[],
   ctx: CompileCtx,
   path: string[],
 ): boolean {
-  const rawName = getJsxAttrName(a.name);
+  let rawName = getJsxAttrName(a.name);
   if (!rawName) return false;
+  // React-compat aliases (htmlFor → for, className → class)
+  const aliased = PROP_ALIASES.get(rawName);
+  if (aliased) rawName = aliased;
+
   const val = getJsxAttrValue(a, ctx);
 
   // Static value → bake into template
@@ -345,13 +419,41 @@ function serializeAttribute(
     return true;
   }
 
+  // /*@once*/ comment marker in source before the expression — skip reactive wrap
+  const isOnce = val.isOnce === true;
+
+  // Static-object detection for `style={{...}}` — emit into template's style attr
+  if (val.kind === 'dyn' && rawName === 'style' && val.staticObject) {
+    const css = serializeStyleObject(val.staticObject);
+    if (css !== null) {
+      sk.push(` style="${escapeAttr(css)}"`);
+      return true;
+    }
+  }
+
   // Dynamic: choose right setter helper. The emitter receives a `ref` string
   // that resolves to the element in the cloned fragment.
   const dyn = val.value;
-  const op = classifyAttrDynamic(rawName, tagName, isCustomElement, dyn, ctx);
+  const op = classifyAttrDynamic(rawName, tagName, isCustomElement, isSvg, dyn, ctx);
   if (!op) return false;
-  ops.push({ path: path.slice(), emit: op.emit, reactive: op.reactive });
+  ops.push({
+    path: path.slice(),
+    emit: op.emit,
+    // /*@once*/ overrides reactivity — emit a single non-wrapped call
+    reactive: isOnce ? false : op.reactive,
+  });
   return true;
+}
+
+/** Try to serialise an object-literal style expression into a CSS string. */
+function serializeStyleObject(props: { key: string; value: string }[]): string | null {
+  // Hyphenate camelCase keys: backgroundColor → background-color
+  const parts: string[] = [];
+  for (const p of props) {
+    const cssKey = p.key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+    parts.push(`${cssKey}:${p.value}`);
+  }
+  return parts.join(';');
 }
 
 interface AttrEmit { emit: (ref: string) => string; reactive: boolean }
@@ -360,6 +462,7 @@ function classifyAttrDynamic(
   rawName: string,
   tagName: string,
   isCustomElement: boolean,
+  isSvg: boolean,
   expr: string,
   ctx: CompileCtx,
 ): AttrEmit | null {
@@ -380,7 +483,26 @@ function classifyAttrDynamic(
     ctx.helpersUsed.add('on');
     return { reactive: false, emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr});` };
   }
-  // bind:value, style:--var, attr:foo, prop:foo, classList — not yet
+  // xlink:href, xlink:title etc. — setAttributeNS with xlink namespace
+  if (isXlinkAttr(rawName)) {
+    const sub = rawName.slice(6);
+    ctx.helpersUsed.add('setAttrNS');
+    ctx.helpersUsed.add('effect');
+    return {
+      reactive: true,
+      emit: (ref) => `${LOCAL.setAttrNS}(${ref}, ${JSON.stringify(XLINK_NS)}, ${JSON.stringify(sub)}, ${expr})`,
+    };
+  }
+  // use:directive — `use:foo={arg}` → _$use(foo, el, () => arg)
+  if (rawName.startsWith('use:')) {
+    const directiveName = rawName.slice(4);
+    ctx.helpersUsed.add('use');
+    return {
+      reactive: false,
+      emit: (ref) => `${LOCAL.use}(${directiveName}, ${ref}, () => (${expr}));`,
+    };
+  }
+  // bind:value, style:--var, attr:foo, prop:foo, classList
   if (rawName.includes(':')) {
     if (rawName === 'class:list' || rawName === 'classList') {
       ctx.helpersUsed.add('classList');
@@ -449,6 +571,7 @@ function serializeChildren(
   ops: Op[],
   ctx: CompileCtx,
   path: string[],
+  isSvg = false,
 ): boolean {
   let childIdx = 0;
   for (const c of children) {
@@ -478,7 +601,9 @@ function serializeChildren(
     if (c.type === 'JSXElement') {
       const tag = getJsxTagName(c.opening?.name);
       if (!tag) return false;
-      if (isPascalCase(tag)) {
+      const childIsSvg = isSvg || SVG_ELEMENTS.has(tag);
+      // Function-component only outside SVG context (linearGradient etc. are SVG)
+      if (isPascalCase(tag) && !childIsSvg) {
         // Insert as expression — `_$createComponent(...)`
         const expr = compilePascalCaseElement(c, tag, ctx);
         if (!expr) return false;
@@ -494,13 +619,13 @@ function serializeChildren(
         continue;
       }
       // Intrinsic child — inline serialise
-      if (!serializeIntrinsicInto(c, tag, sk, ops, ctx, [...path, ...childPathToRef(childIdx)])) return false;
+      if (!serializeIntrinsicInto(c, tag, sk, ops, ctx, [...path, ...childPathToRef(childIdx)], childIsSvg)) return false;
       childIdx++;
       continue;
     }
     if (c.type === 'JSXFragment') {
       // Inline fragment children at current position
-      if (!serializeChildren(c.children ?? [], sk, ops, ctx, path)) return false;
+      if (!serializeChildren(c.children ?? [], sk, ops, ctx, path, isSvg)) return false;
       continue;
     }
     return false;
@@ -590,11 +715,17 @@ function applyEdits(ctx: CompileCtx): string {
 
   // Inject import + template hoists at top
   const importStmt = buildImportStatement(ctx);
-  const templateDecls = Array.from(ctx.templates.entries())
-    .map(([html, name]) => `const ${name} = /* @__PURE__ */ ${LOCAL.template}(${JSON.stringify(html)});`)
-    .join('\n');
+  const templateDecls: string[] = [];
+  for (const [name, meta] of ctx.templateMeta) {
+    const args = meta.isSvg
+      ? `${JSON.stringify(meta.html)}, true`
+      : JSON.stringify(meta.html);
+    templateDecls.push(
+      `const ${name} = /* @__PURE__ */ ${LOCAL.template}(${args});`,
+    );
+  }
 
-  return `${importStmt}\n${templateDecls}\n${out}`;
+  return `${importStmt}\n${templateDecls.join('\n')}\n${out}`;
 }
 
 function buildImportStatement(ctx: CompileCtx): string {
@@ -611,6 +742,7 @@ function humanName(k: keyof typeof LOCAL): string {
     case 'effect':          return '_$effect';
     case 'className':       return '_$className';
     case 'setAttr':         return '_$setAttr';
+    case 'setAttrNS':       return '_$setAttrNS';
     case 'setProp':         return '_$setProp';
     case 'setBool':         return '_$setBool';
     case 'style':           return '_$style';
@@ -618,6 +750,8 @@ function humanName(k: keyof typeof LOCAL): string {
     case 'classList':       return '_$classList';
     case 'on':              return '_$on';
     case 'ref':             return '_$ref';
+    case 'use':             return '_$use';
+    case 'spread':          return '_$spread';
     case 'mapArray':        return '_$mapArray';
     case 'createComponent': return '_$createComponent';
   }
@@ -643,6 +777,10 @@ function getJsxAttrName(name: any): string | null {
 interface AttrVal {
   kind: 'boolean' | 'string' | 'dyn';
   value: string;
+  /** Set when /*@once*\/ comment leads the expression — skip reactive wrap. */
+  isOnce?: boolean;
+  /** Set when expression is a static object literal — for `style={{...}}`. */
+  staticObject?: { key: string; value: string }[];
 }
 
 function getJsxAttrValue(a: any, ctx: CompileCtx): AttrVal {
@@ -654,9 +792,41 @@ function getJsxAttrValue(a: any, ctx: CompileCtx): AttrVal {
     // inline string/number literal → static
     if (e.type === 'StringLiteral') return { kind: 'string', value: e.value };
     if (e.type === 'NumericLiteral') return { kind: 'string', value: String(e.value) };
-    return { kind: 'dyn', value: ctx.source.slice(e.span.start - ctx.spanBase, e.span.end - ctx.spanBase) };
+    const exprSrc = ctx.source.slice(e.span.start - ctx.spanBase, e.span.end - ctx.spanBase);
+    // /*@once*/ leading comment — check raw source just before the expression
+    const isOnce = hasOnceMarker(ctx.source, a.value.span.start - ctx.spanBase, e.span.start - ctx.spanBase);
+    // Static object literal (used for `style={{color:'red'}}` inline-into-template)
+    const staticObject = e.type === 'ObjectExpression' ? readStaticObjectLiteral(e) : undefined;
+    const out: AttrVal = { kind: 'dyn', value: exprSrc };
+    if (isOnce) out.isOnce = true;
+    if (staticObject) out.staticObject = staticObject;
+    return out;
   }
   return { kind: 'dyn', value: '' };
+}
+
+/** Look for /*@once*\/ between the `{` and the expression. */
+function hasOnceMarker(source: string, containerStart: number, exprStart: number): boolean {
+  const between = source.slice(containerStart + 1, exprStart);
+  return /\/\*\s*@once\s*\*\//.test(between);
+}
+
+/**
+ * Return [{key, value}] if every property is a literal {string|number|boolean}.
+ * Else null — fall back to runtime style/object setter.
+ */
+function readStaticObjectLiteral(node: any): { key: string; value: string }[] | undefined {
+  const out: { key: string; value: string }[] = [];
+  for (const p of node.properties ?? []) {
+    if (p.type !== 'KeyValueProperty') return undefined;
+    if (p.key.type !== 'Identifier' && p.key.type !== 'StringLiteral') return undefined;
+    const key = p.key.value;
+    const v = p.value;
+    if (v.type === 'StringLiteral') out.push({ key, value: v.value });
+    else if (v.type === 'NumericLiteral') out.push({ key, value: String(v.value) });
+    else return undefined;
+  }
+  return out;
 }
 
 function isPascalCase(s: string): boolean {

@@ -24,6 +24,16 @@ export function _setJSXRenderer(
   jsxRenderer = fn;
 }
 
+function isLiveDomReturn(value: unknown): value is Node | Node[] {
+  if (value instanceof Node) return true;
+  if (Array.isArray(value)) {
+    // Cheap check — only need first item; trust the compiler emitted
+    // a homogeneous array.
+    return value.length === 0 || value[0] instanceof Node;
+  }
+  return false;
+}
+
 function isJSXNode(value: unknown): value is JSXNode {
   return value !== null && typeof value === 'object'
     && (value as { [JSX_NODE]?: boolean })[JSX_NODE] === true;
@@ -173,7 +183,7 @@ export abstract class Component extends HTMLElement {
       // render() resolve their inject() calls through this component.
       const prev = setCurrentInjector(this._injector);
       try {
-        let rendered: TemplateResult | JSXNode;
+        let rendered: TemplateResult | JSXNode | Node | Node[];
         try {
           rendered = this.render();
         } catch (err) {
@@ -210,9 +220,31 @@ export abstract class Component extends HTMLElement {
             throw new Error('Flint: JSX renderer returned null for a JSX node');
           }
           this.mounted = m;
+        } else if (isLiveDomReturn(rendered)) {
+          // @flint/dom-runtime path: render() returned live DOM nodes with
+          // reactivity already wired through effect closures (no Parts).
+          // Just append the nodes; cleanup happens via the injector chain
+          // when the component disconnects (effects are owned by us via
+          // setCurrentInjector above).
+          if (Array.isArray(rendered)) {
+            for (const n of rendered as Node[]) root.appendChild(n);
+          } else {
+            root.appendChild(rendered as Node);
+          }
+          // Synthesise a MountedTemplate-shape so disconnect/dispose still
+          // works. parts are empty (effects self-dispose via injector
+          // cleanup), customTags is empty (dev validator skips this path —
+          // dom-runtime templates have their own validation pre-mount).
+          this.mounted = {
+            parts: [],
+            values: [],
+            customTags: new Set<string>(),
+          };
         } else {
           throw new TypeError(
-            `Flint: render() must return an html\`\` template or a JSX element; got ${typeof rendered}`,
+            `Flint: render() must return an html\`\` template, a JSX element, ` +
+            `or a DOM Node (or array of Nodes) from @flint/dom-runtime; ` +
+            `got ${typeof rendered}`,
           );
         }
       } finally {
@@ -263,7 +295,7 @@ export abstract class Component extends HTMLElement {
     this._injector.dispose();
   }
 
-  abstract render(): TemplateResult | JSXNode;
+  abstract render(): TemplateResult | JSXNode | Node | Node[];
 
   private _buildErrorFallback(err: unknown): TemplateResult {
     const tag = this.tagName.toLowerCase();
