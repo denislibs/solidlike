@@ -17,6 +17,7 @@
  * No build-tool dependencies. Wrap from a vite plugin / babel plugin as needed.
  */
 import { parseSync } from '@swc/core';
+import MagicString from 'magic-string';
 
 const HELPER_IMPORT = '@flint/dom-runtime';
 const LOCAL = {
@@ -115,6 +116,10 @@ export interface CompileOptions {
 export interface CompileResult {
   code: string;
   transformed: boolean;
+  /** v3 source map. Only present when `transformed === true` AND `filename`
+   *  was supplied. Bytes-to-chars mapping is done internally — positions
+   *  reported are JS char positions in the original source. */
+  map?: string;
 }
 
 interface Edit {
@@ -230,7 +235,10 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
     return { code: source, transformed: false };
   }
 
-  return { code: applyEdits(ctx), transformed: true };
+  const { code, map } = applyEdits(ctx, options.filename);
+  const out: CompileResult = { code, transformed: true };
+  if (map) out.map = map;
+  return out;
 }
 
 /**
@@ -240,19 +248,46 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
  * current source.
  *
  * `ast.span.start` is NOT the base; it's the byte position of the program's
- * first non-trivia character. We recover base by counting leading-whitespace
- * BYTES in `source` (which equals char count — whitespace is ASCII) and
- * subtracting from `ast.body[0].span.start`.
+ * first non-trivia character (after whitespace AND comments). We recover the
+ * base by scanning `source` for leading trivia (whitespace, // line
+ * comments, /* block comments *\/) — everything that SWC discards before
+ * `body[0]` — measured in BYTES, then subtracting that count from
+ * `ast.body[0].span.start`.
+ *
+ * Counting only whitespace (as we did initially) breaks any file whose
+ * first content is a JSDoc comment — the IIFE replacements land at offsets
+ * shifted by the comment length, corrupting unrelated syntax.
  */
 function computeSpanBase(source: string, ast: any): number {
   if (!ast.body || ast.body.length === 0) return ast.span?.start ?? 1;
-  let bytes = 0;
-  for (let i = 0; i < source.length; i++) {
+  // Scan leading trivia: whitespace + // line comments + /* block comments */.
+  let i = 0;
+  while (i < source.length) {
     const c = source.charCodeAt(i);
-    if (c === 0x20 || c === 0x09 || c === 0x0A || c === 0x0D) { bytes++; continue; }
+    if (c === 0x20 || c === 0x09 || c === 0x0A || c === 0x0D) { i++; continue; }
+    if (c === 0x2F /* '/' */ && i + 1 < source.length) {
+      const next = source.charCodeAt(i + 1);
+      if (next === 0x2F /* '/' */) {
+        i += 2;
+        while (i < source.length && source.charCodeAt(i) !== 0x0A) i++;
+        continue;
+      }
+      if (next === 0x2A /* '*' */) {
+        i += 2;
+        while (
+          i + 1 < source.length
+          && !(source.charCodeAt(i) === 0x2A && source.charCodeAt(i + 1) === 0x2F)
+        ) i++;
+        i += 2;
+        continue;
+      }
+    }
     break;
   }
-  return ast.body[0].span.start - bytes;
+  // Convert char-count → byte-count (only matters if source has non-ASCII
+  // characters in its leading trivia, which is rare but possible in JSDoc).
+  const leadingBytes = utf8ByteLength(source.slice(0, i));
+  return ast.body[0].span.start - leadingBytes;
 }
 
 // ── AST walker ────────────────────────────────────────────────────────────
@@ -348,7 +383,7 @@ function buildPropsObject(node: any, ctx: CompileCtx): string | null {
     if (a.type === 'JSXSpreadAttribute' || a.type === 'SpreadElement') {
       const arg = a.argument ?? a.arguments;
       if (!arg) return null;
-      const exprSrc = ctx.source.slice(b2c(ctx, arg.span.start), b2c(ctx, arg.span.end));
+      const exprSrc = compileEmbeddedJsx(arg, ctx);
       entries.push(`...${exprSrc}`);
       continue;
     }
@@ -357,18 +392,26 @@ function buildPropsObject(node: any, ctx: CompileCtx): string | null {
     const val = getJsxAttrValue(a, ctx);
     if (val.kind === 'boolean') entries.push(`${jsKey(name)}: true`);
     else if (val.kind === 'string') entries.push(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
+    // Function literal: pass through as-is. Wrapping it in another `() =>`
+    // would break callback-shaped props like `<For>{(item) => ...}</For>` —
+    // the inner caller would invoke a zero-arity thunk that ignores its
+    // args and returns the inner arrow instead of the rendered output.
+    else if (val.isFunction) entries.push(`${jsKey(name)}: ${val.value}`);
     // Dynamic prop: arrow-function wrap so the value is fresh on every read
     // by the receiving component AND `this` lexically captures the enclosing
-    // class/method (getters would break `this.#privateField` access). The
-    // arrow doubles as a thunk — control-flow components (Show/For/...) all
-    // unwrap function-values via `un(...)`.
+    // class/method (getters would break `this.#privateField` access).
+    // Control-flow components unwrap via `read(...)` in core/control-flow.ts.
     else entries.push(`${jsKey(name)}: () => (${val.value})`);
   }
   // children
   const children = (node.children ?? []).map((c: any) => compileChildToExpr(c, ctx)).filter(Boolean);
   if (children.length === 1) {
     const c = children[0]!;
-    entries.push(`children: () => (${c.kind === 'expr' ? c.value : JSON.stringify(c.value)})`);
+    if (c.kind === 'expr' && c.isFunction) {
+      entries.push(`children: ${c.value}`);
+    } else {
+      entries.push(`children: () => (${c.kind === 'expr' ? c.value : JSON.stringify(c.value)})`);
+    }
   } else if (children.length > 1) {
     const parts = children.map((c: any) =>
       c.kind === 'expr' ? c.value : JSON.stringify(c.value),
@@ -748,15 +791,24 @@ function childPathToRef(childIdx: number): string[] {
 }
 
 function parentRef(path: string[]): string {
-  // path resolves a node; parent ref is path without the last step
-  if (path.length <= 1) return '_$el';
-  const parent = path.slice(0, -1);
+  // The path is a sequence of `firstChild` (descend) and `nextSibling`
+  // (sideways) walks from `_$el`. The marker's DOM parent is the element we
+  // last descended INTO — i.e. the position BEFORE the last `firstChild`
+  // step. `nextSibling` steps don't change the parent.
+  let lastDescend = -1;
+  for (let i = path.length - 1; i >= 0; i--) {
+    if (path[i] === 'firstChild') { lastDescend = i; break; }
+  }
+  if (lastDescend <= 0) return '_$el';
+  const parent = path.slice(0, lastDescend);
   return '_$el' + parent.map((s) => '.' + s).join('');
 }
 
 interface Compiled {
   kind: 'expr' | 'string';
   value: string;
+  /** Set when expression is a function literal — caller can skip thunk-wrap. */
+  isFunction?: boolean;
 }
 
 function compileChildToExpr(c: any, ctx: CompileCtx): Compiled | null {
@@ -767,7 +819,11 @@ function compileChildToExpr(c: any, ctx: CompileCtx): Compiled | null {
   if (c.type === 'JSXExpressionContainer') {
     const expr = c.expression;
     if (!expr || expr.type === 'JSXEmptyExpression') return null;
-    return { kind: 'expr', value: ctx.source.slice(b2c(ctx, expr.span.start), b2c(ctx, expr.span.end)) };
+    const value = compileEmbeddedJsx(expr, ctx);
+    const isFunction = expr.type === 'ArrowFunctionExpression' || expr.type === 'FunctionExpression';
+    const out: Compiled = { kind: 'expr', value };
+    if (isFunction) out.isFunction = true;
+    return out;
   }
   if (c.type === 'JSXElement' || c.type === 'JSXFragment') {
     const sub = tryCompileJsxRoot(c, ctx);
@@ -811,15 +867,21 @@ function buildIIFE(tmplName: string, ops: Op[], ctx: CompileCtx): string {
 
 // ── final code assembly ───────────────────────────────────────────────────
 
-function applyEdits(ctx: CompileCtx): string {
-  // Apply edits in reverse so spans stay valid
-  const sorted = ctx.edits.slice().sort((a, b) => b.start - a.start);
-  let out = ctx.source;
+function applyEdits(ctx: CompileCtx, filename?: string): { code: string; map?: string } {
+  // MagicString preserves original-source positions for every byte we leave
+  // untouched, so the generated v3 map points back to the user's JSX even
+  // through `overwrite()` replacements. Sort by start ascending — MagicString
+  // tolerates any order of non-overlapping edits.
+  const ms = new MagicString(ctx.source);
+  const sorted = ctx.edits.slice().sort((a, b) => a.start - b.start);
   for (const e of sorted) {
-    out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+    if (e.start === e.end) ms.appendLeft(e.start, e.replacement);
+    else ms.overwrite(e.start, e.end, e.replacement);
   }
 
-  // Inject import + template hoists at top
+  // Inject import + template hoists at top — `prepend` keeps original
+  // positions stable in the map (these lines appear before line 1 of
+  // the source, so debugger steps over them and lands on user code).
   const importStmt = buildImportStatement(ctx);
   const templateDecls: string[] = [];
   for (const [name, meta] of ctx.templateMeta) {
@@ -830,8 +892,17 @@ function applyEdits(ctx: CompileCtx): string {
       `const ${name} = /* @__PURE__ */ ${LOCAL.template}(${args});`,
     );
   }
+  ms.prepend(`${importStmt}\n${templateDecls.join('\n')}\n`);
 
-  return `${importStmt}\n${templateDecls.join('\n')}\n${out}`;
+  const code = ms.toString();
+  if (!filename) return { code };
+  const map = ms.generateMap({
+    source: filename,
+    file: filename + '.map',
+    includeContent: true,
+    hires: true,
+  });
+  return { code, map: map.toString() };
 }
 
 function buildImportStatement(ctx: CompileCtx): string {
@@ -887,6 +958,11 @@ interface AttrVal {
   isOnce?: boolean;
   /** Set when expression is a static object literal — for `style={{...}}`. */
   staticObject?: { key: string; value: string }[];
+  /** True when the expression IS a function literal (arrow / fn-expr). The
+   *  caller can pass it through as-is for PascalCase component props instead
+   *  of wrapping it in another `() => (...)` thunk — that double-wrap breaks
+   *  `<For>`'s `props.children` callback contract. */
+  isFunction?: boolean;
 }
 
 function getJsxAttrValue(a: any, ctx: CompileCtx): AttrVal {
@@ -898,14 +974,19 @@ function getJsxAttrValue(a: any, ctx: CompileCtx): AttrVal {
     // inline string/number literal → static
     if (e.type === 'StringLiteral') return { kind: 'string', value: e.value };
     if (e.type === 'NumericLiteral') return { kind: 'string', value: String(e.value) };
-    const exprSrc = ctx.source.slice(b2c(ctx, e.span.start), b2c(ctx, e.span.end));
+    // Recursively compile any JSX inside the expression (e.g.
+    // `fallback={() => <Empty/>}`) so nested JSX doesn't leak past the
+    // compiler as raw syntax.
+    const exprSrc = compileEmbeddedJsx(e, ctx);
     // /*@once*/ leading comment — check raw source just before the expression
     const isOnce = hasOnceMarker(ctx.source, b2c(ctx, a.value.span.start), b2c(ctx, e.span.start));
     // Static object literal (used for `style={{color:'red'}}` inline-into-template)
     const staticObject = e.type === 'ObjectExpression' ? readStaticObjectLiteral(e) : undefined;
+    const isFunction = e.type === 'ArrowFunctionExpression' || e.type === 'FunctionExpression';
     const out: AttrVal = { kind: 'dyn', value: exprSrc };
     if (isOnce) out.isOnce = true;
     if (staticObject) out.staticObject = staticObject;
+    if (isFunction) out.isFunction = true;
     return out;
   }
   return { kind: 'dyn', value: '' };

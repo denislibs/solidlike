@@ -3,7 +3,8 @@
  * but in actual Chrome via performance.now() — to validate whether happy-dom's
  * "~42ms for swap" was an artefact or a real reconciler issue.
  */
-import { html, mount, signal } from '@flint/core';
+import { html, signal } from '@flint/core';
+import { mount } from '@flint/template';
 import type { TemplateResult } from '@flint/core';
 
 const N = 1000;

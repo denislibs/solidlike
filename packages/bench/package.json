@@ -12,6 +12,10 @@
   },
   "dependencies": {
     "@flint/core": "workspace:*",
+    "@flint/template": "workspace:*",
+    "@flint/dom-runtime": "workspace:*",
+    "@flint/jsx-compiler": "workspace:*",
+    "@swc/core": "^1.15.40",
     "tinybench": "^2.9.0",
     "happy-dom": "^14.0.0",
     "tsx": "^4.0.0",

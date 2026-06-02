@@ -49,9 +49,29 @@ export function _$setBool(el: Element, name: string, src: Source<boolean>): void
   read(src) ? el.setAttribute(name, '') : el.removeAttribute(name);
 }
 
-/** Set a DOM property directly (`el[name] = value`). */
+/**
+ * Set a DOM property: `el[name] = read(src)`.
+ *
+ * If `el[name]` is itself a Signal (e.g. an `input()` field on a Flint
+ * Custom Element), route through the internal `__setFromAttr` trusted-write
+ * path so we don't *replace* the signal field with a plain value — that
+ * would break the field's `.subscribe` contract and crash subscribers.
+ */
 export function _$setProp(el: Element, name: string, src: Source<unknown>): void {
-  (el as unknown as Record<string, unknown>)[name] = read(src);
+  const value = read(src);
+  const target = el as unknown as Record<string, unknown>;
+  const existing = target[name];
+  if (
+    existing && typeof existing === 'object'
+    && 'subscribe' in (existing as object)
+    && 'value' in (existing as object)
+  ) {
+    const sig = existing as { value: unknown; __setFromAttr?: (v: unknown) => void };
+    if (typeof sig.__setFromAttr === 'function') sig.__setFromAttr(value);
+    else sig.value = value;
+    return;
+  }
+  target[name] = value;
 }
 
 /**

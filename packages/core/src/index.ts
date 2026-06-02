@@ -39,7 +39,7 @@ export { Injector, parseProviders, setCurrentInjector, getCurrentInjector, getRo
 export type { Provider, ProviderEntry } from './injector.js';
 export { ref } from './ref.js';
 export { Show, For, Switch, Match, Otherwise } from './control-flow.js';
-export { isControlFlow } from './control-flow.js';
+export { isControlFlow, mapArrayKeyed } from './control-flow.js';
 export type { ShowProps, ForProps, MatchProps, OtherwiseProps } from './control-flow.js';
 // Symbol exports needed by @flint/template / @flint/dom-runtime
 export { JSX_NODE } from './jsx-types.js';

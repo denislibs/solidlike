@@ -47,13 +47,22 @@ export async function transformWithSwc(opts: SwcOpts): Promise<SwcOut> {
   let source = opts.source;
   const mode: JsxMode = opts.jsxMode ?? 'template';
 
+  // Source map produced by the pre-pass (only dom-runtime mode currently
+  // emits one). Threaded into SWC via `inputSourceMap` so the final map
+  // chains through the original .tsx — debugger steps land on user JSX,
+  // not compiler output.
+  let inputSourceMap: string | undefined;
+
   if (isTsx) {
     if (mode === 'dom-runtime') {
       // New pipeline: emit imperative DOM code → @flint/dom-runtime helpers.
       // The remaining JSX (if any — fragments inside non-compilable subtrees)
       // still falls through SWC's react transform as a runtime jsx() fallback.
-      const pre = compileDomRuntime(source);
-      if (pre.transformed) source = pre.code;
+      const pre = compileDomRuntime(source, { filename: opts.filename });
+      if (pre.transformed) {
+        source = pre.code;
+        if (pre.map) inputSourceMap = pre.map;
+      }
     } else if (opts.jsxTemplatePrecompile !== false) {
       // Default pipeline: fold JSX subtrees into `_$html` tagged templates.
       const pre = precompileJsxToTemplate(source, opts.filename);
@@ -64,6 +73,7 @@ export async function transformWithSwc(opts: SwcOpts): Promise<SwcOut> {
   const result = await swcTransform(source, {
     filename: opts.filename,
     sourceMaps: true,
+    ...(inputSourceMap ? { inputSourceMap } : {}),
     isModule: true,
     jsc: {
       parser: {

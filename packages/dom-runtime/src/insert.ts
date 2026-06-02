@@ -20,6 +20,15 @@ export function _$insert(
   marker?: Node | null,
   initial?: Current,
 ): void {
+  // When inserting at a marker (multi mode), seed `current` with an empty
+  // array so the first call goes through the array path — which respects
+  // the marker via `insertBefore`. Without this, the Node branch would call
+  // `parent.appendChild` (or `replaceChild(firstChild)`) and ignore the
+  // marker entirely, mis-positioning the slot when siblings exist.
+  // (Mirrors dom-expressions/client.js `insert()`.)
+  if (marker !== undefined && marker !== null && initial === undefined) {
+    initial = [];
+  }
   // Signal → wrap as accessor thunk so the effect path subscribes
   if (
     accessor !== null &&
@@ -172,6 +181,27 @@ function cleanChildren(
 // ─── udomdiff-style positional reconcile for plain Node[] ─────────────────
 // (Used when value is Array<Node> directly, not via _$mapArray.)
 // Based on https://github.com/WebReflection/udomdiff (MIT).
+//
+// Moves use `parent.moveBefore(node, ref)` when available (Chromium 133+):
+// unlike `insertBefore`, it preserves Custom Element state during the move
+// (no disconnectedCallback → connectedCallback round-trip). Falls back to
+// `insertBefore` everywhere else, including for first-time insertions
+// (where the node isn't yet a child of `parent` and `moveBefore` would
+// throw).
+function placeBefore(parent: Node, node: Node, ref: Node | null): void {
+  // moveBefore only works when `node` is already a child of `parent`.
+  // First-time insertions still need insertBefore.
+  if (node.parentNode === parent && typeof (parent as ParentMove).moveBefore === 'function') {
+    (parent as ParentMove).moveBefore!(node, ref);
+    return;
+  }
+  parent.insertBefore(node, ref);
+}
+
+interface ParentMove {
+  moveBefore?: (node: Node, ref: Node | null) => void;
+}
+
 function reconcileArrays(parent: Node, a: Node[], b: Node[], anchor: Node | null): void {
   const aLength = a.length;
   let bEnd = b.length;
@@ -185,7 +215,7 @@ function reconcileArrays(parent: Node, a: Node[], b: Node[], anchor: Node | null
       const node = bEnd < b.length
         ? (bStart ? b[bStart - 1]!.nextSibling : b[bEnd - bStart]!)
         : anchor;
-      while (bStart < bEnd) parent.insertBefore(b[bStart++]!, node);
+      while (bStart < bEnd) placeBefore(parent, b[bStart++]!, node);
     } else if (bEnd === bStart) {
       while (aStart < aEnd) {
         if (!map || !map.has(a[aStart]!)) (a[aStart] as ChildNode).remove();
@@ -196,10 +226,10 @@ function reconcileArrays(parent: Node, a: Node[], b: Node[], anchor: Node | null
     } else if (a[aEnd - 1] === b[bEnd - 1]) {
       aEnd--; bEnd--;
     } else if (a[aStart] === b[bEnd - 1] && b[bStart] === a[aEnd - 1]) {
-      // swap
+      // swap — both nodes already in `parent`, so moveBefore preserves CE state
       const node = a[--aEnd]!.nextSibling;
-      parent.insertBefore(b[bStart++]!, a[aStart++]!.nextSibling);
-      parent.insertBefore(b[--bEnd]!, node);
+      placeBefore(parent, b[bStart++]!, a[aStart++]!.nextSibling);
+      placeBefore(parent, b[--bEnd]!, node);
       a[aEnd] = b[bEnd]!;
     } else {
       if (!map) {
@@ -219,7 +249,7 @@ function reconcileArrays(parent: Node, a: Node[], b: Node[], anchor: Node | null
           }
           if (sequence > index - bStart) {
             const node = a[aStart]!;
-            while (bStart < index) parent.insertBefore(b[bStart++]!, node);
+            while (bStart < index) placeBefore(parent, b[bStart++]!, node);
           } else {
             parent.replaceChild(b[bStart++]!, a[aStart++]!);
           }

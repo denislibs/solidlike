@@ -272,6 +272,18 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/dom-runtime':
+        specifier: workspace:*
+        version: link:../dom-runtime
+      '@flint/jsx-compiler':
+        specifier: workspace:*
+        version: link:../jsx-compiler
+      '@flint/template':
+        specifier: workspace:*
+        version: link:../template
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40
       happy-dom:
         specifier: ^14.0.0
         version: 14.12.3
@@ -342,6 +354,9 @@ importers:
       '@swc/core':
         specifier: ^1.15.40
         version: 1.15.40
+      magic-string:
+        specifier: ^0.30.21
+        version: 0.30.21
 
   packages/portal:
     dependencies:
