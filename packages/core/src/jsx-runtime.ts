@@ -16,10 +16,10 @@
 
 import { JSX_NODE } from './jsx-types.js';
 import type { JSXNode, JSXChild } from './jsx-types.js';
-// Side-effect import: registers the mount adapter so JSX returned by render()
-// or embedded in template ${} slots actually renders. Tree-shaken away alongside
-// the rest of this entry point if jsx-runtime is never imported.
-import './jsx-mount.js';
+// JSX mount adapter lives in @flint/template — install it by importing
+// '@flint/template' in your entry. This file no longer auto-imports it,
+// keeping @flint/core free of DOM-runtime code for projects that only use
+// the compiled JSX path via @flint/dom-runtime.
 
 /** Sentinel `type` for `<>...</>` fragments. */
 export const Fragment = Symbol('Fragment') as unknown as { __isFragment: true };

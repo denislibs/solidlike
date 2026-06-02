@@ -9,18 +9,18 @@
  * correctly. Tree-shaken away if JSX is never imported.
  */
 
-import { isSignal } from './utils.js';
-import { isJSXNode, Fragment } from './jsx-runtime.js';
-import type { JSXNode } from './jsx-types.js';
+import { isSignal } from '@flint/core';
+import { isJSXNode, Fragment } from '@flint/core/jsx-runtime';
+import type { JSXNode } from '@flint/core';
 import { classifyProp } from './jsx-prop-routing.js';
-import { isControlFlow } from './control-flow.js';
-import { effect } from './signal.js';
-import type { Signal } from './types.js';
+import { isControlFlow } from '@flint/core';
+import { effect } from '@flint/core';
+import type { Signal } from '@flint/core';
 import type {
   Part, ChildPart, AttributePart, BooleanPart, PropertyPart, EventPart,
 } from './parts.js';
 import { commitPart, disposePart, _setJSXMaterializer } from './parts.js';
-import { _setJSXRenderer } from './component.js';
+import { _setJSXRenderer } from '@flint/core';
 import { _setJSXMountForReconciler, _setJSXPatchForReconciler } from './reconciler.js';
 import { mount, isTemplateResult, type MountedTemplate } from './template.js';
 

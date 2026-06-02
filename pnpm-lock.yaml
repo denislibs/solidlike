@@ -118,6 +118,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/dom-runtime':
+        specifier: workspace:*
+        version: link:../../packages/dom-runtime
       '@flint/utils':
         specifier: workspace:*
         version: link:../../packages/utils
@@ -353,6 +356,12 @@ importers:
         version: link:../core
 
   packages/store:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/template:
     dependencies:
       '@flint/core':
         specifier: workspace:*

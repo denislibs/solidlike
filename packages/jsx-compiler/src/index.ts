@@ -135,10 +135,59 @@ interface CompileCtx {
   module: string;
   /**
    * SWC accumulates byte positions across parseSync calls in a single
-   * process. Subtract this base from any SWC span to get a source-relative
-   * offset. It's the program's own `span.start`.
+   * process. Subtract this base from any SWC span to get a byte-relative
+   * offset within this source.
    */
   spanBase: number;
+  /**
+   * Map from UTF-8 byte index → JavaScript char index. SWC reports
+   * positions in bytes; we need to slice strings by chars. The map covers
+   * `[0 .. Buffer.byteLength(source)]` inclusive so end-positions work too.
+   */
+  byteToChar: Uint32Array;
+}
+
+/** Convert an SWC byte-position (after subtracting spanBase) to a char index. */
+function b2c(ctx: CompileCtx, swcPos: number): number {
+  return ctx.byteToChar[swcPos - ctx.spanBase] ?? 0;
+}
+
+function utf8ByteLength(source: string): number {
+  let bytes = 0;
+  for (let i = 0; i < source.length; i++) {
+    const code = source.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xD800 && code <= 0xDBFF) { bytes += 4; i++; /* skip low surrogate */ }
+    else bytes += 3;
+  }
+  return bytes;
+}
+
+function buildByteToCharMap(source: string): Uint32Array {
+  const map = new Uint32Array(utf8ByteLength(source) + 1);
+  let bytePos = 0;
+  for (let i = 0; i < source.length; i++) {
+    map[bytePos] = i;
+    const code = source.charCodeAt(i);
+    if (code < 0x80) {
+      bytePos += 1;
+    } else if (code < 0x800) {
+      bytePos += 2;
+    } else if (code >= 0xD800 && code <= 0xDBFF) {
+      // High surrogate — pair encodes as 4 UTF-8 bytes; map the intermediate
+      // byte indices to the second JS code unit so end-spans land sensibly.
+      bytePos += 4;
+      if (i + 1 < source.length) {
+        map[bytePos - 1] = i + 1;
+      }
+      i++; // skip low surrogate, advanced both code units
+    } else {
+      bytePos += 3;
+    }
+  }
+  map[bytePos] = source.length;
+  return map;
 }
 
 export function compile(source: string, options: CompileOptions = {}): CompileResult {
@@ -159,6 +208,7 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
     freshId: 0,
     module: options.module ?? HELPER_IMPORT,
     spanBase: computeSpanBase(source, ast),
+    byteToChar: buildByteToCharMap(source),
   };
 
   walk(ast, (node) => {
@@ -170,7 +220,7 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
     ) {
       const compiled = tryCompileJsxRoot(node, ctx);
       if (compiled) {
-        ctx.edits.push({ start: node.span.start - ctx.spanBase, end: node.span.end - ctx.spanBase, replacement: compiled });
+        ctx.edits.push({ start: b2c(ctx, node.span.start), end: b2c(ctx, node.span.end), replacement: compiled });
         return 'skip';  // don't descend; we've handled this subtree
       }
     }
@@ -185,23 +235,24 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
 
 /**
  * SWC uses a global byte counter that accumulates across `parseSync` calls
- * within one process. To turn a SWC span into a source-relative offset we need
- * the "base" — the SWC position that maps to source[0].
+ * within one process. To turn a SWC span into a source-relative byte offset
+ * we need the "base" — the SWC byte position that maps to byte 0 of the
+ * current source.
  *
- * `ast.span.start` is NOT the base; it's the position of the program's first
- * non-trivia character. We recover base by matching the first body statement's
- * span.start to its actual position in `source` (after leading whitespace).
+ * `ast.span.start` is NOT the base; it's the byte position of the program's
+ * first non-trivia character. We recover base by counting leading-whitespace
+ * BYTES in `source` (which equals char count — whitespace is ASCII) and
+ * subtracting from `ast.body[0].span.start`.
  */
 function computeSpanBase(source: string, ast: any): number {
   if (!ast.body || ast.body.length === 0) return ast.span?.start ?? 1;
-  // Find first non-whitespace char in source — that's where SWC's body[0] starts
-  let i = 0;
-  while (i < source.length) {
+  let bytes = 0;
+  for (let i = 0; i < source.length; i++) {
     const c = source.charCodeAt(i);
-    if (c === 0x20 || c === 0x09 || c === 0x0A || c === 0x0D) { i++; continue; }
+    if (c === 0x20 || c === 0x09 || c === 0x0A || c === 0x0D) { bytes++; continue; }
     break;
   }
-  return ast.body[0].span.start - i;
+  return ast.body[0].span.start - bytes;
 }
 
 // ── AST walker ────────────────────────────────────────────────────────────
@@ -297,7 +348,7 @@ function buildPropsObject(node: any, ctx: CompileCtx): string | null {
     if (a.type === 'JSXSpreadAttribute' || a.type === 'SpreadElement') {
       const arg = a.argument ?? a.arguments;
       if (!arg) return null;
-      const exprSrc = ctx.source.slice(arg.span.start - ctx.spanBase, arg.span.end - ctx.spanBase);
+      const exprSrc = ctx.source.slice(b2c(ctx, arg.span.start), b2c(ctx, arg.span.end));
       entries.push(`...${exprSrc}`);
       continue;
     }
@@ -306,20 +357,72 @@ function buildPropsObject(node: any, ctx: CompileCtx): string | null {
     const val = getJsxAttrValue(a, ctx);
     if (val.kind === 'boolean') entries.push(`${jsKey(name)}: true`);
     else if (val.kind === 'string') entries.push(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
-    else entries.push(`get ${jsKey(name)}() { return ${val.value}; }`);
+    // Dynamic prop: arrow-function wrap so the value is fresh on every read
+    // by the receiving component AND `this` lexically captures the enclosing
+    // class/method (getters would break `this.#privateField` access). The
+    // arrow doubles as a thunk — control-flow components (Show/For/...) all
+    // unwrap function-values via `un(...)`.
+    else entries.push(`${jsKey(name)}: () => (${val.value})`);
   }
   // children
   const children = (node.children ?? []).map((c: any) => compileChildToExpr(c, ctx)).filter(Boolean);
   if (children.length === 1) {
     const c = children[0]!;
-    entries.push(`get children() { return ${c.kind === 'expr' ? c.value : JSON.stringify(c.value)}; }`);
+    entries.push(`children: () => (${c.kind === 'expr' ? c.value : JSON.stringify(c.value)})`);
   } else if (children.length > 1) {
     const parts = children.map((c: any) =>
       c.kind === 'expr' ? c.value : JSON.stringify(c.value),
     );
-    entries.push(`get children() { return [${parts.join(', ')}]; }`);
+    entries.push(`children: () => [${parts.join(', ')}]`);
   }
   return `{ ${entries.join(', ')} }`;
+}
+
+/**
+ * Compile any JSX nested **inside** an expression node — typically the body of
+ * `arr.map(item => <Foo/>)`, conditional ternaries, IIFE callbacks. Returns
+ * the expression source with each nested JSX subtree replaced by its
+ * compiled IIFE. Spans inside the expression are local-to-exprSrc.
+ *
+ * Without this, code like `<div>{items.map(it => <Item/>)}</div>` would
+ * compile the outer `<div>` but leave the inner `<Item/>` as raw JSX
+ * literal in the captured source — SWC's downstream pass would either
+ * choke or pass it through to the default jsx() factory (which we've
+ * removed from @flint/core in the architectural split).
+ */
+function compileEmbeddedJsx(expr: any, ctx: CompileCtx): string {
+  const baseCharStart = b2c(ctx, expr.span.start);
+  const baseCharEnd = b2c(ctx, expr.span.end);
+  const rawSrc = ctx.source.slice(baseCharStart, baseCharEnd);
+
+  const localEdits: Edit[] = [];
+  walk(expr, (node) => {
+    if (node === expr) return;  // don't try to compile the wrapper expr itself
+    if (
+      node.type === 'JSXElement' ||
+      node.type === 'JSXFragment' ||
+      node.type === 'JSXSelfClosingElement'
+    ) {
+      const compiled = tryCompileJsxRoot(node, ctx);
+      if (compiled) {
+        localEdits.push({
+          start: b2c(ctx, node.span.start) - baseCharStart,
+          end: b2c(ctx, node.span.end) - baseCharStart,
+          replacement: compiled,
+        });
+        return 'skip';
+      }
+    }
+  });
+
+  if (localEdits.length === 0) return rawSrc;
+  // Apply in reverse order so spans stay valid
+  localEdits.sort((a, b) => b.start - a.start);
+  let out = rawSrc;
+  for (const e of localEdits) {
+    out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+  }
+  return out;
 }
 
 // ── intrinsic element serialisation: builds the template HTML + ops list ──
@@ -360,8 +463,8 @@ function serializeIntrinsicInto(
       const arg = a.argument ?? a.arguments;
       if (!arg) return false;
       const exprSrc = ctx.source.slice(
-        arg.span.start - ctx.spanBase,
-        arg.span.end - ctx.spanBase,
+        b2c(ctx, arg.span.start),
+        b2c(ctx, arg.span.end),
       );
       spreadExprs.push(exprSrc);
       continue;
@@ -585,7 +688,10 @@ function serializeChildren(
     if (c.type === 'JSXExpressionContainer') {
       const expr = c.expression;
       if (!expr || expr.type === 'JSXEmptyExpression') continue;
-      const exprSrc = ctx.source.slice(expr.span.start - ctx.spanBase, expr.span.end - ctx.spanBase);
+      // Recursively compile any JSX nested inside this expression (callback
+      // bodies like `items.map(it => <Item/>)`) so we don't leave raw JSX
+      // syntax to confuse SWC further down the pipeline.
+      const exprSrc = compileEmbeddedJsx(expr, ctx);
       // Insert as reactive child — needs a marker placeholder
       sk.push('<!>');
       ctx.helpersUsed.add('insert');
@@ -661,7 +767,7 @@ function compileChildToExpr(c: any, ctx: CompileCtx): Compiled | null {
   if (c.type === 'JSXExpressionContainer') {
     const expr = c.expression;
     if (!expr || expr.type === 'JSXEmptyExpression') return null;
-    return { kind: 'expr', value: ctx.source.slice(expr.span.start - ctx.spanBase, expr.span.end - ctx.spanBase) };
+    return { kind: 'expr', value: ctx.source.slice(b2c(ctx, expr.span.start), b2c(ctx, expr.span.end)) };
   }
   if (c.type === 'JSXElement' || c.type === 'JSXFragment') {
     const sub = tryCompileJsxRoot(c, ctx);
@@ -792,9 +898,9 @@ function getJsxAttrValue(a: any, ctx: CompileCtx): AttrVal {
     // inline string/number literal → static
     if (e.type === 'StringLiteral') return { kind: 'string', value: e.value };
     if (e.type === 'NumericLiteral') return { kind: 'string', value: String(e.value) };
-    const exprSrc = ctx.source.slice(e.span.start - ctx.spanBase, e.span.end - ctx.spanBase);
+    const exprSrc = ctx.source.slice(b2c(ctx, e.span.start), b2c(ctx, e.span.end));
     // /*@once*/ leading comment — check raw source just before the expression
-    const isOnce = hasOnceMarker(ctx.source, a.value.span.start - ctx.spanBase, e.span.start - ctx.spanBase);
+    const isOnce = hasOnceMarker(ctx.source, b2c(ctx, a.value.span.start), b2c(ctx, e.span.start));
     // Static object literal (used for `style={{color:'red'}}` inline-into-template)
     const staticObject = e.type === 'ObjectExpression' ? readStaticObjectLiteral(e) : undefined;
     const out: AttrVal = { kind: 'dyn', value: exprSrc };

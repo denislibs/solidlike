@@ -1,10 +1,10 @@
 import { parseTemplate, createPartFromMeta, getKey as getTemplateKey, isTemplateResult } from './template.js';
-import type { TemplateResult } from './types.js';
+import type { TemplateResult } from '@flint/core';
 import { commitFromValues, disposePart } from './parts.js';
 import type { Part } from './parts.js';
-import { warnOnce } from './dev.js';
-import { JSX_NODE } from './jsx-types.js';
-import type { JSXNode } from './jsx-types.js';
+import { warnOnce } from '@flint/core';
+import { JSX_NODE } from '@flint/core';
+import type { JSXNode } from '@flint/core';
 
 /** A render-able value the reconciler can drive — either an `html\`\`` template
  *  or a JSX node. Both share the same `MountedItem` shape but take different

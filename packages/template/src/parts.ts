@@ -1,12 +1,12 @@
-import { isSignal } from './utils.js';
-import { effect } from './signal.js';
+import { isSignal } from '@flint/core';
+import { effect } from '@flint/core';
 import { isTemplateResult, parseTemplate, createPartFromMeta } from './template.js';
-import type { TemplateResult } from './types.js';
+import type { TemplateResult } from '@flint/core';
 import { reconcile } from './reconciler.js';
 import type { MountedItem, Renderable } from './reconciler.js';
-import { getCurrentInjector, setCurrentInjector } from './injector.js';
-import { JSX_NODE } from './jsx-types.js';
-import { isDevMode } from './dev.js';
+import { getCurrentInjector, setCurrentInjector } from '@flint/core';
+import { JSX_NODE } from '@flint/core';
+import { isDevMode } from '@flint/core';
 
 function isJSXNodeShape(value: unknown): boolean {
   return value !== null && typeof value === 'object'
