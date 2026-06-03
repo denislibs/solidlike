@@ -473,7 +473,14 @@ function compileEmbeddedJsx(expr: any, ctx: CompileCtx): string {
 interface Op {
   // a reference into the cloned tree, e.g. ['firstChild', 'nextSibling']
   path: string[];
-  emit: (ref: string) => string;     // expression evaluating to (statement;)*
+  /**
+   * Emit an expression/statement. `ref` is a JS expression (typically a
+   * captured variable like `_$el3`) that resolves to the node at `path`;
+   * `parentRef` resolves to its DOM parent. Both are pre-captured BEFORE
+   * the ops run so they survive sibling inserts that shift the live
+   * walk results.
+   */
+  emit: (ref: string, parentRef: string) => string;
   /** True if this op needs to be wrapped in `_$effect(...)` */
   reactive: boolean;
 }
@@ -742,7 +749,7 @@ function serializeChildren(
       ops.push({
         path: markerPath,
         reactive: false,
-        emit: (ref) => `${LOCAL.insert}(${parentRef(markerPath)}, ${exprSrc}, ${ref});`,
+        emit: (ref, parentRef) => `${LOCAL.insert}(${parentRef}, ${exprSrc}, ${ref});`,
       });
       childIdx++;
       continue;
@@ -762,7 +769,7 @@ function serializeChildren(
         ops.push({
           path: markerPath,
           reactive: false,
-          emit: (ref) => `${LOCAL.insert}(${parentRef(markerPath)}, ${expr}, ${ref});`,
+          emit: (ref, parentRef) => `${LOCAL.insert}(${parentRef}, ${expr}, ${ref});`,
         });
         childIdx++;
         continue;
@@ -790,18 +797,17 @@ function childPathToRef(childIdx: number): string[] {
   return path;
 }
 
-function parentRef(path: string[]): string {
-  // The path is a sequence of `firstChild` (descend) and `nextSibling`
-  // (sideways) walks from `_$el`. The marker's DOM parent is the element we
-  // last descended INTO — i.e. the position BEFORE the last `firstChild`
-  // step. `nextSibling` steps don't change the parent.
+/** Return the path (relative to `_$el`) of the DOM parent of the node at
+ *  `path`. The path is a sequence of `firstChild` (descend) + `nextSibling`
+ *  (sideways) walks; the parent is the position BEFORE the last
+ *  `firstChild` step. Returns `[]` for top-level siblings. */
+function parentPath(path: string[]): string[] {
   let lastDescend = -1;
   for (let i = path.length - 1; i >= 0; i--) {
     if (path[i] === 'firstChild') { lastDescend = i; break; }
   }
-  if (lastDescend <= 0) return '_$el';
-  const parent = path.slice(0, lastDescend);
-  return '_$el' + parent.map((s) => '.' + s).join('');
+  if (lastDescend <= 0) return [];
+  return path.slice(0, lastDescend);
 }
 
 interface Compiled {
@@ -837,27 +843,60 @@ function buildIIFE(tmplName: string, ops: Op[], ctx: CompileCtx): string {
   if (ops.length === 0) return `${tmplName}()`;
   const lines: string[] = [`const _$el = ${tmplName}();`];
 
-  // Pre-compute element refs for ops at non-trivial paths
+  // Pre-compute element refs for ops AND their parents. We must cache the
+  // parent before any ops run — otherwise an inline walk like
+  // `_$el.firstChild.nextSibling.nextSibling.nextSibling.nextSibling` runs
+  // against the LIVE DOM, which has already shifted from earlier
+  // _$insert(parent, value, markerBefore) calls inserting new siblings
+  // ahead of the marker. The walk then lands on a comment marker instead
+  // of the original sibling — and insertBefore on a Comment throws
+  // HierarchyRequestError.
+  //
+  // Walks here all read the post-clone, pre-mutation DOM, so every
+  // captured ref stays correct for the lifetime of the IIFE.
   const refs = new Map<string, string>(); // path-as-string → varname
   refs.set('', '_$el');
-  let nextRefId = 1;
+
+  // Collect every path we need to capture (op paths + their parents),
+  // then declare them shortest-first so each `const` references already-
+  // declared variables (or `_$el`) without re-walking from the root.
+  const wanted = new Set<string>();
+  const pathsForKey = new Map<string, string[]>();
   for (const op of ops) {
-    if (op.path.length === 0) continue;
-    const key = op.path.join('.');
+    if (op.path.length > 0) {
+      const k = op.path.join('.');
+      wanted.add(k);
+      pathsForKey.set(k, op.path);
+    }
+    const parent = parentPath(op.path);
+    if (parent.length > 0) {
+      const k = parent.join('.');
+      wanted.add(k);
+      pathsForKey.set(k, parent);
+    }
+  }
+  const sortedKeys = [...wanted].sort((a, b) => {
+    const da = pathsForKey.get(a)!.length;
+    const db = pathsForKey.get(b)!.length;
+    return da - db;
+  });
+  let nextRefId = 1;
+  for (const key of sortedKeys) {
     if (refs.has(key)) continue;
     const name = `_$el${nextRefId++}`;
     refs.set(key, name);
-    const access = '_$el' + op.path.map((s) => '.' + s).join('');
+    const access = '_$el' + pathsForKey.get(key)!.map((s) => '.' + s).join('');
     lines.push(`const ${name} = ${access};`);
   }
 
   for (const op of ops) {
-    const ref = refs.get(op.path.join('')) ?? refs.get(op.path.join('.')) ?? '_$el';
+    const ref = refs.get(op.path.join('.')) ?? '_$el';
+    const parent = refs.get(parentPath(op.path).join('.')) ?? '_$el';
     if (op.reactive) {
       ctx.helpersUsed.add('effect');
-      lines.push(`${LOCAL.effect}(() => ${op.emit(ref)});`);
+      lines.push(`${LOCAL.effect}(() => ${op.emit(ref, parent)});`);
     } else {
-      const stmt = op.emit(ref);
+      const stmt = op.emit(ref, parent);
       if (stmt) lines.push(stmt);
     }
   }
