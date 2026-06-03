@@ -11,7 +11,7 @@ await build({
   format: 'esm',
   bundle: true,
   target: 'es2022',
-  external: ['@flint/core'],
+  external: ['@flint/core', '@flint/template'],
   sourcemap: true,
   logLevel: 'info',
 });

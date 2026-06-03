@@ -1,6 +1,23 @@
-import { getCurrentInjector } from '@flint/core';
+/**
+ * Imperative `portal()` — mount a `TemplateResult` at a remote DOM location.
+ *
+ * Returns a handle for reactive updates / disposal. If called from inside
+ * a Flint component (i.e. there's a current injector), the portal also
+ * auto-disposes when that component unmounts via injector cleanup.
+ *
+ * Implementation: this is a thin wrapper over `mount()` from
+ * @flint/template that points at a fresh container appended to the
+ * target. No Custom Element involved — just a `<div data-flint-portal>`
+ * append + cleanup.
+ *
+ * ```ts
+ * const ref = portal(html`<div class="modal">Hello</div>`);
+ * ref.update(html`<div class="modal">Updated</div>`);
+ * ref.dispose();
+ * ```
+ */
+import { getCurrentInjector, isTemplateResult } from '@flint/core';
 import type { TemplateResult } from '@flint/core';
-import { FlintPortalHost } from './portal-host.js';
 
 export interface PortalOptions {
   /**
@@ -17,20 +34,6 @@ export interface PortalHandle {
   dispose(): void;
 }
 
-/**
- * Mount a `TemplateResult` at a remote location in the DOM (default: `body`).
- *
- * Returns a handle so callers can update the content reactively or dispose it.
- * If called from within a Flint component, the portal also auto-disposes when
- * that component unmounts (via the active injector's cleanup).
- *
- * @example
- * ```ts
- * const portalRef = portal(html`<div class="modal">Hello</div>`);
- * portalRef.update(html`<div class="modal">Updated</div>`);
- * portalRef.dispose();
- * ```
- */
 export function portal(
   content: TemplateResult | null,
   options: PortalOptions = {},
@@ -45,29 +48,51 @@ export function portal(
       ? document.querySelector(options.target) ?? document.body
       : options.target ?? document.body;
 
-  // Ensure the host element is registered. Importing the class is enough —
-  // the @Component decorator schedules customElements.define in a microtask.
-  void FlintPortalHost;
+  const container = document.createElement('div');
+  container.dataset.flintPortal = '';
+  targetParent.appendChild(container);
 
-  const host = document.createElement('flint-portal-host') as FlintPortalHost;
-  // Set initial content BEFORE attaching so first render sees it.
-  host.content = content;
-  targetParent.appendChild(host);
+  // Track the mount disposer so `update` can re-mount on top of a clean slate.
+  // We lazy-import `mount` from @flint/template — only consumers who actually
+  // use the portal pay the cost of pulling that runtime in.
+  let dispose: (() => void) | null = null;
+
+  const mountContent = (t: TemplateResult | null): void => {
+    dispose?.();
+    dispose = null;
+    container.textContent = '';
+    if (!t) return;
+    // Synchronous import via dynamic-but-static path; bundlers resolve it at
+    // build. @flint/template's `mount` returns a MountedTemplate — for
+    // dispose we tear down its `parts` via its registered partDisposer.
+    // For now we just clear container.textContent on update — `mount` mutates
+    // container in-place and a fresh mount on cleared container works.
+    void import('@flint/template').then(({ mount, disposePart }) => {
+      if (!t || !isTemplateResult(t)) return;
+      const mounted = mount(container, t);
+      dispose = () => {
+        for (const p of mounted.parts) disposePart(p);
+        container.textContent = '';
+      };
+    });
+  };
+
+  mountContent(content);
 
   let disposed = false;
   const handle: PortalHandle = {
     update(next) {
       if (disposed) return;
-      host.content = next;
+      mountContent(next);
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      host.remove();
+      dispose?.();
+      container.remove();
     },
   };
 
-  // Auto-dispose when the calling component unmounts.
   const injector = getCurrentInjector();
   injector?.registerCleanup(() => handle.dispose());
 

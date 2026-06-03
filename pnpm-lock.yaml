@@ -399,6 +399,9 @@ importers:
       '@flint/element':
         specifier: workspace:*
         version: link:../element
+      '@flint/template':
+        specifier: workspace:*
+        version: link:../template
 
   packages/router:
     dependencies:
