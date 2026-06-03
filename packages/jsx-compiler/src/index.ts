@@ -392,31 +392,38 @@ function buildPropsObject(node: any, ctx: CompileCtx): string | null {
     const val = getJsxAttrValue(a, ctx);
     if (val.kind === 'boolean') entries.push(`${jsKey(name)}: true`);
     else if (val.kind === 'string') entries.push(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
-    // Function literal: pass through as-is. Wrapping it in another `() =>`
+    // Function literal: pass through as-is. Wrapping it in another wrapper
     // would break callback-shaped props like `<For>{(item) => ...}</For>` —
-    // the inner caller would invoke a zero-arity thunk that ignores its
+    // the inner caller would invoke a zero-arity wrapper that ignores its
     // args and returns the inner arrow instead of the rendered output.
     else if (val.isFunction) entries.push(`${jsKey(name)}: ${val.value}`);
-    // Dynamic prop: arrow-function wrap so the value is fresh on every read
-    // by the receiving component AND `this` lexically captures the enclosing
-    // class/method (getters would break `this.#privateField` access).
-    // Control-flow components unwrap via `read(...)` in core/control-flow.ts.
-    else entries.push(`${jsKey(name)}: () => (${val.value})`);
+    // Dynamic prop: emit a GETTER so `props.foo` reads the latest value on
+    // every access (re-running the expression). Inside an effect or
+    // `_$insert` thunk this gives Solid-style reactivity: each read
+    // resubscribes to whatever signals the expression touches. The user-
+    // facing API stays `props.foo` (no thunk-call) — getters preserve a
+    // value-typed interface in TypeScript too.
+    else entries.push(`get ${jsKey(name)}() { return ${val.value}; }`);
   }
   // children
   const children = (node.children ?? []).map((c: any) => compileChildToExpr(c, ctx)).filter(Boolean);
   if (children.length === 1) {
     const c = children[0]!;
     if (c.kind === 'expr' && c.isFunction) {
+      // Function-valued children (render fn for <For>, <Show>) — pass as-is.
       entries.push(`children: ${c.value}`);
+    } else if (c.kind === 'string') {
+      entries.push(`children: ${JSON.stringify(c.value)}`);
     } else {
-      entries.push(`children: () => (${c.kind === 'expr' ? c.value : JSON.stringify(c.value)})`);
+      // Compiled JSX child → getter so the IIFE runs on each access (and
+      // re-runs reactively if accessed inside a tracking scope).
+      entries.push(`get children() { return ${c.value}; }`);
     }
   } else if (children.length > 1) {
     const parts = children.map((c: any) =>
       c.kind === 'expr' ? c.value : JSON.stringify(c.value),
     );
-    entries.push(`children: () => [${parts.join(', ')}]`);
+    entries.push(`get children() { return [${parts.join(', ')}]; }`);
   }
   return `{ ${entries.join(', ')} }`;
 }

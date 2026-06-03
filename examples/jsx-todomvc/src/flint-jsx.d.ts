@@ -2,21 +2,11 @@
 // Adds your @Component({ selector }) classes to the JSX intrinsic registry,
 // so <my-card .../> typechecks against the class's input/output fields.
 
-import type { TodoApp } from './app.js';
-import type { ThemeToggle } from './theme-toggle.js';
-import type { TodoFilter } from './todo-filter.js';
-import type { TodoInput } from './todo-input.js';
-import type { TodoItem } from './todo-item.js';
-import type { TodoList } from './todo-list.js';
+
 
 declare module "@flint/core/jsx-runtime" {
   interface CustomElements {
-    "todo-app": TodoApp;
-    "theme-toggle": ThemeToggle;
-    "todo-filter": TodoFilter;
-    "todo-input": TodoInput;
-    "todo-item": TodoItem;
-    "todo-list": TodoList;
+
   }
 }
 

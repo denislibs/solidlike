@@ -27,6 +27,9 @@ export {
 export type { OnMount, OnUnmount, OnRenderError } from './component.js';
 export { Component, getComponentConfig, getComponentSelector, ensureRegistered, ensureRegisteredDeep } from './decorator.js';
 export type { ComponentConfig } from './decorator.js';
+// Function-component model — no Custom Element required.
+export { render, type RenderOptions } from './render.js';
+export { onMount, onCleanup } from './lifecycle.js';
 export { setDevMode, isDevMode, warnOnce } from './dev.js';
 export { input } from './input.js';
 export type { InputSignal, RequiredInputSignal } from './input.js';

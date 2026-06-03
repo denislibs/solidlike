@@ -1,52 +1,49 @@
-import { Component, FlintElement, For, inject, ref } from '@flint/core';
+import { For, inject, onCleanup, onMount, ref } from '@flint/core';
 import { flipList } from '@flint/animations';
 import { TodoItem } from './todo-item.js';
 import { TodoStore } from './services/todo.store.js';
 import classes from './todo-list.module.css';
 
-@Component({ selector: 'todo-list', shadow: 'none', imports: [TodoItem] })
-export class TodoList extends FlintElement {
-  #store = inject(TodoStore);
-  #listRef = ref<HTMLUListElement>();
-  #disposeFlip?: () => void;
+export const TodoList = () => {
+  const store = inject(TodoStore);
+  const listRef = ref<HTMLUListElement>();
+  let disposeFlip: (() => void) | undefined;
 
-  onMount(): void {
+  onMount(() => {
     // FLIP-animate neighbours when the visible list reorders (e.g. an item is
     // removed and the items below slide up). Skip entirely under reduced motion.
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const ul = this.#listRef.current;
+    const ul = listRef.current;
     if (!ul) return;
-    this.#disposeFlip = flipList(
+    disposeFlip = flipList(
       ul,
-      this.#store.visible,
+      store.visible,
       t => String(t.id),
       { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
     );
-  }
+  });
 
-  onUnmount(): void {
-    this.#disposeFlip?.();
-  }
+  onCleanup(() => {
+    disposeFlip?.();
+  });
 
-  render() {
-    return (
-      <ul ref={this.#listRef} class={classes.list!}>
-        <For
-          each={this.#store.visible}
-          empty={() => <li class={classes.empty!}>Nothing here yet.</li>}
-        >
-          {(t) => (
-            <TodoItem
-              key={t.id}
-              text={t.text}
-              done={t.done}
-              onToggled={() => this.#store.toggle(t.id)}
-              onRemoved={() => this.#store.remove(t.id)}
-              onEdited={(e: CustomEvent<string>) => this.#store.editText(t.id, e.detail)}
-            />
-          )}
-        </For>
-      </ul>
-    );
-  }
-}
+  return (
+    <ul ref={listRef} class={classes.list!}>
+      <For
+        each={store.visible}
+        empty={() => <li class={classes.empty!}>Nothing here yet.</li>}
+      >
+        {(t) => (
+          <TodoItem
+            key={t.id}
+            text={t.text}
+            done={t.done}
+            onToggled={() => store.toggle(t.id)}
+            onRemoved={() => store.remove(t.id)}
+            onEdited={(value: string) => store.editText(t.id, value)}
+          />
+        )}
+      </For>
+    </ul>
+  );
+};

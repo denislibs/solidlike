@@ -1,4 +1,4 @@
-import { Component, FlintElement, derived, input, output } from '@flint/core';
+import { derived } from '@flint/core';
 import { cn } from '@flint/utils';
 import type { Filter } from './types.js';
 import classes from './todo-filter.module.css';
@@ -9,29 +9,31 @@ const OPTIONS: { value: Filter; label: string }[] = [
   { value: 'completed', label: 'Completed' },
 ];
 
-@Component({ selector: 'todo-filter', shadow: 'none' })
-export class TodoFilter extends FlintElement {
-  current = input<Filter>('all');
-  filterChanged = output<Filter>();
-
-  render() {
-    return (
-      <div class={classes.filter!}>
-        {OPTIONS.map(opt => {
-          const isActive = derived(() => this.current.value === opt.value);
-          return (
-            <button
-              type="button"
-              key={opt.value}
-              class={derived(() => cn(classes.btn, isActive.value && classes.active))}
-              aria-pressed={isActive}
-              onClick={() => this.filterChanged.emit(opt.value)}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
+export interface TodoFilterProps {
+  /** Current filter. Pass a getter or read-via-derived for reactivity. */
+  current: Filter;
+  onFilterChanged: (f: Filter) => void;
 }
+
+export const TodoFilter = (props: TodoFilterProps) => {
+  return (
+    <div class={classes.filter!}>
+      {OPTIONS.map(opt => {
+        // props.current is a getter — reading inside derived() subscribes the
+        // memo to whatever signal the parent's getter touched.
+        const isActive = derived(() => props.current === opt.value);
+        return (
+          <button
+            type="button"
+            key={opt.value}
+            class={derived(() => cn(classes.btn, isActive.value && classes.active))}
+            aria-pressed={isActive}
+            onClick={() => props.onFilterChanged(opt.value)}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
