@@ -118,6 +118,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/dom-runtime':
+        specifier: workspace:*
+        version: link:../../packages/dom-runtime
       '@flint/utils':
         specifier: workspace:*
         version: link:../../packages/utils
@@ -269,6 +272,18 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/dom-runtime':
+        specifier: workspace:*
+        version: link:../dom-runtime
+      '@flint/jsx-compiler':
+        specifier: workspace:*
+        version: link:../jsx-compiler
+      '@flint/template':
+        specifier: workspace:*
+        version: link:../template
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40
       happy-dom:
         specifier: ^14.0.0
         version: 14.12.3
@@ -300,6 +315,12 @@ importers:
 
   packages/core: {}
 
+  packages/dom-runtime:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/forms:
     dependencies:
       '@flint/core':
@@ -328,6 +349,15 @@ importers:
         specifier: ^20.0.0
         version: 20.19.41
 
+  packages/jsx-compiler:
+    dependencies:
+      '@swc/core':
+        specifier: ^1.15.40
+        version: 1.15.40
+      magic-string:
+        specifier: ^0.30.21
+        version: 0.30.21
+
   packages/portal:
     dependencies:
       '@flint/core':
@@ -341,6 +371,12 @@ importers:
         version: link:../core
 
   packages/store:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/template:
     dependencies:
       '@flint/core':
         specifier: workspace:*
@@ -366,6 +402,9 @@ importers:
       '@flint/jsx-codegen':
         specifier: workspace:*
         version: link:../jsx-codegen
+      '@flint/jsx-compiler':
+        specifier: workspace:*
+        version: link:../jsx-compiler
       '@swc/core':
         specifier: ^1.15.40
         version: 1.15.40

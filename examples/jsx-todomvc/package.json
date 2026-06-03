@@ -11,6 +11,7 @@
   "dependencies": {
     "@flint/animations": "workspace:*",
     "@flint/core": "workspace:*",
+    "@flint/dom-runtime": "workspace:*",
     "@flint/utils": "workspace:*"
   },
   "devDependencies": {

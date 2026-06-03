@@ -16,10 +16,10 @@
 
 import { JSX_NODE } from './jsx-types.js';
 import type { JSXNode, JSXChild } from './jsx-types.js';
-// Side-effect import: registers the mount adapter so JSX returned by render()
-// or embedded in template ${} slots actually renders. Tree-shaken away alongside
-// the rest of this entry point if jsx-runtime is never imported.
-import './jsx-mount.js';
+// JSX mount adapter lives in @flint/template — install it by importing
+// '@flint/template' in your entry. This file no longer auto-imports it,
+// keeping @flint/core free of DOM-runtime code for projects that only use
+// the compiled JSX path via @flint/dom-runtime.
 
 /** Sentinel `type` for `<>...</>` fragments. */
 export const Fragment = Symbol('Fragment') as unknown as { __isFragment: true };
@@ -237,4 +237,30 @@ export namespace JSX {
     & HTMLElementAttributeMap
     & SVGElementAttributeMap
     & { [K in keyof CustomElements]: FlintProps<CustomElements[K]> };
+
+  /**
+   * How TypeScript derives props for `<UpperCase />` elements in JSX. By
+   * default it uses the second type-arg (P) which TypeScript fills in for
+   * function-components and React-style class components. We override for
+   * **Flint component classes** — when `Tag` is a class with `input()`
+   * fields, we extract a `FlintProps<InstanceType>` shape so `<MyCard
+   * title={x} count={5}/>` validates the same way `<my-card>` does via the
+   * kebab IntrinsicElements path.
+   *
+   * Function-components (Show, For, user functions) fall through to `P`
+   * — TypeScript already takes their props from the function signature.
+   *
+   *     class MyCard extends FlintElement {
+   *       title = input<string>('hi');
+   *       count = input.required<number>();
+   *     }
+   *     <MyCard title="ok" count={5} />     // ✓
+   *     <MyCard title={42}/>                // TS error: title expects string
+   *     <MyCard count={5} />                // ✓
+   *     <MyCard title="ok" />               // TS error: count is required
+   */
+  export type LibraryManagedAttributes<C, P> =
+    C extends abstract new (...args: never[]) => infer Inst
+      ? FlintProps<Inst>
+      : P;
 }

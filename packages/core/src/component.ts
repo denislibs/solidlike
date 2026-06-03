@@ -1,6 +1,4 @@
-import { INPUT, OUTPUT, type TemplateResult } from './types.js';
-import { mount, html, isTemplateResult, type MountedTemplate } from './template.js';
-import { disposePart } from './parts.js';
+import { INPUT, OUTPUT, TEMPLATE, type TemplateResult } from './types.js';
 import { discoverReflected, parseAttr, serializeAttr, type ReflectedField } from './reflection.js';
 import { getComponentConfig, getComponentSelector, ensureRegisteredDeep, collectImportSelectors } from './decorator.js';
 import { validateRegisteredTags } from './dev.js';
@@ -10,6 +8,35 @@ import type { InputSignalImpl } from './input.js';
 import type { OutputEmitterImpl } from './output.js';
 import { JSX_NODE } from './jsx-types.js';
 import type { JSXNode } from './jsx-types.js';
+
+/**
+ * Minimal mounted-template shape. Used as the "memory" of what a Component
+ * mounted, so disconnectedCallback can clean it up. Concrete fields are
+ * filled in by whichever runtime did the mount: @flint/template, the JSX
+ * runtime, or the dom-runtime live-DOM path (which leaves them empty).
+ */
+export interface MountedTemplate {
+  parts: Array<{ kind: string }>;
+  values: unknown[];
+  customTags: ReadonlySet<string>;
+}
+
+/** Hook: register the tagged-template mounter from @flint/template. */
+type TemplateMounter = (root: Element | ShadowRoot, result: TemplateResult) => MountedTemplate;
+type PartDisposer = (part: unknown) => void;
+let templateMounter: TemplateMounter | null = null;
+let partDisposer: PartDisposer | null = null;
+
+export function _setTemplateRuntime(mounter: TemplateMounter, disposer: PartDisposer): void {
+  templateMounter = mounter;
+  partDisposer = disposer;
+}
+
+function isTemplateResult(value: unknown): value is TemplateResult {
+  return typeof value === 'object'
+    && value !== null
+    && (value as Record<symbol, unknown>)[TEMPLATE] === true;
+}
 
 /** Hook: alternate renderer for non-TemplateResult `render()` returns.
  *  Registered by jsx-mount.ts so render() can return a JSXNode without
@@ -22,6 +49,14 @@ export function _setJSXRenderer(
   fn: ((value: unknown, root: Element | ShadowRoot) => MountedTemplate | null) | null,
 ): void {
   jsxRenderer = fn;
+}
+
+function isLiveDomReturn(value: unknown): value is Node | Node[] {
+  if (value instanceof Node) return true;
+  if (Array.isArray(value)) {
+    return value.length === 0 || value[0] instanceof Node;
+  }
+  return false;
 }
 
 function isJSXNode(value: unknown): value is JSXNode {
@@ -173,7 +208,7 @@ export abstract class Component extends HTMLElement {
       // render() resolve their inject() calls through this component.
       const prev = setCurrentInjector(this._injector);
       try {
-        let rendered: TemplateResult | JSXNode;
+        let rendered: TemplateResult | JSXNode | Node | Node[];
         try {
           rendered = this.render();
         } catch (err) {
@@ -196,7 +231,14 @@ export abstract class Component extends HTMLElement {
             : this._buildErrorFallback(err);
         }
         if (isTemplateResult(rendered)) {
-          this.mounted = mount(root, rendered);
+          if (!templateMounter) {
+            throw new Error(
+              `Flint: render() returned an html\`\` template but @flint/template ` +
+              `isn't loaded. Add 'import "@flint/template"' to your entry, or ` +
+              `install @flint/template if your project uses tagged templates.`,
+            );
+          }
+          this.mounted = templateMounter(root, rendered);
         } else if (isJSXNode(rendered)) {
           if (!jsxRenderer) {
             throw new Error(
@@ -210,9 +252,31 @@ export abstract class Component extends HTMLElement {
             throw new Error('Flint: JSX renderer returned null for a JSX node');
           }
           this.mounted = m;
+        } else if (isLiveDomReturn(rendered)) {
+          // @flint/dom-runtime path: render() returned live DOM nodes with
+          // reactivity already wired through effect closures (no Parts).
+          // Just append the nodes; cleanup happens via the injector chain
+          // when the component disconnects (effects are owned by us via
+          // setCurrentInjector above).
+          if (Array.isArray(rendered)) {
+            for (const n of rendered as Node[]) root.appendChild(n);
+          } else {
+            root.appendChild(rendered as Node);
+          }
+          // Synthesise a MountedTemplate-shape so disconnect/dispose still
+          // works. parts are empty (effects self-dispose via injector
+          // cleanup), customTags is empty (dev validator skips this path —
+          // dom-runtime templates have their own validation pre-mount).
+          this.mounted = {
+            parts: [],
+            values: [],
+            customTags: new Set<string>(),
+          };
         } else {
           throw new TypeError(
-            `Flint: render() must return an html\`\` template or a JSX element; got ${typeof rendered}`,
+            `Flint: render() must return an html\`\` template, a JSX element, ` +
+            `or a DOM Node (or array of Nodes) from @flint/dom-runtime; ` +
+            `got ${typeof rendered}`,
           );
         }
       } finally {
@@ -249,7 +313,9 @@ export abstract class Component extends HTMLElement {
   disconnectedCallback(): void {
     for (const d of this.disposers.splice(0)) d();
     if (this.mounted) {
-      for (const p of this.mounted.parts) disposePart(p);
+      if (partDisposer) {
+        for (const p of this.mounted.parts) partDisposer(p);
+      }
       this.mounted = null;
     }
     if (this.shadowRoot) {
@@ -263,9 +329,9 @@ export abstract class Component extends HTMLElement {
     this._injector.dispose();
   }
 
-  abstract render(): TemplateResult | JSXNode;
+  abstract render(): TemplateResult | JSXNode | Node | Node[];
 
-  private _buildErrorFallback(err: unknown): TemplateResult {
+  private _buildErrorFallback(err: unknown): TemplateResult | Node {
     const tag = this.tagName.toLowerCase();
     const message = err instanceof Error ? err.message : String(err);
     console.error(`Flint: render() threw in <${tag}>`, err);
@@ -278,15 +344,24 @@ export abstract class Component extends HTMLElement {
         // fall through to default
       }
     }
-    return html`<div style="padding:8px;border:1px solid #f88;background:#fee;color:#900;font:12px ui-monospace,monospace;border-radius:6px">⚠️ Render error in &lt;${tag}&gt;: ${message}</div>`;
+    // Build a vanilla DOM fallback — no `html\`\`` dependency, so projects
+    // using only dom-runtime can still surface render errors without
+    // pulling in @flint/template.
+    const div = document.createElement('div');
+    div.setAttribute(
+      'style',
+      'padding:8px;border:1px solid #f88;background:#fee;color:#900;font:12px ui-monospace,monospace;border-radius:6px',
+    );
+    div.textContent = `⚠️ Render error in <${tag}>: ${message}`;
+    return div;
   }
 
   /** When an ancestor `<error-boundary>` claims a render error via
    *  `preventDefault()`, we still need to mount *something* locally — the
    *  boundary will swap our subtree out on the next microtask. An empty
-   *  template is the cleanest placeholder. */
-  private _buildEmptyFallback(): TemplateResult {
-    return html``;
+   *  text node is the cleanest placeholder (no template dependency). */
+  private _buildEmptyFallback(): Node {
+    return document.createTextNode('');
   }
 }
 

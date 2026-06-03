@@ -1,28 +1,10 @@
-import { TEMPLATE, type TemplateResult } from './types.js';
+import type { TemplateResult } from '@flint/core';
+import { html, isTemplateResult, getCurrentInjector, setCurrentInjector } from '@flint/core';
 import { commitFromValues, type Part } from './parts.js';
-import { getCurrentInjector, setCurrentInjector } from './injector.js';
 
-/**
- * Tagged template literal that returns a {@link TemplateResult}. Auto-detects
- * reactive interpolations: signals subscribe, functions become reactive thunks,
- * primitives stay static. Supports Lit-style attribute prefixes:
- * `attr=`, `?bool=`, `.prop=`, `@event=`, plus magic `key=` and `ref=`.
- *
- * @example
- * ```ts
- * const count = signal(0);
- * html`<button @click=${() => count.value++}>${count}</button>`
- * ```
- */
-export function html(strings: TemplateStringsArray, ...values: unknown[]): TemplateResult {
-  return { strings, values, [TEMPLATE]: true } as unknown as TemplateResult;
-}
-
-export function isTemplateResult(value: unknown): value is TemplateResult {
-  return typeof value === 'object'
-    && value !== null
-    && (value as Record<symbol, unknown>)[TEMPLATE] === true;
-}
+// Re-export for back-compat with code that imports `html`/`isTemplateResult`
+// from @flint/template.
+export { html, isTemplateResult };
 
 export type PartKind = 'child' | 'attribute' | 'boolean' | 'property' | 'event';
 

@@ -23,8 +23,6 @@ export class TodoApp extends FlintElement {
   });
   #hasItems = derived(() => this.#store.total.value > 0);
   #nothingToClear = derived(() => !this.#store.hasCompleted.value);
-  // The store's `filter` lives on a `store()` proxy — wrap a derived around
-  // the read so we can pass a Signal to <todo-filter>'s input prop.
   #filter = derived(() => this.#store.state.filter);
 
   render() {
@@ -32,7 +30,7 @@ export class TodoApp extends FlintElement {
       <main class={classes.app!}>
         <h1 class={classes.title!}>todos</h1>
 
-        <todo-input onAdd={(e: CustomEvent<string>) => this.#store.add(e.detail)} />
+        <TodoInput onAdd={(e: CustomEvent<string>) => this.#store.add(e.detail)} />
 
         <Show when={this.#hasItems}>
           <div class={classes.toolbar!}>
@@ -50,15 +48,15 @@ export class TodoApp extends FlintElement {
           </div>
         </Show>
 
-        <todo-list />
+        <TodoList />
 
         <footer class={classes.footer!}>
-          <todo-filter
+          <TodoFilter
             current={this.#filter}
             onFilterChanged={(e: CustomEvent<Filter>) => this.#store.setFilter(e.detail)}
           />
 
-          <theme-toggle />
+          <ThemeToggle />
 
           <button
             type="button"

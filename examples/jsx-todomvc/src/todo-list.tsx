@@ -36,7 +36,7 @@ export class TodoList extends FlintElement {
           empty={() => <li class={classes.empty!}>Nothing here yet.</li>}
         >
           {(t) => (
-            <todo-item
+            <TodoItem
               key={t.id}
               text={t.text}
               done={t.done}

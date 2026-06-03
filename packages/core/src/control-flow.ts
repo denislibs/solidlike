@@ -4,35 +4,26 @@
  * the JSX runtime recognises a branding symbol on the type and dispatches
  * them through a dedicated path that returns the actual renderable.
  *
- * Usage:
+ * Performance notes:
  *
- * ```tsx
- * <Show when={isOpen} fallback={() => <Empty />}>
- *   {() => <Modal />}
- * </Show>
+ * - `<Show>` memoises its `when` condition through `derived(...)`. Children
+ *   are only rebuilt when the truthiness flips, not on every signal change
+ *   inside `when`. (Solid-equivalent optimisation.)
  *
- * <For each={items}>
- *   {(item, i) => <Item key={item.id} index={i} text={item.text} />}
- * </For>
+ * - `<For>` uses a keyed reconciliation algorithm (`mapArrayKeyed` — port
+ *   of Solid's mapArray). Items with stable keys are kept across re-renders,
+ *   so the upstream renderer (dom-runtime's `_$insert` or template's
+ *   reconciler) sees identical references and minimises DOM moves /
+ *   re-mounts. Default key is item identity; pass `by={fn}` to extract a
+ *   stable scalar key.
  *
- * <Switch>
- *   <Match when={() => mode.value === 'a'}>{() => <A />}</Match>
- *   <Match when={() => mode.value === 'b'}>{() => <B />}</Match>
- *   <Otherwise>{() => <C />}</Otherwise>
- * </Switch>
- * ```
- *
- * Children are always thunks (`() => Renderable`) — that's how we delay
- * evaluation and re-run reactively without a JSX-level "lazy" mechanism.
- *
- * Implementation: each function is branded with `CONTROL_FLOW`. When
- * `mountJSXNode` sees a JSXNode whose `type` is a control-flow function,
- * it invokes the function with `{ ...props, children }` and mounts the
- * returned value (which is a thunk → tracked reactively via the existing
- * `ChildPart` machinery).
+ * Both Show and For return a thunk `() => Renderable` so the caller wires
+ * them into an effect for reactive re-evaluation — no implicit subscribe
+ * inside the helpers themselves.
  */
 
 import { isSignal } from './utils.js';
+import { derived, effect, untrack } from './signal.js';
 import type { Signal } from './types.js';
 import type { JSXNode } from './jsx-types.js';
 
@@ -59,10 +50,25 @@ export interface ControlFlowFn {
   [CONTROL_FLOW]: true;
 }
 
-/** Resolve a Signal-or-value to its current value. Reads inside a tracker
- *  subscribe; outside a tracker we just peek. */
-function read<T>(v: Signal<T> | T): T {
-  return isSignal(v) ? (v as Signal<T>).value : v;
+/**
+ * Resolve any "deferred read" shape to its underlying value:
+ *
+ *   plain value     → returned as-is
+ *   Signal<T>       → `.value` (subscribes if inside a tracker)
+ *   () => Signal<T> → call thunk, then `.value`
+ *   () => T         → call thunk
+ *
+ * The compiler wraps JSX prop expressions in arrow thunks (`prop: () => (X)`)
+ * so prop reads happen lazily inside the caller's effect — `read` is the
+ * inverse, unwrapping back to the raw value.
+ */
+function read<T>(v: unknown): T {
+  let cur: unknown = v;
+  if (typeof cur === 'function') cur = (cur as () => unknown)();
+  if (cur && typeof cur === 'object' && isSignal(cur as object)) {
+    cur = (cur as { value: unknown }).value;
+  }
+  return cur as T;
 }
 
 // ─── <Show> ─────────────────────────────────────────────────────────────────
@@ -75,46 +81,248 @@ export interface ShowProps<T> {
 
 /**
  * Render `children` when `when` is truthy, otherwise `fallback` (if provided).
- * `when` can be a Signal or a plain value. Children should be a thunk so
- * evaluation is deferred (and re-runs when `when` changes).
+ * `when` can be a Signal, plain value, or thunk (compiler-emitted).
  *
- * If `children` is a function and `when` is truthy, the function is called
- * with the (non-null) current value of `when` — handy for type-narrowing.
+ * If `children` is a function, it's called with the truthy value (handy for
+ * narrowing). Static JSX children come in as the compiled IIFE wrapped in a
+ * single-arg-ignored thunk — we detect & invoke both shapes.
+ *
+ * The truthiness check is memoised via `derived` — Show only rebuilds when
+ * `when` *flips*, not on every change to signals inside `when`.
  */
 export const Show = mark(function Show<T>(props: ShowProps<T>): unknown {
+  // Memoise: only re-runs the outer effect when boolean state changes.
+  const truthy = derived(() => Boolean(read<T>(props.when)));
+
   return () => {
-    const v = read(props.when);
-    if (v) {
-      const c = props.children;
-      if (typeof c === 'function') return (c as (val: NonNullable<T>) => unknown)(v as NonNullable<T>);
-      return c;
+    if (truthy.value) {
+      // Re-read inside the conditional branch so type-narrowing-style callbacks
+      // get the latest value. Cheap (just a peek), and skipped when falsy.
+      const v = read<T>(props.when);
+      return invokeChildren(props.children, v as NonNullable<T>);
     }
     return props.fallback ? props.fallback() : null;
   };
 });
 
-// ─── <For> ──────────────────────────────────────────────────────────────────
+function invokeChildren<T>(c: unknown, v: NonNullable<T>): unknown {
+  if (typeof c !== 'function') return c;
+  // Compiler-wrapped JSX child: `() => (compiled-iife)` — 0-arity thunk.
+  // Solid-style typed children: `(value) => ...` — 1+-arity user fn.
+  // Calling a 0-arity fn with extra args is harmless; calling a 1-arity
+  // fn with the value gives the narrowing API.
+  return (c as (val: NonNullable<T>) => unknown)(v);
+}
+
+// ─── <For> — keyed reactive list with mapArray semantics ────────────────────
 
 export interface ForProps<T> {
   each: Signal<readonly T[]> | readonly T[];
-  /** Render function for each item. Should typically return a JSX element
-   *  with a stable `key` for the reconciler to do keyed diffing. */
+  /** Render function for each item. Should return a single child (Node or
+   *  JSXNode). Reuse is keyed — see `by` to customise the key. */
   children: (item: T, index: number) => unknown;
+  /** Optional key extractor. Defaults to item identity (object reference).
+   *  Use this when items are recreated between renders (e.g. mapped from a
+   *  store with object spread) — return a stable scalar. */
+  by?: (item: T) => unknown;
   /** Optional content rendered when `each` is an empty array. */
   empty?: () => unknown;
 }
 
 /**
- * Map over an array reactively. Re-runs (and the reconciler diffs) whenever
- * the `each` array reference changes.
+ * Reactive keyed map over an array.
+ *
+ * Algorithm: keyed-reuse — items with the same key across re-renders return
+ * the SAME mapped output (Node / JSXNode reference), so downstream array
+ * reconcilers (`reconcileArrays` in dom-runtime, the template reconciler)
+ * can do minimal-move diffs instead of clear-and-rebuild.
+ *
+ * Implementation: see `mapArrayKeyed` below — direct port of Solid's
+ * mapArray with explicit key extraction.
  */
 export const For = mark(function For<T>(props: ForProps<T>): unknown {
+  const keyFn = props.by ?? ((item: T) => item);
+  const list = derived(() => read<readonly T[]>(props.each) ?? []);
+  const mapped = mapArrayKeyed(
+    () => list.value as readonly T[],
+    // Children prop arrives compiler-wrapped — unwrap if needed
+    (item, i) => callChildren(props.children, item, i),
+    keyFn as (item: T) => unknown,
+  );
   return () => {
-    const list = read(props.each);
-    if (list.length === 0 && props.empty) return props.empty();
-    return list.map(props.children);
+    const arr = mapped();
+    if (arr.length === 0 && props.empty) return props.empty();
+    return arr;
   };
 });
+
+function callChildren<T, U>(c: unknown, item: T, i: number): U {
+  // Compiler may wrap an arrow body in `() => ((t) => <li/>)` (extra thunk).
+  // If `c` is a 0-arity wrapper, unwrap once. Then call with (item, i).
+  if (typeof c !== 'function') return c as U;
+  const fn = c as (...args: unknown[]) => unknown;
+  if (fn.length === 0) {
+    const inner = fn();
+    if (typeof inner === 'function') {
+      return (inner as (item: T, i: number) => U)(item, i);
+    }
+    return inner as U;
+  }
+  return fn(item, i) as U;
+}
+
+// ─── mapArrayKeyed — port of Solid's mapArray ──────────────────────────────
+//
+// Adapted from solid/packages/solid/src/reactive/array.ts:49
+//
+//   Copyright (c) 2018 Adam Haile (MIT) — algorithm retains attribution.
+//
+// Differences from upstream:
+//   - identity-based diff is replaced with explicit key extraction via
+//     `keyFn` (Flint's `by={}` model — more forgiving than passing stable
+//     object references everywhere)
+//   - per-item disposer is a plain `effect()` dispose, not a `createRoot`
+//     scope — we rely on the parent's injector chain for ownership
+//
+// Lives in core so both control-flow (`<For>`) and dom-runtime (`_$mapArray`)
+// share one implementation.
+
+type Accessor<T> = () => T;
+
+export function mapArrayKeyed<T, U>(
+  list: Accessor<readonly T[] | null | undefined>,
+  mapFn: (item: T, index: number) => U,
+  keyFn: (item: T) => unknown,
+): Accessor<U[]> {
+  let items: T[] = [];
+  let mapped: U[] = [];
+  let disposers: Array<() => void> = [];
+  let len = 0;
+
+  return () => {
+    const newItems = list() || [];
+    const newLen = newItems.length;
+
+    return untrack(() => {
+      // Fast path: emptied list
+      if (newLen === 0) {
+        if (len !== 0) {
+          for (const d of disposers) d();
+          disposers = [];
+          items = [];
+          mapped = [];
+          len = 0;
+        }
+        return mapped;
+      }
+
+      // Fast path: first create
+      if (len === 0) {
+        mapped = new Array(newLen);
+        for (let j = 0; j < newLen; j++) {
+          items[j] = newItems[j]!;
+          mapped[j] = createMapped(newItems[j]!, j, mapFn, disposers);
+        }
+        len = newLen;
+        return mapped.slice();
+      }
+
+      // General case: common prefix/suffix + 5-phase keyed reorder
+      const temp: U[] = new Array(newLen);
+      const tempDisposers: Array<() => void> = new Array(newLen);
+
+      let start = 0;
+      const minLen = Math.min(len, newLen);
+      while (start < minLen && keyFn(items[start]!) === keyFn(newItems[start]!)) start++;
+
+      let end = len - 1;
+      let newEnd = newLen - 1;
+      while (end >= start && newEnd >= start && keyFn(items[end]!) === keyFn(newItems[newEnd]!)) {
+        temp[newEnd] = mapped[end]!;
+        tempDisposers[newEnd] = disposers[end]!;
+        end--;
+        newEnd--;
+      }
+
+      // Phase 0: build key → newIndex map (with duplicate chain)
+      const newIndices = new Map<unknown, number>();
+      const newIndicesNext = new Array(newEnd + 1);
+      for (let j = newEnd; j >= start; j--) {
+        const key = keyFn(newItems[j]!);
+        const i = newIndices.get(key);
+        newIndicesNext[j] = i === undefined ? -1 : i;
+        newIndices.set(key, j);
+      }
+
+      // Phase 1: walk old items; copy mapped to temp slot if key matches,
+      // otherwise dispose
+      for (let i = start; i <= end; i++) {
+        const key = keyFn(items[i]!);
+        const j = newIndices.get(key);
+        if (j !== undefined && j !== -1) {
+          temp[j] = mapped[i]!;
+          tempDisposers[j] = disposers[i]!;
+          const next = newIndicesNext[j];
+          if (next !== undefined && next !== -1) newIndices.set(key, next);
+          else newIndices.delete(key);
+        } else {
+          disposers[i]!();
+        }
+      }
+
+      // Phase 2: write new mapped array; create new items where temp is empty
+      const out: U[] = new Array(newLen);
+      const outDisposers: Array<() => void> = new Array(newLen);
+      // copy unchanged prefix
+      for (let j = 0; j < start; j++) {
+        out[j] = mapped[j]!;
+        outDisposers[j] = disposers[j]!;
+      }
+      for (let j = start; j < newLen; j++) {
+        if (j in temp) {
+          out[j] = temp[j]!;
+          outDisposers[j] = tempDisposers[j]!;
+        } else {
+          out[j] = createMappedAt(newItems[j]!, j, mapFn, outDisposers);
+        }
+      }
+
+      mapped = out;
+      disposers = outDisposers;
+      items = newItems.slice(0);
+      len = newLen;
+      return mapped.slice();
+    });
+  };
+}
+
+// Per-item disposer is a no-op by default. The mapFn callback is called
+// untracked — items that internally register effects/signals own their own
+// disposal via the surrounding injector's cleanup chain (registered when
+// `effect()` is called inside `mapFn`). Wrapping mapFn in another `effect`
+// just for a "scope" hands every render a per-item Set/Tracker allocation
+// that 99% of cases never needs.
+const NO_OP = () => {};
+
+function createMapped<T, U>(
+  item: T,
+  index: number,
+  mapFn: (item: T, index: number) => U,
+  disposers: Array<() => void>,
+): U {
+  disposers.push(NO_OP);
+  return untrack(() => mapFn(item, index));
+}
+
+function createMappedAt<T, U>(
+  item: T,
+  index: number,
+  mapFn: (item: T, index: number) => U,
+  disposers: Array<() => void>,
+): U {
+  disposers[index] = NO_OP;
+  return untrack(() => mapFn(item, index));
+}
 
 // ─── <Switch> / <Match> / <Otherwise> ───────────────────────────────────────
 
@@ -136,8 +344,6 @@ export interface OtherwiseProps {
  * truthy. `when` may be a value, a Signal, or a thunk.
  */
 export const Match = mark(function Match(props: MatchProps): unknown {
-  // Marker object — `Switch` recognises this shape and reads `when` /
-  // `children` directly. We never produce DOM ourselves.
   return { [MATCH]: true, when: props.when, children: props.children };
 });
 
@@ -152,39 +358,45 @@ interface SwitchProps {
 
 /**
  * Pick the first `<Match>` whose `when` is truthy, or fall through to
- * `<Otherwise>` if nothing matched. Children must be `<Match>` / `<Otherwise>`
- * results — i.e. JSX nodes that, when evaluated, return the brand markers
- * defined above.
+ * `<Otherwise>` if nothing matched.
+ *
+ * Memoised: only re-evaluates the chosen branch's body when which branch is
+ * active changes — not on every signal change inside `when` expressions.
  */
 export const Switch = mark(function Switch(props: SwitchProps): unknown {
-  return () => {
-    // children is whatever JSX placed in slot. The control-flow path in
-    // `jsx-mount.ts` has already evaluated each Match/Otherwise function,
-    // so what we see here are the brand markers (not JSXNode objects).
-    const raw = props.children;
-    const list = Array.isArray(raw) ? raw : (raw == null ? [] : [raw]);
+  // Compiler may wrap children list in a `() => [...]` thunk
+  const childrenList = derived(() => {
+    const raw = read<unknown>(props.children);
+    return Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+  });
 
-    let otherwise: { [OTHERWISE]: true; children: unknown } | null = null;
-    for (const item of list) {
+  // Memoise active branch index — flips only when condition truthiness changes.
+  const activeIndex = derived(() => {
+    const list = childrenList.value;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
       if (!item || typeof item !== 'object') continue;
       const rec = item as Record<symbol, unknown>;
       if (rec[MATCH]) {
-        const m = item as unknown as { when: unknown; children: unknown };
-        const cond = isSignal(m.when) ? (m.when as Signal<unknown>).value
-                   : typeof m.when === 'function' ? (m.when as () => unknown)()
-                   : m.when;
-        if (cond) {
-          return typeof m.children === 'function' ? (m.children as () => unknown)() : m.children;
-        }
+        const m = item as { when: unknown };
+        const cond = read<unknown>(m.when);
+        if (cond) return i;
       } else if (rec[OTHERWISE]) {
-        otherwise = item as { [OTHERWISE]: true; children: unknown };
+        // Otherwise is the fallback — remember but keep scanning for a Match
+        if (!list.slice(i + 1).some((x) => x && (x as Record<symbol, unknown>)[MATCH])) {
+          // No further Match could win → take Otherwise
+          return i;
+        }
       }
     }
-    if (otherwise) {
-      const c = otherwise.children;
-      return typeof c === 'function' ? (c as () => unknown)() : c;
-    }
-    return null;
+    return -1;
+  });
+
+  return () => {
+    const i = activeIndex.value;
+    if (i < 0) return null;
+    const item = childrenList.value[i] as { children: unknown };
+    return invokeChildren(item.children, undefined as unknown as NonNullable<unknown>);
   };
 });
 

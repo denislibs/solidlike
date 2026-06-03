@@ -32,6 +32,20 @@ export interface FlintPluginOptions {
   jsxCodegen?: boolean | JSXCodegenOptions;
 
   /**
+   * JSX compilation target. Default: `'template'`.
+   *
+   * - `'template'`: JSX is folded into `_$html` tagged-template literals and
+   *   runs through the existing @flint/template parser + parts pipeline. No
+   *   extra runtime deps. Backwards-compatible.
+   *
+   * - `'dom-runtime'`: JSX is compiled into specialised imperative DOM code
+   *   that calls helpers from `@flint/dom-runtime` directly. Solid-grade fast
+   *   path: no template parsing at runtime, no Part allocation, point-update
+   *   effects only. Requires `@flint/dom-runtime` as a dependency.
+   */
+  jsxMode?: 'template' | 'dom-runtime';
+
+  /**
    * Force-reload the browser when a file containing `@Component` changes,
    * instead of attempting partial HMR. Default: true. See Sprint C docs.
    *
@@ -103,6 +117,7 @@ export function flint(options: FlintPluginOptions = {}): Plugin[] {
         source: code,
         filename,
         isProd: resolved?.command === 'build' && resolved.mode === 'production',
+        jsxMode: options.jsxMode ?? 'template',
       });
       return { code: out.code, map: out.map ?? null };
     },
