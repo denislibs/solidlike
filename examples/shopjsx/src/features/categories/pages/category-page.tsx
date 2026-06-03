@@ -1,5 +1,6 @@
-import { Component, FlintElement, derived, inject, effect } from '@flint/core';
-import type { OnMount, OnUnmount } from '@flint/core';
+import { derived, inject, effect } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import type { OnMount, OnUnmount } from '@flint/element';
 import { CatalogService, type SortBy } from '~/features/catalog/catalog.service.js';
 import { CategoryService } from '~/features/categories/category.service.js';
 import { RouterService, RouterLink } from '@flint/router';

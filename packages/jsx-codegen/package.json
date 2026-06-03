@@ -14,7 +14,10 @@
   "bin": {
     "flint-jsx-codegen": "./dist/cli.js"
   },
-  "files": ["dist", "src"],
+  "files": [
+    "dist",
+    "src"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
@@ -22,7 +25,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "typescript": "^5.4.0"
+    "typescript": "^5.4.0",
+    "@flint/element": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.0.0"

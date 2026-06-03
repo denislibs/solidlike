@@ -1,9 +1,5 @@
-import { OUTPUT } from './types.js';
-
-export interface OutputEmitter<T> {
-  readonly [OUTPUT]: true;
-  emit(detail?: T): void;
-}
+import { OUTPUT, type OutputEmitter } from '@flint/core';
+export type { OutputEmitter } from '@flint/core';
 
 export class OutputEmitterImpl<T> implements OutputEmitter<T> {
   readonly [OUTPUT] = true as const;

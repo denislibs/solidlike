@@ -23,7 +23,7 @@ function srcFile(rel: string, contents: string): void {
 describe('generate() — end-to-end', () => {
   it('writes a .d.ts that references discovered components', () => {
     srcFile('card.ts', `
-      import { Component } from '@flint/core';
+      import { Component } from '@flint/element';
       @Component({ selector: 'my-card' })
       export class MyCard {}
     `);
@@ -42,12 +42,12 @@ describe('generate() — end-to-end', () => {
 
   it('reports conflicts but still writes the file', () => {
     srcFile('a.ts', `
-      import { Component } from '@flint/core';
+      import { Component } from '@flint/element';
       @Component({ selector: 'dup-tag' })
       export class A {}
     `);
     srcFile('b.ts', `
-      import { Component } from '@flint/core';
+      import { Component } from '@flint/element';
       @Component({ selector: 'dup-tag' })
       export class B {}
     `);
@@ -61,7 +61,7 @@ describe('generate() — end-to-end', () => {
 
   it('creates intermediate output directories', () => {
     srcFile('x.ts', `
-      import { Component } from '@flint/core';
+      import { Component } from '@flint/element';
       @Component({ selector: 'x-tag' })
       export class X {}
     `);
@@ -73,18 +73,18 @@ describe('generate() — end-to-end', () => {
 
   it('skips node_modules / dist / hidden dirs', () => {
     srcFile('keep.ts', `
-      import { Component } from '@flint/core';
+      import { Component } from '@flint/element';
       @Component({ selector: 'keep-it' })
       export class Keep {}
     `);
     // These should NOT be picked up
     srcFile('node_modules/lib/a.ts', `
-      import { Component } from '@flint/core';
+      import { Component } from '@flint/element';
       @Component({ selector: 'skip-me' })
       export class Skip {}
     `);
     srcFile('dist/b.ts', `
-      import { Component } from '@flint/core';
+      import { Component } from '@flint/element';
       @Component({ selector: 'skip-dist' })
       export class Skip2 {}
     `);

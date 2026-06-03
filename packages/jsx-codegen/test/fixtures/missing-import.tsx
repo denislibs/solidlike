@@ -1,5 +1,5 @@
 // Fixture: uses <my-button> in JSX but doesn't list it in imports.
-import { Component } from '@flint/core';
+import { Component } from '@flint/element';
 import { MyIcon } from './icon.js';
 
 @Component({

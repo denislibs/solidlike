@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, input } from '@flint/core';
-import type { OnMount, OnUnmount } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
+import type { OnMount, OnUnmount } from '@flint/element';
+import { html } from '@flint/core';
 
 /**
  * `<flint-portal>` — declarative version of `portal()`.

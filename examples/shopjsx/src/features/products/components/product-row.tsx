@@ -1,4 +1,4 @@
-import { Component, FlintElement, input } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import type { Product } from '~/features/products/domain.js';
 import { ProductCard } from './product-card.js';
 @Component({ selector: 'product-row', shadow: 'none', imports: [ProductCard] })

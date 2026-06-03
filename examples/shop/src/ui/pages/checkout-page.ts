@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, inject, effect } from '@flint/core';
-import type { OnMount } from '@flint/core';
+import { html, inject, effect } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import type { OnMount } from '@flint/element';
 import { CartService } from '../../application/cart.service.js';
 import { OrderService } from '../../application/order.service.js';
 import { PickupPointRepository } from '../../infrastructure/pickup-point-repository.js';

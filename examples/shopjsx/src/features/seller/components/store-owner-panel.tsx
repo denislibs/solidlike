@@ -1,4 +1,5 @@
-import { Component, FlintElement, signal, derived, inject, input, output } from '@flint/core';
+import { signal, derived, inject } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
 import { SellerService } from '~/features/seller/seller.service.js';
 import { CategoryService } from '~/features/categories/category.service.js';
 import type { Store } from '~/features/stores/domain.js';

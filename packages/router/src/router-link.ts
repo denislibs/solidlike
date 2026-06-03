@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, input, inject } from '@flint/core';
+import { html, inject } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import { RouterService } from './router-service.js';
 import type { RouteLocation } from './types.js';
 

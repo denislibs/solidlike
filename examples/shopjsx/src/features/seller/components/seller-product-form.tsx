@@ -1,5 +1,6 @@
-import { Component, FlintElement, signal, inject, input, output, effect } from '@flint/core';
-import type { OnMount } from '@flint/core';
+import { signal, inject, effect } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
+import type { OnMount } from '@flint/element';
 import { SellerService } from '~/features/seller/seller.service.js';
 import type { Store } from '~/features/stores/domain.js';
 import type { Category } from '~/features/categories/domain.js';

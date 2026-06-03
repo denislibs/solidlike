@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, inject } from '@flint/core';
+import { html, inject } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { CatalogService, type SortBy } from '../../application/catalog.service.js';
 import { CategoryService } from '../../application/category.service.js';
 

@@ -1,4 +1,5 @@
-import { bootstrap, ensureRegistered } from '@flint/core';
+import { ensureRegistered } from '@flint/core';
+import { bootstrap } from '@flint/element';
 import { createRouter } from '@flint/router';
 import { routes } from './routes.js';
 import { App } from './app.js';

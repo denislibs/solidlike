@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, input } from '@flint/core';
+import { html } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import type { Category } from '../../domain/category.js';
 
 import { RouterLink } from '@flint/router';

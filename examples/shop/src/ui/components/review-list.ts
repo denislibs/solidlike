@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, input } from '@flint/core';
+import { html } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import type { Review } from '../../domain/review.js';
 import { ReviewCard } from './review-card.js';
 @Component({ selector: 'review-list', shadow: 'none', imports: [ReviewCard] })

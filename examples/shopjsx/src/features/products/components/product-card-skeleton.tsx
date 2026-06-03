@@ -1,4 +1,4 @@
-import { Component, FlintElement } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 
 @Component({ selector: 'product-card-skeleton', shadow: 'none' })
 export class ProductCardSkeleton extends FlintElement {

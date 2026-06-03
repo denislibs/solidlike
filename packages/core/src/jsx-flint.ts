@@ -1,6 +1,4 @@
-import type { Signal } from './types.js';
-import type { InputSignal, RequiredInputSignal } from './input.js';
-import type { OutputEmitter } from './output.js';
+import type { Signal, InputSignal, RequiredInputSignal, OutputEmitter } from './types.js';
 import type { HTMLAttributes, Bindable, EventListener } from './jsx-html.js';
 
 /**

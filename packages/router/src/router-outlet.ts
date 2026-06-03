@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, untrack, inject, getComponentSelector, effect } from '@flint/core';
-import type { OnMount } from '@flint/core';
+import { html, untrack, inject, getComponentSelector, effect } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import type { OnMount } from '@flint/element';
 import { OutletDepth } from './outlet-depth.js';
 import { RouterService } from './router-service.js';
 

@@ -1,4 +1,4 @@
-import { Component, FlintElement, input } from "@flint/core";
+import { Component, FlintElement, input } from '@flint/element';
 import type { Order } from "~/features/orders/domain.js";
 import { formatMoney } from "~/shared/domain/money.js";
 import { OrderStatusBadge } from "./order-status-badge.js";

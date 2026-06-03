@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, input, effect } from '@flint/core';
-import type { OnMount } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
+import type { OnMount } from '@flint/element';
+import { html, effect } from '@flint/core';
 import { animate } from './animate.js';
 
 /**

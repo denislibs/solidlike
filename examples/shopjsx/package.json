@@ -17,7 +17,8 @@
     "@flint/router": "workspace:*",
     "@flint/store": "workspace:*",
     "@flint/utils": "workspace:*",
-    "valibot": "^1.0.0"
+    "valibot": "^1.0.0",
+    "@flint/element": "workspace:*"
   },
   "devDependencies": {
     "@flint/vite": "workspace:*",

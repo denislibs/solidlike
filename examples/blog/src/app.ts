@@ -1,4 +1,5 @@
-import { Component, FlintElement, html } from '@flint/core';
+import { html } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 
 import { RouterOutlet } from '@flint/router';
 @Component({ selector: 'app-root',

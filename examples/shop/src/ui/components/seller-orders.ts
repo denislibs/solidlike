@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, derived, signal, inject } from '@flint/core';
+import { html, derived, signal, inject } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { SellerService } from '../../application/seller.service.js';
 import type { SellerOrder, SellerOrderItem } from '../../application/seller.service.js';
 import { formatMoney, multiplyMoney } from '../../domain/money.js';

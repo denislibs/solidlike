@@ -1,4 +1,5 @@
-import { Component, FlintElement, input, signal } from '@flint/core';
+import { signal } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 
 @Component({ selector: 'product-gallery', shadow: 'none' })
 export class ProductGallery extends FlintElement {

@@ -1,5 +1,5 @@
 // Multiple Component classes in one file.
-import { Component } from '@flint/core';
+import { Component } from '@flint/element';
 
 @Component({ selector: 'app-header' })
 export class Header {}

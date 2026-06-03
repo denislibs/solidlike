@@ -1,5 +1,6 @@
-import { Component, FlintElement, signal, inject, effect } from '@flint/core';
-import type { OnMount, OnUnmount } from '@flint/core';
+import { signal, inject, effect } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import type { OnMount, OnUnmount } from '@flint/element';
 import { keyPressed } from '@flint/utils';
 import { AuthService } from '~/features/auth/auth.service.js';
 import { RouterService, RouterLink } from '@flint/router';

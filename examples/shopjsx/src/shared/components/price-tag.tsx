@@ -1,4 +1,4 @@
-import { Component, FlintElement, input } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import { formatMoney } from '~/shared/domain/money.js';
 
 @Component({ selector: 'price-tag', shadow: 'none' })

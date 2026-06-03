@@ -45,13 +45,10 @@
  *   render wraps `content()` in try/catch.
  */
 
-import { Component } from '@flint/core';
-import { FlintElement as ComponentBase } from '@flint/core';
-import { html } from './template.js';
+import { Component, FlintElement as ComponentBase, input } from '@flint/element';
 import { signal } from '@flint/core';
-import { input } from '@flint/core';
-import type { TemplateResult } from '@flint/core';
-import type { JSXNode } from '@flint/core';
+import { html } from './template.js';
+import type { TemplateResult, JSXNode } from '@flint/core';
 
 type Renderable = TemplateResult | JSXNode | null | undefined | false;
 type ContentFn = () => Renderable;

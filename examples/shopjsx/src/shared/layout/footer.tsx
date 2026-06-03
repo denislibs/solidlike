@@ -1,4 +1,4 @@
-import { Component, FlintElement } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 
 @Component({ selector: 'app-footer', shadow: 'none' })
 export class AppFooter extends FlintElement {

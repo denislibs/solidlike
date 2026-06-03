@@ -1,4 +1,5 @@
-import { Component, FlintElement, signal, output, html, css } from '@flint/core';
+import { signal, html, css } from '@flint/core';
+import { Component, FlintElement, output } from '@flint/element';
 import type { Filter } from './types.js';
 
 @Component({

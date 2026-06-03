@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, input, inject, effect } from '@flint/core';
-import type { OnMount, OnUnmount } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
+import type { OnMount, OnUnmount } from '@flint/element';
+import { html, inject, effect } from '@flint/core';
 import { HeadService } from './head-service.js';
 import type { OpenGraph, TwitterCard, MetaTag, LinkTag } from './types.js';
 

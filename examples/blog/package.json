@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@flint/core": "workspace:*",
-    "@flint/router": "workspace:*"
+    "@flint/router": "workspace:*",
+    "@flint/element": "workspace:*"
   }
 }

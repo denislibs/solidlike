@@ -1,4 +1,4 @@
-import { Component, FlintElement, input } from "@flint/core";
+import { Component, FlintElement, input } from '@flint/element';
 import type { Order, OrderStatus } from "~/features/orders/domain.js";
 import {
   ORDER_STATUS_FLOW,

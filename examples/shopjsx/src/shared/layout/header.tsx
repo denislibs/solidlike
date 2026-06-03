@@ -1,13 +1,6 @@
-import {
-  Component,
-  FlintElement,
-  signal,
-  inject,
-  effect,
-  derived,
-  Show,
-} from '@flint/core';
-import type { OnMount, OnUnmount } from '@flint/core';
+import { signal, inject, effect, derived, Show } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import type { OnMount, OnUnmount } from '@flint/element';
 import { keyPressed } from '@flint/utils';
 import { CartService } from '~/features/cart/cart.service.js';
 import { FavoritesService } from '~/features/favorites/favorites.service.js';

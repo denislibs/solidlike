@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, FlintElement, html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
+import { html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { control } from '../src/factories.js';
 import { FormField } from '../src/form-field.js';
 

@@ -1,11 +1,6 @@
-import {
-  Component,
-  FlintElement,
-  inject,
-  resource,
-  effect,
-} from "@flint/core";
-import type { OnMount } from "@flint/core";
+import { inject, resource, effect } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import type { OnMount } from '@flint/element';
 import { flipList } from "@flint/animations";
 import { FlintHead } from "@flint/head";
 import { urlParam } from "@flint/utils";

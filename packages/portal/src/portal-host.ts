@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, signal } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import { html, signal } from '@flint/core';
 import type { TemplateResult } from '@flint/core';
 
 /**
