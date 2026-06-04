@@ -1,4 +1,5 @@
-import { Component, FlintElement, Show, derived } from '@flint/core';
+import { Show, derived } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { onlineStatus } from '@flint/utils';
 import { RouterOutlet } from '@flint/router';
 import { INFRASTRUCTURE } from '~/shared/infrastructure/providers.js';

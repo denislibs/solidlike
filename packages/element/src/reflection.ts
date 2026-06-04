@@ -1,5 +1,4 @@
-import { isSignal, camelToKebab } from './utils.js';
-import { INPUT, type Signal, type TypeHint } from './types.js';
+import { isSignal, camelToKebab, INPUT, type Signal, type TypeHint } from '@flint/core';
 
 export interface ReflectedField {
   prop: string;

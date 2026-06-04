@@ -1,73 +1,64 @@
-import { Component, FlintElement, derived, inject, Show } from '@flint/core';
+import { derived, inject, Show } from '@flint/core';
 import type { Filter } from './types.js';
 import { TodoInput } from './todo-input.js';
 import { TodoList } from './todo-list.js';
 import { TodoFilter } from './todo-filter.js';
 import { ThemeToggle } from './theme-toggle.js';
 import { TodoStore } from './services/todo.store.js';
-import { ThemeService } from './services/theme.service.js';
 import classes from './app.module.css';
 
-@Component({
-  selector: 'todo-app',
-  shadow: 'none',
-  providers: [TodoStore, ThemeService],
-  imports: [TodoInput, TodoList, TodoFilter, ThemeToggle],
-})
-export class TodoApp extends FlintElement {
-  #store = inject(TodoStore);
+export const TodoApp = () => {
+  const store = inject(TodoStore);
 
-  #remainingLabel = derived(() => {
-    const n = this.#store.remaining.value;
+  const remainingLabel = derived(() => {
+    const n = store.remaining.value;
     return `${n} item${n === 1 ? '' : 's'} left`;
   });
-  #hasItems = derived(() => this.#store.total.value > 0);
-  #nothingToClear = derived(() => !this.#store.hasCompleted.value);
-  #filter = derived(() => this.#store.state.filter);
+  const hasItems = derived(() => store.total.value > 0);
+  const nothingToClear = derived(() => !store.hasCompleted.value);
+  const filter = derived(() => store.state.filter);
 
-  render() {
-    return (
-      <main class={classes.app!}>
-        <h1 class={classes.title!}>todos</h1>
+  return (
+    <main class={classes.app!}>
+      <h1 class={classes.title!}>todos</h1>
 
-        <TodoInput onAdd={(e: CustomEvent<string>) => this.#store.add(e.detail)} />
+      <TodoInput onAdd={(value: string) => store.add(value)} />
 
-        <Show when={this.#hasItems}>
-          <div class={classes.toolbar!}>
-            <label class={classes.toggleAllLabel!}>
-              <input
-                type="checkbox"
-                class={classes.toggleAll!}
-                checked={this.#store.allDone}
-                onChange={() => this.#store.toggleAll()}
-              />
-              <span>Mark all complete</span>
-            </label>
-            <span class={classes.spacer!} />
-            <span class={classes.count!}>{this.#remainingLabel}</span>
-          </div>
-        </Show>
+      <Show when={hasItems}>
+        <div class={classes.toolbar!}>
+          <label class={classes.toggleAllLabel!}>
+            <input
+              type="checkbox"
+              class={classes.toggleAll!}
+              checked={store.allDone}
+              onChange={() => store.toggleAll()}
+            />
+            <span>Mark all complete</span>
+          </label>
+          <span class={classes.spacer!} />
+          <span class={classes.count!}>{remainingLabel}</span>
+        </div>
+      </Show>
 
-        <TodoList />
+      <TodoList />
 
-        <footer class={classes.footer!}>
-          <TodoFilter
-            current={this.#filter}
-            onFilterChanged={(e: CustomEvent<Filter>) => this.#store.setFilter(e.detail)}
-          />
+      <footer class={classes.footer!}>
+        <TodoFilter
+          current={filter.value}
+          onFilterChanged={(f: Filter) => store.setFilter(f)}
+        />
 
-          <ThemeToggle />
+        <ThemeToggle />
 
-          <button
-            type="button"
-            class={classes.clear!}
-            disabled={this.#nothingToClear}
-            onClick={() => this.#store.clearCompleted()}
-          >
-            Clear completed
-          </button>
-        </footer>
-      </main>
-    );
-  }
-}
+        <button
+          type="button"
+          class={classes.clear!}
+          disabled={nothingToClear}
+          onClick={() => store.clearCompleted()}
+        >
+          Clear completed
+        </button>
+      </footer>
+    </main>
+  );
+};

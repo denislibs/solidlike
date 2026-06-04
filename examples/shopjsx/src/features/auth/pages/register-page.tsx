@@ -1,4 +1,5 @@
-import { Component, FlintElement, signal, inject } from "@flint/core";
+import { signal, inject } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { RouterService, RouterLink } from "@flint/router";
 import { control, group, FormField, valibotToValidator } from "@flint/forms";
 import { FlintHead } from "@flint/head";

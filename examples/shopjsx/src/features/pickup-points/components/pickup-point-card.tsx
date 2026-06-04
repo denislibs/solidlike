@@ -1,4 +1,4 @@
-import { Component, FlintElement, input, output } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
 import type { PickupPoint } from '~/features/pickup-points/domain.js';
 import { PICKUP_TYPE_LABELS, PICKUP_TYPE_BADGE } from '~/features/pickup-points/domain.js';
 

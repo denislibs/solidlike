@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, input } from '@flint/core';
+import { html } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import type { Product } from '../../domain/product.js';
 import { discountPercent } from '../../domain/product.js';
 import { PriceTag } from './price-tag.js';

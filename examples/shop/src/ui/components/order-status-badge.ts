@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, input } from '@flint/core';
+import { html } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import { ORDER_STATUS_LABELS, type OrderStatus } from '../../domain/order.js';
 
 const COLORS: Record<OrderStatus, string> = {

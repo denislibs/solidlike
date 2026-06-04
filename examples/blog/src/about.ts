@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, css } from '@flint/core';
+import { html, css } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 
 @Component({
   selector: 'about-page',

@@ -1,4 +1,4 @@
-import type { FlintElement } from '@flint/core';
+import type { FlintElement } from '@flint/element';
 
 /** Either a component class or a lazy factory returning one. */
 export type ComponentClass = new (...args: any[]) => FlintElement;

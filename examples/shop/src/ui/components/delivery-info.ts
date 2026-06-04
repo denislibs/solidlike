@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, input, inject } from '@flint/core';
+import { html, inject } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import type { Order } from '../../domain/order.js';
 import { PickupPointRepository } from '../../infrastructure/pickup-point-repository.js';
 import { PICKUP_TYPE_LABELS } from '../../domain/pickup-point.js';

@@ -90,6 +90,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../../packages/element
       '@flint/router':
         specifier: workspace:*
         version: link:../../packages/router
@@ -99,6 +102,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../../packages/element
       '@flint/utils':
         specifier: workspace:*
         version: link:../../packages/utils
@@ -140,6 +146,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../../packages/element
       '@flint/forms':
         specifier: workspace:*
         version: link:../../packages/forms
@@ -222,6 +231,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../../packages/element
       '@flint/forms':
         specifier: workspace:*
         version: link:../../packages/forms
@@ -256,12 +268,18 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../../packages/element
 
   packages/animations:
     dependencies:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
     devDependencies:
       '@flint/testing':
         specifier: workspace:*
@@ -321,11 +339,20 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/element:
+    dependencies:
+      '@flint/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/forms:
     dependencies:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
       valibot:
         specifier: ^1.0.0
         version: 1.4.0(typescript@5.9.3)
@@ -335,12 +362,18 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
 
   packages/jsx-codegen:
     dependencies:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
       typescript:
         specifier: ^5.4.0
         version: 5.9.3
@@ -363,12 +396,21 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
+      '@flint/template':
+        specifier: workspace:*
+        version: link:../template
 
   packages/router:
     dependencies:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
 
   packages/store:
     dependencies:
@@ -381,12 +423,18 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
 
   packages/testing:
     dependencies:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
 
   packages/utils:
     dependencies:
@@ -399,6 +447,9 @@ importers:
       '@flint/core':
         specifier: workspace:*
         version: link:../core
+      '@flint/element':
+        specifier: workspace:*
+        version: link:../element
       '@flint/jsx-codegen':
         specifier: workspace:*
         version: link:../jsx-codegen

@@ -1,12 +1,24 @@
 /**
- * `_$spread` — applies an object of props to an element. Emitted by the
- * compiler for `<div {...props} />` (intrinsic elements). The shape mirrors
- * dom-expressions `spread()` (client.js:194): one effect drives child
- * insertion when needed, one drives ref handling, one drives attribute
- * assignment.
+ * `_$spread` — apply (and reactively update) an object of props on an element.
+ * Emitted by the compiler for `<div {...props} />` (intrinsic elements).
  *
- * Adapted to use Flint's setter dispatch (without the React-style aliases
- * table — those are handled at compile time by PROP_ALIASES in the compiler).
+ * Shape: called inside an `_$effect` from the compiler, so each call is a
+ * potential reactive update. Returns `prevProps` so subsequent calls can
+ * diff: only keys whose values changed are written to the DOM.
+ *
+ * Smart updates:
+ *   - **Event handlers**: when `onClick` changes from fn A to fn B we
+ *     `removeEventListener(A)` then `addEventListener(B)`. The previous
+ *     impl just added the new one, leaking A. Set-to-`undefined` removes.
+ *   - **`ref`**: only invoked on first apply (when its slot transitions
+ *     from absent to present). Re-running ref on every update would
+ *     re-fire the user's ref callback / overwrite their `.current` with
+ *     the same node — surprising and wasteful.
+ *   - **`style` / `classList` (object form)**: thread the internal diff
+ *     state so `_$style` / `_$classList` can skip unchanged sub-keys
+ *     instead of recomputing the whole object.
+ *
+ * Adapted from dom-expressions `spread()` (client.js:194).
  */
 import {
   _$className,
@@ -16,7 +28,6 @@ import {
   _$style,
   _$classList,
 } from './setters.js';
-import { _$on } from './events.js';
 import { _$ref } from './refs.js';
 
 const BOOLEAN_ATTRS = new Set([
@@ -27,61 +38,117 @@ const BOOLEAN_ATTRS = new Set([
 ]);
 const PROPERTY_ATTRS = new Set(['value', 'checked', 'selected', 'innerHTML', 'textContent']);
 
-/**
- * Apply (or update) all keys of `props` onto `el`. `prevProps` carries the
- * previous applied keys so we can remove ones no longer present on update.
- * Returns the new `prevProps` for compiler-managed threading.
- */
+/** Per-element scratch state for keys whose diff requires more than the
+ *  raw value (style object, classList object). Lives on the element via a
+ *  symbol so multiple spread calls and inline setters share state. */
+const STYLE_PREV = Symbol('flint.spread.style');
+const CLASSLIST_PREV = Symbol('flint.spread.classList');
+const REF_APPLIED = Symbol('flint.spread.refApplied');
+
+interface ElExtras {
+  [STYLE_PREV]?: string | Record<string, string | null | undefined>;
+  [CLASSLIST_PREV]?: Record<string, boolean>;
+  [REF_APPLIED]?: unknown;
+}
+
+function eventNameOf(propName: string): string {
+  const rest = propName.slice(2);
+  return rest[0]!.toLowerCase() + rest.slice(1);
+}
+
 export function _$spread(
   el: Element,
   props: Record<string, unknown>,
   prevProps: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const isCE = el.tagName.includes('-');
-  // Remove props no longer present
+  const extras = el as Element & ElExtras;
+
+  // 1. Remove props no longer present. Detach event listeners cleanly so
+  //    we don't leak handlers; null other attrs/props through assignOne.
   for (const key of Object.keys(prevProps)) {
-    if (!(key in props) && key !== 'children' && key !== 'ref') {
-      assignOne(el, key, null, isCE);
+    if (key in props || key === 'children') continue;
+    if (key === 'ref') continue;  // refs aren't "removed" in any meaningful sense
+    if (key.length > 2 && key.startsWith('on') && /[A-Z]/.test(key[2]!)) {
+      const handler = prevProps[key];
+      if (typeof handler === 'function') {
+        el.removeEventListener(eventNameOf(key), handler as EventListener);
+      }
+      continue;
     }
+    assignOne(el, key, null, isCE, prevProps[key], extras);
   }
-  // Apply / update props
+
+  // 2. Apply / update remaining props. Diff against prev so unchanged keys
+  //    skip the DOM write entirely.
   const next: Record<string, unknown> = {};
   for (const key of Object.keys(props)) {
-    if (key === 'children') continue; // handled separately if used at all
+    if (key === 'children') continue;
     const val = props[key];
-    if (prevProps[key] !== val) {
-      assignOne(el, key, val, isCE);
+    const prev = prevProps[key];
+
+    if (key === 'ref') {
+      // Apply ref only on the first transition to "has ref". Subsequent
+      // renders keep the same DOM node, so re-running ref would just
+      // overwrite the same .current / re-fire the callback for no reason.
+      if (!extras[REF_APPLIED] && val) {
+        _$ref(el, val as Parameters<typeof _$ref>[1]);
+        extras[REF_APPLIED] = val;
+      }
+      next[key] = val;
+      continue;
     }
+
+    if (key.length > 2 && key.startsWith('on') && /[A-Z]/.test(key[2]!)) {
+      // Event handler: if reference changed, swap (remove old, add new).
+      // Identical reference = no-op (saves a DOM op when the parent uses
+      // a stable arrow / bound method).
+      if (prev !== val) {
+        const ev = eventNameOf(key);
+        if (typeof prev === 'function') el.removeEventListener(ev, prev as EventListener);
+        if (typeof val === 'function') el.addEventListener(ev, val as EventListener);
+      }
+      next[key] = val;
+      continue;
+    }
+
+    if (prev !== val) assignOne(el, key, val, isCE, prev, extras);
     next[key] = val;
   }
+
   return next;
 }
 
-function assignOne(el: Element, key: string, value: unknown, isCE: boolean): void {
-  if (key === 'ref') {
-    if (value) _$ref(el, value as Parameters<typeof _$ref>[1]);
-    return;
-  }
-  if (key.length > 2 && key.startsWith('on') && /[A-Z]/.test(key[2]!)) {
-    // onClick → click; for handlers passed via spread we can only do best-effort
-    const rest = key.slice(2);
-    const ev = rest[0]!.toLowerCase() + rest.slice(1);
-    if (typeof value === 'function') {
-      _$on(el, ev, value as EventListener);
-    }
-    return;
-  }
+function assignOne(
+  el: Element,
+  key: string,
+  value: unknown,
+  isCE: boolean,
+  _prev: unknown,
+  extras: ElExtras,
+): void {
   if (key === 'class' || key === 'className') {
     _$className(el, value as string | null | undefined);
     return;
   }
   if (key === 'style') {
-    // Don't thread `prev` here — caller's spread loop already diffs.
-    _$style(el as HTMLElement, value as Parameters<typeof _$style>[1]);
+    // Thread prev so the object-diff path inside _$style can skip unchanged
+    // sub-keys. Save the returned new-prev for next pass.
+    const next = _$style(
+      el as HTMLElement,
+      value as Parameters<typeof _$style>[1],
+      extras[STYLE_PREV],
+    );
+    if (next !== undefined) extras[STYLE_PREV] = next;
+    else delete extras[STYLE_PREV];
     return;
   }
   if (key === 'classList' || key === 'class:list') {
-    _$classList(el, value as Parameters<typeof _$classList>[1]);
+    extras[CLASSLIST_PREV] = _$classList(
+      el,
+      value as Parameters<typeof _$classList>[1],
+      extras[CLASSLIST_PREV] ?? {},
+    );
     return;
   }
   if (BOOLEAN_ATTRS.has(key)) {

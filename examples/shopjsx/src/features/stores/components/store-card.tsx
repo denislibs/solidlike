@@ -1,4 +1,4 @@
-import { Component, FlintElement, input } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import type { Store } from '~/features/stores/domain.js';
 import { formatCount } from '~/features/stores/domain.js';
 

@@ -1,4 +1,5 @@
-import { Component, FlintElement, signal } from '@flint/core';
+import { signal } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { MyCounter } from './counter.js';
 
 @Component({ selector: 'jsx-counter-app', shadow: 'none', imports: [MyCounter] })

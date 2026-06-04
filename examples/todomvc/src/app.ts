@@ -1,4 +1,5 @@
-import { Component, FlintElement, signal, html, css, inject, bootstrap } from '@flint/core';
+import { signal, html, css, inject } from '@flint/core';
+import { Component, FlintElement, bootstrap } from '@flint/element';
 import type { Todo, Filter } from './types.js';
 import { TodoInput } from './todo-input.js';
 import { TodoList } from './todo-list.js';

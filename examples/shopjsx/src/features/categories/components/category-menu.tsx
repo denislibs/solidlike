@@ -1,5 +1,6 @@
-import { Component, FlintElement, signal, inject, output, resource, effect } from '@flint/core';
-import type { OnMount } from '@flint/core';
+import { signal, inject, resource, effect } from '@flint/core';
+import { Component, FlintElement, output } from '@flint/element';
+import type { OnMount } from '@flint/element';
 import { keyPressed } from '@flint/utils';
 import { CategoryService } from '~/features/categories/category.service.js';
 import { ProductRepository } from '~/features/products/repository.js';

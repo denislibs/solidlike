@@ -1,5 +1,6 @@
-import { Component, FlintElement, html, derived, inject, signal, resource } from '@flint/core';
-import type { OnMount } from '@flint/core';
+import { html, derived, inject, signal, resource } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
+import type { OnMount } from '@flint/element';
 import { StoreService } from '../../application/store.service.js';
 import { CategoryService } from '../../application/category.service.js';
 import { SellerService } from '../../application/seller.service.js';

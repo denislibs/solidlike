@@ -38,6 +38,8 @@ const LOCAL = {
   spread: '_$spread',
   mapArray: '_$ma',
   createComponent: '_$cc',
+  delegateEvents: '_$de',
+  mergeProps: '_$mp',
 };
 
 const NATIVE_DOM_EVENTS = new Set([
@@ -55,6 +57,25 @@ const NATIVE_DOM_EVENTS = new Set([
   'transitionstart', 'transitionend',
   'play', 'pause', 'ended',
   'copy', 'cut', 'paste',
+]);
+
+/**
+ * Events delegated to the document via `_$delegateEvents`. ONE listener at
+ * the document root walks up from `e.target` looking for `$$<event>` props
+ * on ancestors — N item-level handlers become 1 actual addEventListener,
+ * which is a meaningful win on hot lists.
+ *
+ * Mirrors Solid's DelegatedEvents set. Events absent here go through the
+ * normal `addEventListener` path:
+ *   - `focus`, `blur` don't bubble (would need capture phase + retarget)
+ *   - `scroll`, `wheel`, animation/transition events don't reliably bubble
+ *   - Anything we'd want to listen for on `window` or `document` directly
+ */
+const DELEGATED_EVENTS = new Set([
+  'beforeinput', 'click', 'dblclick', 'contextmenu', 'focusin', 'focusout',
+  'input', 'change', 'keydown', 'keyup', 'mousedown', 'mousemove', 'mouseout',
+  'mouseover', 'mouseup', 'pointerdown', 'pointermove', 'pointerout',
+  'pointerover', 'pointerup', 'touchend', 'touchmove', 'touchstart',
 ]);
 
 const HTML_VOID = new Set([
@@ -83,6 +104,94 @@ const PROP_ALIASES = new Map<string, string>([
   ['className', 'class'],
   ['htmlFor', 'for'],
 ]);
+
+/**
+ * Lowercase HTML attribute → camelCase property name mapping, scoped to
+ * specific tag names (uppercase). For these attributes, writing as an HTML
+ * attribute does NOT reflect to the JS property the user actually wants —
+ * `<input readonly={true}/>` setAttribute would only round-trip via the
+ * "readonly" attribute, while `el.readOnly` (the property) is what page
+ * scripts read. Solid ships an identical table (`PropAliases` in
+ * dom-expressions/constants.js) — we mirror it line for line.
+ *
+ * Format: `lowercaseAttrName → { property: camelCaseName, tags: Set<TAGNAME> }`.
+ * Tags-set restricts the rewrite — `formnovalidate` only triggers on BUTTON
+ * and INPUT (not random elements). Without the scope check, we'd
+ * mis-route e.g. a custom element's `readonly` attribute as a property.
+ */
+interface PropertyAliasEntry {
+  property: string;        // camelCase property name (el[property] = value)
+  tags?: Set<string>;      // uppercase tag names; undefined = ALL tags
+}
+const PROPERTY_ALIASES: Record<string, PropertyAliasEntry> = {
+  // Global — apply on any element.
+  'class': { property: 'className' },                        // <div class={x}/> → el.className = x
+
+  // Form-scoped boolean / camelCase properties.
+  novalidate:        { property: 'noValidate',        tags: new Set(['FORM']) },
+  formnovalidate:    { property: 'formNoValidate',    tags: new Set(['BUTTON', 'INPUT']) },
+  readonly:          { property: 'readOnly',          tags: new Set(['INPUT', 'TEXTAREA']) },
+  defaultchecked:    { property: 'defaultChecked',    tags: new Set(['INPUT']) },
+  defaultselected:   { property: 'defaultSelected',   tags: new Set(['OPTION']) },
+  defaultmuted:      { property: 'defaultMuted',      tags: new Set(['AUDIO', 'VIDEO']) },
+  defaultplaybackrate: { property: 'defaultPlaybackRate', tags: new Set(['AUDIO', 'VIDEO']) },
+  formenctype:       { property: 'formEnctype',       tags: new Set(['BUTTON', 'INPUT']) },
+  formmethod:        { property: 'formMethod',        tags: new Set(['BUTTON', 'INPUT']) },
+  formaction:        { property: 'formAction',        tags: new Set(['BUTTON', 'INPUT']) },
+  formtarget:        { property: 'formTarget',        tags: new Set(['BUTTON', 'INPUT']) },
+  acceptcharset:     { property: 'acceptCharset',     tags: new Set(['FORM']) },
+  accesskey:         { property: 'accessKey' },              // any focusable
+  autocapitalize:    { property: 'autocapitalize' },
+  autocomplete:      { property: 'autocomplete' },
+
+  // Media / embedded content.
+  playsinline:       { property: 'playsInline',       tags: new Set(['VIDEO']) },
+  ismap:             { property: 'isMap',             tags: new Set(['IMG']) },
+  usemap:            { property: 'useMap',            tags: new Set(['IMG', 'OBJECT']) },
+  crossorigin:       { property: 'crossOrigin',       tags: new Set(['IMG', 'AUDIO', 'VIDEO', 'LINK', 'SCRIPT']) },
+  referrerpolicy:    { property: 'referrerPolicy',    tags: new Set(['A', 'AREA', 'IFRAME', 'IMG', 'LINK', 'SCRIPT']) },
+  preservesaspectratio: { property: 'preserveAspectRatio', tags: new Set(['IMG']) },
+  imagesizes:        { property: 'imageSizes',        tags: new Set(['LINK']) },
+  imagesrcset:       { property: 'imageSrcset',       tags: new Set(['LINK']) },
+  hreflang:          { property: 'hreflang',          tags: new Set(['A', 'AREA', 'LINK']) },
+
+  // Iframe / embed.
+  adauctionheaders:  { property: 'adAuctionHeaders',  tags: new Set(['IFRAME']) },
+  allowfullscreen:   { property: 'allowFullscreen',   tags: new Set(['IFRAME']) },
+  allowpaymentrequest: { property: 'allowPaymentRequest', tags: new Set(['IFRAME']) },
+  browsingtopics:    { property: 'browsingTopics',    tags: new Set(['IMG']) },
+
+  // Script / module.
+  nomodule:          { property: 'noModule',          tags: new Set(['SCRIPT']) },
+
+  // Tabular.
+  colspan:           { property: 'colSpan',           tags: new Set(['TD', 'TH']) },
+  rowspan:           { property: 'rowSpan',           tags: new Set(['TD', 'TH']) },
+
+  // Editing / input.
+  contenteditable:   { property: 'contentEditable' },
+  enterkeyhint:      { property: 'enterKeyHint' },
+  inputmode:         { property: 'inputMode' },
+  spellcheck:        { property: 'spellcheck' },
+  tabindex:          { property: 'tabIndex' },
+
+  // Maxlength/minlength variants (already work via attribute, but property form
+  // takes a number and rejects invalid strings — more strict).
+  maxlength:         { property: 'maxLength',         tags: new Set(['INPUT', 'TEXTAREA']) },
+  minlength:         { property: 'minLength',         tags: new Set(['INPUT', 'TEXTAREA']) },
+
+  // Frame / scroll behaviour.
+  srcdoc:            { property: 'srcdoc',            tags: new Set(['IFRAME']) },
+  srclang:           { property: 'srclang',           tags: new Set(['TRACK']) },
+};
+
+/** Check if `attrName` should rewrite to a property on `tagName` (uppercased). */
+function getPropertyAlias(attrName: string, tagName: string): string | undefined {
+  const entry = PROPERTY_ALIASES[attrName];
+  if (!entry) return undefined;
+  if (!entry.tags) return entry.property;      // global alias
+  return entry.tags.has(tagName.toUpperCase()) ? entry.property : undefined;
+}
 
 /**
  * SVG tag names — mixed case included (`linearGradient`, `foreignObject`,
@@ -136,6 +245,9 @@ interface CompileCtx {
   /** tmplName → metadata for the emit phase. */
   templateMeta: Map<string, { html: string; isSvg: boolean }>;
   helpersUsed: Set<keyof typeof LOCAL>;
+  /** Event names attached via delegation in this module — accumulated to
+   *  emit one hoisted `_$delegateEvents(['click', ...])` call at module top. */
+  delegatedEvents: Set<string>;
   freshId: number;
   module: string;
   /**
@@ -210,6 +322,7 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
     templates: new Map(),
     templateMeta: new Map(),
     helpersUsed: new Set(),
+    delegatedEvents: new Set(),
     freshId: 0,
     module: options.module ?? HELPER_IMPORT,
     spanBase: computeSpanBase(source, ast),
@@ -377,48 +490,101 @@ function compilePascalCaseElement(node: any, tagName: string, ctx: CompileCtx): 
 }
 
 function buildPropsObject(node: any, ctx: CompileCtx): string | null {
-  const entries: string[] = [];
+  // Segment attrs into spread groups + interleaved explicit blocks, then
+  // emit `_$mergeProps(spreadA, {explicitA}, spreadB, {explicitB}, ...)`
+  // when at least one spread exists. Without spread we just emit the
+  // explicit object — saves the Proxy allocation in the common case.
+  //
+  // Why segmented: reactive getters defined on a spread source (e.g. by an
+  // upstream component passing through props) must SURVIVE the spread —
+  // `{...obj}` materialises every property at the call site and freezes
+  // values. `_$mergeProps` delegates reads through a Proxy so getters keep
+  // firing on every access.
+  type Segment = { kind: 'spread'; src: string } | { kind: 'explicit'; entries: string[] };
+  const segments: Segment[] = [];
+  let currentExplicit: string[] | null = null;
+  const pushExplicit = (entry: string): void => {
+    if (!currentExplicit) {
+      currentExplicit = [];
+      segments.push({ kind: 'explicit', entries: currentExplicit });
+    }
+    currentExplicit.push(entry);
+  };
+  const flushExplicit = (): void => { currentExplicit = null; };
+
   const attrs = node.opening?.attributes ?? [];
   for (const a of attrs) {
     if (a.type === 'JSXSpreadAttribute' || a.type === 'SpreadElement') {
       const arg = a.argument ?? a.arguments;
       if (!arg) return null;
       const exprSrc = compileEmbeddedJsx(arg, ctx);
-      entries.push(`...${exprSrc}`);
+      flushExplicit();
+      // Wrap the spread source in `() => (expr)` so _$mergeProps' Proxy
+// re-evaluates it on every property access. This keeps reactivity
+// flowing through `<Comp {...obj}/>` when `obj` is itself a computed
+// reference (`derived().value`, `props.foo`, `getProps()`, …) —
+// without this wrap, the spread freezes the snapshot at JSX
+// evaluation time, breaking reactivity silently.
+segments.push({ kind: 'spread', src: `() => (${exprSrc})` });
       continue;
     }
     const name = getJsxAttrName(a.name);
     if (!name) return null;
+    // `key` is universally accepted at the JSX type level
+    // (JSX.IntrinsicAttributes) but is NOT a real prop the component sees.
+    // Used by reconcilers (<For>/<Index>) — drop it here so TodoItemProps
+    // etc. don't need to declare a `key` field they never read.
+    if (name === 'key') continue;
     const val = getJsxAttrValue(a, ctx);
-    if (val.kind === 'boolean') entries.push(`${jsKey(name)}: true`);
-    else if (val.kind === 'string') entries.push(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
-    // Function literal: pass through as-is. Wrapping it in another `() =>`
+    if (val.kind === 'boolean') pushExplicit(`${jsKey(name)}: true`);
+    else if (val.kind === 'string') pushExplicit(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
+    // Function literal: pass through as-is. Wrapping it in another wrapper
     // would break callback-shaped props like `<For>{(item) => ...}</For>` —
-    // the inner caller would invoke a zero-arity thunk that ignores its
+    // the inner caller would invoke a zero-arity wrapper that ignores its
     // args and returns the inner arrow instead of the rendered output.
-    else if (val.isFunction) entries.push(`${jsKey(name)}: ${val.value}`);
-    // Dynamic prop: arrow-function wrap so the value is fresh on every read
-    // by the receiving component AND `this` lexically captures the enclosing
-    // class/method (getters would break `this.#privateField` access).
-    // Control-flow components unwrap via `read(...)` in core/control-flow.ts.
-    else entries.push(`${jsKey(name)}: () => (${val.value})`);
+    else if (val.isFunction) pushExplicit(`${jsKey(name)}: ${val.value}`);
+    // Dynamic prop: emit a GETTER so `props.foo` reads the latest value on
+    // every access (re-running the expression). Inside an effect or
+    // `_$insert` thunk this gives Solid-style reactivity: each read
+    // resubscribes to whatever signals the expression touches.
+    else pushExplicit(`get ${jsKey(name)}() { return ${val.value}; }`);
   }
-  // children
+
+  // children — always last, attached to the trailing explicit segment.
   const children = (node.children ?? []).map((c: any) => compileChildToExpr(c, ctx)).filter(Boolean);
   if (children.length === 1) {
     const c = children[0]!;
     if (c.kind === 'expr' && c.isFunction) {
-      entries.push(`children: ${c.value}`);
+      // Function-valued children (render fn for <For>, <Show>) — pass as-is.
+      pushExplicit(`children: ${c.value}`);
+    } else if (c.kind === 'string') {
+      pushExplicit(`children: ${JSON.stringify(c.value)}`);
     } else {
-      entries.push(`children: () => (${c.kind === 'expr' ? c.value : JSON.stringify(c.value)})`);
+      // Compiled JSX child → getter so the IIFE runs on each access (and
+      // re-runs reactively if accessed inside a tracking scope).
+      pushExplicit(`get children() { return ${c.value}; }`);
     }
   } else if (children.length > 1) {
     const parts = children.map((c: any) =>
       c.kind === 'expr' ? c.value : JSON.stringify(c.value),
     );
-    entries.push(`children: () => [${parts.join(', ')}]`);
+    pushExplicit(`get children() { return [${parts.join(', ')}]; }`);
   }
-  return `{ ${entries.join(', ')} }`;
+
+  const hasSpread = segments.some((s) => s.kind === 'spread');
+  if (!hasSpread) {
+    // Fast path: just an object literal.
+    const entries = segments.length > 0 ? (segments[0]! as { entries: string[] }).entries : [];
+    return `{ ${entries.join(', ')} }`;
+  }
+
+  // Mixed path: wrap in mergeProps so spread getters stay live.
+  ctx.helpersUsed.add('mergeProps');
+  const args = segments.map((s) => s.kind === 'spread'
+    ? s.src
+    : `{ ${s.entries.join(', ')} }`,
+  );
+  return `${LOCAL.mergeProps}(${args.join(', ')})`;
 }
 
 /**
@@ -562,8 +728,35 @@ function serializeAttribute(
 
   const val = getJsxAttrValue(a, ctx);
 
-  // Static value → bake into template
+  // Static value → bake into template, EXCEPT for property-only names
+  // (innerHTML, textContent, value, checked, selected). Those don't have
+  // an HTML-attribute equivalent — writing `innerHTML="<b>x</b>"` in the
+  // template parses as a literal attribute that does nothing. Route them
+  // through the property-set op like the dynamic path does.
   if (val.kind === 'string') {
+    if (PROPERTY_ATTRS.has(rawName)) {
+      ctx.helpersUsed.add('setProp');
+      ops.push({
+        path: path.slice(),
+        reactive: false,
+        emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(rawName)}, ${JSON.stringify(val.value)});`,
+      });
+      return true;
+    }
+    // Static value but the attribute aliases to a camelCase property —
+    // route through setProp at runtime so el.readOnly etc. matches what
+    // page scripts see. The literal still ends up in the value, just
+    // applied as property instead of stuck as a misnamed attribute.
+    const propAliasStatic = getPropertyAlias(rawName, tagName);
+    if (propAliasStatic) {
+      ctx.helpersUsed.add('setProp');
+      ops.push({
+        path: path.slice(),
+        reactive: false,
+        emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(propAliasStatic)}, ${JSON.stringify(val.value)});`,
+      });
+      return true;
+    }
     sk.push(` ${rawName}="${escapeAttr(val.value)}"`);
     return true;
   }
@@ -628,12 +821,21 @@ function classifyAttrDynamic(
   if (rawName === 'key') {
     return { reactive: false, emit: () => '' };
   }
-  // onClick → on
+  // onClick → on. Lowercase-name events in DELEGATED_EVENTS go through the
+  // document-level dispatcher (one listener for the whole page); everything
+  // else falls back to direct addEventListener.
   if (rawName.length > 2 && rawName.startsWith('on') && /[A-Z]/.test(rawName[2]!)) {
     const rest = rawName.slice(2);
     const lower = rest.toLowerCase();
     const evName = NATIVE_DOM_EVENTS.has(lower) ? lower : rest[0]!.toLowerCase() + rest.slice(1);
     ctx.helpersUsed.add('on');
+    if (DELEGATED_EVENTS.has(evName)) {
+      ctx.delegatedEvents.add(evName);
+      return {
+        reactive: false,
+        emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr}, true);`,
+      };
+    }
     return { reactive: false, emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr});` };
   }
   // xlink:href, xlink:title etc. — setAttributeNS with xlink namespace
@@ -655,7 +857,19 @@ function classifyAttrDynamic(
       emit: (ref) => `${LOCAL.use}(${directiveName}, ${ref}, () => (${expr}));`,
     };
   }
-  // bind:value, style:--var, attr:foo, prop:foo, classList
+  // Namespaced attrs:
+  //   class:list / classList   — object diff via _$classList
+  //   style:--var={x}          — single CSS property via _$styleProp
+  //   attr:name={x}            — force HTML attribute via _$setAttr
+  //   prop:name={x}            — force JS property via _$setProp
+  //   bool:name={x}            — force boolean attribute (for non-standard
+  //                              booleans not in BOOLEAN_ATTRS)
+  //   on:event={fn}            — direct addEventListener (BYPASS delegation —
+  //                              use for events outside DELEGATED_EVENTS, or
+  //                              when you need a non-bubbling event or
+  //                              { once: true }-style options at the
+  //                              listener level)
+  //   oncapture:event={fn}     — addEventListener with { capture: true }
   if (rawName.includes(':')) {
     if (rawName === 'class:list' || rawName === 'classList') {
       ctx.helpersUsed.add('classList');
@@ -680,6 +894,32 @@ function classifyAttrDynamic(
       ctx.helpersUsed.add('effect');
       return { reactive: true, emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(sub)}, ${expr})` };
     }
+    if (rawName.startsWith('bool:')) {
+      const sub = rawName.slice(5);
+      ctx.helpersUsed.add('setBool');
+      ctx.helpersUsed.add('effect');
+      return { reactive: true, emit: (ref) => `${LOCAL.setBool}(${ref}, ${JSON.stringify(sub)}, ${expr})` };
+    }
+    if (rawName.startsWith('oncapture:')) {
+      const evName = rawName.slice('oncapture:'.length);
+      ctx.helpersUsed.add('on');
+      return {
+        reactive: false,
+        emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr}, { capture: true });`,
+      };
+    }
+    if (rawName.startsWith('on:')) {
+      // Direct addEventListener — never delegated even if event is in
+      // DELEGATED_EVENTS. Useful for accessing capture options, passive
+      // hints, or attaching to events the document-level dispatcher
+      // doesn't cover.
+      const evName = rawName.slice('on:'.length);
+      ctx.helpersUsed.add('on');
+      return {
+        reactive: false,
+        emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr});`,
+      };
+    }
     return null;
   }
   // class={...}
@@ -693,6 +933,17 @@ function classifyAttrDynamic(
     ctx.helpersUsed.add('style');
     ctx.helpersUsed.add('effect');
     return { reactive: true, emit: (ref) => `${LOCAL.style}(${ref}, ${expr})` };
+  }
+  // PROPERTY_ALIASES first: lowercase HTML attr names that should set the
+  // camelCase JS property instead (formnovalidate→formNoValidate on
+  // BUTTON/INPUT, readonly→readOnly on INPUT/TEXTAREA, etc.). Wins over
+  // BOOLEAN_ATTRS for the standard boolean attrs that have a camelCase
+  // counterpart — property access is always the canonical form.
+  const propAlias = getPropertyAlias(rawName, tagName);
+  if (propAlias) {
+    ctx.helpersUsed.add('setProp');
+    ctx.helpersUsed.add('effect');
+    return { reactive: true, emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(propAlias)}, ${expr})` };
   }
   // boolean attr
   if (BOOLEAN_ATTRS.has(rawName)) {
@@ -918,9 +1169,13 @@ function applyEdits(ctx: CompileCtx, filename?: string): { code: string; map?: s
     else ms.overwrite(e.start, e.end, e.replacement);
   }
 
-  // Inject import + template hoists at top — `prepend` keeps original
-  // positions stable in the map (these lines appear before line 1 of
-  // the source, so debugger steps over them and lands on user code).
+  // Inject import + template hoists + (optional) one-shot event-delegation
+  // registration at top — `prepend` keeps original positions stable in the
+  // map (these lines appear before line 1 of the source, so debugger steps
+  // over them and lands on user code).
+  if (ctx.delegatedEvents.size > 0) {
+    ctx.helpersUsed.add('delegateEvents');
+  }
   const importStmt = buildImportStatement(ctx);
   const templateDecls: string[] = [];
   for (const [name, meta] of ctx.templateMeta) {
@@ -931,7 +1186,14 @@ function applyEdits(ctx: CompileCtx, filename?: string): { code: string; map?: s
       `const ${name} = /* @__PURE__ */ ${LOCAL.template}(${args});`,
     );
   }
-  ms.prepend(`${importStmt}\n${templateDecls.join('\n')}\n`);
+  const eventReg = ctx.delegatedEvents.size > 0
+    ? `${LOCAL.delegateEvents}([${
+        [...ctx.delegatedEvents].map((e) => JSON.stringify(e)).join(', ')
+      }]);`
+    : '';
+  ms.prepend(
+    `${importStmt}\n${templateDecls.join('\n')}${eventReg ? '\n' + eventReg : ''}\n`,
+  );
 
   const code = ms.toString();
   if (!filename) return { code };
@@ -970,6 +1232,8 @@ function humanName(k: keyof typeof LOCAL): string {
     case 'spread':          return '_$spread';
     case 'mapArray':        return '_$mapArray';
     case 'createComponent': return '_$createComponent';
+    case 'delegateEvents':  return '_$delegateEvents';
+    case 'mergeProps':      return '_$mergeProps';
   }
 }
 

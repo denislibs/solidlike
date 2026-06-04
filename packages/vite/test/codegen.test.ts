@@ -60,12 +60,12 @@ describe('runCodegen — JSX static validation', () => {
   it('warns when a dashed JSX tag is used without being in imports', () => {
     const { root, src, cleanup } = makeProject({
       'button.tsx': `
-        import { Component } from '@flint/core';
+        import { Component } from '@flint/element';
         @Component({ selector: 'my-button' })
         export class MyButton {}
       `,
       'app.tsx': `
-        import { Component } from '@flint/core';
+        import { Component } from '@flint/element';
         @Component({ selector: 'my-app', imports: [] })
         export class MyApp {
           render() {
@@ -91,12 +91,12 @@ describe('runCodegen — JSX static validation', () => {
   it('stays quiet when every dashed JSX tag is in imports', () => {
     const { root, src, cleanup } = makeProject({
       'button.tsx': `
-        import { Component } from '@flint/core';
+        import { Component } from '@flint/element';
         @Component({ selector: 'my-button' })
         export class MyButton {}
       `,
       'app.tsx': `
-        import { Component } from '@flint/core';
+        import { Component } from '@flint/element';
         import { MyButton } from './button.js';
         @Component({ selector: 'my-app', imports: [MyButton] })
         export class MyApp {

@@ -11,8 +11,14 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "src"],
-  "sideEffects": ["./dist/index.js", "./src/index.ts"],
+  "files": [
+    "dist",
+    "src"
+  ],
+  "sideEffects": [
+    "./dist/index.js",
+    "./src/index.ts"
+  ],
   "scripts": {
     "build": "node ./scripts/build.mjs && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
     "test": "vitest run",
@@ -20,6 +26,7 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@flint/core": "workspace:*"
+    "@flint/core": "workspace:*",
+    "@flint/element": "workspace:*"
   }
 }

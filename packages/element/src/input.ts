@@ -1,24 +1,11 @@
-import { SIGNAL, INPUT, type SignalOptions, type SubscribeOptions } from './types.js';
-import { SignalImpl } from './signal.js';
-
-/** Phantom brand: a unique symbol-typed property that distinguishes
- *  required inputs from optional ones at the type level. The runtime
- *  doesn't read it — `__required: boolean` carries that information. */
-declare const REQUIRED_BRAND: unique symbol;
-
-export interface InputSignal<T> {
-  readonly [SIGNAL]: true;
-  readonly [INPUT]: true;
-  readonly value: T;
-  peek(): T;
-  subscribe(cb: (v: T) => void, options?: SubscribeOptions): () => void;
-}
-
-/** A required input — same runtime shape, distinct compile-time type so
- *  `FlintProps<C>` can demand it as non-optional when used in JSX. */
-export interface RequiredInputSignal<T> extends InputSignal<T> {
-  readonly [REQUIRED_BRAND]: true;
-}
+import {
+  INPUT,
+  SignalImpl,
+  type InputSignal,
+  type RequiredInputSignal,
+  type SignalOptions,
+} from '@flint/core';
+export type { InputSignal, RequiredInputSignal } from '@flint/core';
 
 export class InputSignalImpl<T> extends SignalImpl<T> {
   readonly [INPUT] = true as const;

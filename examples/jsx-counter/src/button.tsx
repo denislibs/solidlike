@@ -1,4 +1,5 @@
-import { Component, FlintElement, derived, input, output } from "@flint/core";
+import { derived } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
 import type { HTMLButtonAttributes } from "@flint/core/jsx-runtime";
 import { cn } from "@flint/utils";
 import classes from "./button.module.css";

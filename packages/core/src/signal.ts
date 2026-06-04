@@ -145,8 +145,18 @@ export function derived<T>(fn: () => T, options?: SignalOptions<T>): Signal<T> {
 }
 
 const MAX_RERUNS = 100;
+/** Queue of effects waiting for the next async flush (microtask). */
 const pending = new Set<EffectImpl>();
+/** Queue of render effects waiting for sync flush. Filled when a signal
+ *  changes inside a `batch(fn)` (or another renderEffect's body); drained
+ *  the moment the batch unwinds — sync, before control returns to the
+ *  caller. Outside any batch, renderEffects flush IMMEDIATELY per write. */
+const pendingRender = new Set<EffectImpl>();
 let scheduled = false;
+/** When >0 we're inside one or more nested batches; renderEffects defer
+ *  to `pendingRender` instead of flushing per write. Outermost batch end
+ *  drains the queue once. */
+let batchDepth = 0;
 /** Every effect with a non-zero `rerunCount`. We only reset the counters
  *  when the cascade truly settles (`pending` empty after a flush wave),
  *  so cross-effect mutual cycles can never let their counters drop to 0
@@ -155,6 +165,13 @@ const liveCounters = new Set<EffectImpl>();
 
 function schedule(eff: EffectImpl): void {
   if (eff.disposed) return;
+  // RenderEffects target a SEPARATE queue and flush sync (or at the end
+  // of the current batch). Plain effects go through the microtask path.
+  if (eff.sync) {
+    pendingRender.add(eff);
+    if (batchDepth === 0) flushRenderEffects();
+    return;
+  }
   pending.add(eff);
   if (!scheduled) {
     scheduled = true;
@@ -162,31 +179,64 @@ function schedule(eff: EffectImpl): void {
   }
 }
 
-function flushEffects(): void {
-  scheduled = false;
-  const batch = [...pending];
-  pending.clear();
-  for (const eff of batch) {
-    if (eff.disposed) continue;
-    try {
-      eff.runNow();
-    } catch (err) {
-      // Errors thrown in a microtask have no synchronous caller — letting
-      // them propagate becomes an uncaught exception that can crash the
-      // page. Log and keep going; the failing effect's run aborted before
-      // writing anything, so the cascade naturally stops.
-      console.error('[Flint] effect threw during scheduled run:', err);
+/** Drain pendingRender synchronously — used at write-time (no batch) or
+ *  at end-of-batch. Same topo-sort + cascade-loop as flushEffects but
+ *  immediate. Errors throw out — caller code decides. */
+function flushRenderEffects(): void {
+  while (pendingRender.size > 0) {
+    const batch = [...pendingRender].sort((a, b) => a.depth - b.depth);
+    pendingRender.clear();
+    for (const eff of batch) {
+      if (eff.disposed) continue;
+      eff.runNow();  // sync — let exceptions propagate to the writer
     }
   }
-  // If the cascade has fully settled (no further effects scheduled by this
-  // batch), reset every accumulated rerun counter. Otherwise counters keep
-  // climbing so that mutual cycles like A→B→A eventually trip MAX_RERUNS
-  // — neither A nor B ever runs "alone in its wave" so per-effect "did I
-  // re-schedule myself" checks can't catch them.
-  if (pending.size === 0) {
-    for (const eff of liveCounters) eff.rerunCount = 0;
-    liveCounters.clear();
+}
+
+function flushEffects(): void {
+  scheduled = false;
+  // Topological flush — parent effects run before child effects within the
+  // SAME wave. This eliminates "child runs before parent commits" classes
+  // of glitches: when a signal triggers both a parent component's effect
+  // (re-render) and a child component's effect (e.g. style update),
+  // running parent first lets it cleanly tear down or replace the child;
+  // child's queued run becomes a no-op if disposed by the parent's pass.
+  //
+  // Sort by Injector depth (root=0, deeper subtree=higher). Effects
+  // captured their owning Injector's depth at construction, so the sort
+  // is a cheap `a.depth - b.depth`. Ties (same depth = sibling effects)
+  // preserve FIFO via stable sort behaviour of Array.prototype.sort in
+  // V8 / Safari / Firefox since 2019.
+  //
+  // Cascading writes (an effect writes a signal that triggers other
+  // effects in the same wave) drop into `pending` mid-flush. We process
+  // them in a fresh sorted pass after the current batch, repeating until
+  // the wave settles. MAX_RERUNS in EffectImpl guards against runaway
+  // cycles.
+  while (pending.size > 0) {
+    const batch = [...pending].sort((a, b) => a.depth - b.depth);
+    pending.clear();
+    for (const eff of batch) {
+      if (eff.disposed) continue;
+      try {
+        eff.runNow();
+      } catch (err) {
+        // Errors thrown in a microtask have no synchronous caller —
+        // letting them propagate becomes an uncaught exception that can
+        // crash the page. Log and keep going; the failing effect's run
+        // aborted before writing anything, so the cascade naturally
+        // stops.
+        console.error('[Flint] effect threw during scheduled run:', err);
+      }
+    }
   }
+  // Cascade fully settled — reset every accumulated rerun counter.
+  // Otherwise counters keep climbing across waves so mutual cycles like
+  // A→B→A eventually trip MAX_RERUNS — neither A nor B ever runs "alone
+  // in its wave" so per-effect "did I re-schedule myself" checks can't
+  // catch them.
+  for (const eff of liveCounters) eff.rerunCount = 0;
+  liveCounters.clear();
 }
 
 /** The effect body can optionally return a cleanup function. It runs:
@@ -200,6 +250,12 @@ function flushEffects(): void {
  *  etc.) is silently ignored. */
 export type EffectFn = () => void | (() => void);
 
+/** Stack of error handlers — pushed by `catchError`, looked up by effects on
+ *  throw. We capture the current top at effect-creation time so an effect
+ *  born inside a `catchError(...)` keeps its handler even after the call
+ *  unwinds. */
+let activeErrorHandler: ((err: unknown) => void) | null = null;
+
 export class EffectImpl implements Tracker {
   deps = new Set<SignalImpl<unknown>>();
   disposed = false;
@@ -212,14 +268,41 @@ export class EffectImpl implements Tracker {
    *  for effects that didn't re-schedule themselves. Cross-effect mutual
    *  cycles never let an individual counter reset, so they trip MAX_RERUNS. */
   rerunCount = 0;
-  constructor(protected fn: EffectFn) {
+  /** Captured at construction — the `catchError` handler in scope when this
+   *  effect was created. If the body throws (sync or async), we route to
+   *  this handler instead of letting the error escape. */
+  private readonly errorHandler: ((err: unknown) => void) | null;
+  /**
+   * Captured at construction from the current Injector. Topological
+   * scheduler sorts the pending queue by depth so a parent effect (lower
+   * depth) flushes before its descendants (higher depth) within the same
+   * wave. See `flushEffects` for the rationale.
+   */
+  readonly depth: number;
+  /**
+   * `true` for renderEffect-flavoured nodes — they bypass the microtask
+   * queue and flush synchronously at write time (or at the end of the
+   * surrounding `batch(...)`). Used by compiler-emitted DOM bindings so
+   * the DOM is in-sync with signals before control returns to the caller.
+   */
+  readonly sync: boolean;
+  constructor(protected fn: EffectFn, sync = false) {
+    this.errorHandler = activeErrorHandler;
+    this.sync = sync;
+    // getCurrentInjector returns root (depth 0) when no scope is active,
+    // so effects created at module top-level naturally land at the front.
+    const owner = getCurrentInjector();
+    this.depth = owner ? owner.depth : 0;
     // Self-clean if the initial run throws — otherwise this effect's
     // partial registrations stay in source signals' tracker Sets forever,
     // and every future change to those signals re-throws.
     try { this.runNow(); }
     catch (e) {
       this.dispose();
-      throw e;
+      // Route to captured error handler if one is in scope. Otherwise
+      // bubble up — caller (e.g. component connectedCallback) decides.
+      if (this.errorHandler) this.errorHandler(e);
+      else throw e;
     }
   }
   rerun(): void {
@@ -250,6 +333,13 @@ export class EffectImpl implements Tracker {
       if (typeof result === 'function') {
         this.currentCleanup = result as () => void;
       }
+    } catch (err) {
+      // Route to ErrorBoundary handler if one was captured at construction.
+      // The handler typically flips a signal that re-renders an alternative
+      // subtree (fallback). If no handler, re-throw so the next runner up
+      // (effect-flush, mount-time) decides.
+      if (this.errorHandler) this.errorHandler(err);
+      else throw err;
     } finally { this.running = false; }
   }
   private runCleanup(): void {
@@ -288,6 +378,35 @@ export interface EffectOptions {
  *  the effect body resolve through that same injector even when the effect
  *  fires asynchronously (long after the original render frame). */
 export function effect(fn: EffectFn, options?: EffectOptions): () => void {
+  return createEffect(fn, options, false);
+}
+
+/**
+ * Like `effect()` but runs SYNCHRONOUSLY on every signal change. Used by
+ * the compiler for DOM bindings (className/setAttr/setProp/insert) so the
+ * DOM mirrors signals before the writer regains control — tests can
+ * `expect(el.textContent).toBe('new')` directly after `sig.value = ...`
+ * without awaiting a microtask.
+ *
+ * Inside `batch(fn)`, writes accumulate; the queue drains once when the
+ * outermost batch unwinds. Outside `batch`, each signal write triggers
+ * an immediate sync flush of the renderEffect tree.
+ *
+ * Trade-off vs `effect()`:
+ *   - renderEffect: sync, immediate DOM consistency, multiple writes
+ *     without `batch` cause multiple flushes (use `batch` to amortise).
+ *   - effect: async, microtask-batched, side-effect work (subscriptions,
+ *     measurements) that doesn't need to land before next paint.
+ */
+export function renderEffect(fn: EffectFn, options?: EffectOptions): () => void {
+  return createEffect(fn, options, true);
+}
+
+function createEffect(
+  fn: EffectFn,
+  options: EffectOptions | undefined,
+  sync: boolean,
+): () => void {
   const owner = getCurrentInjector();
   const wrapped: EffectFn = owner !== null
     ? () => {
@@ -295,10 +414,56 @@ export function effect(fn: EffectFn, options?: EffectOptions): () => void {
         try { return fn(); } finally { setCurrentInjector(prev); }
       }
     : fn;
-  const eff = new EffectImpl(wrapped);
+  const eff = new EffectImpl(wrapped, sync);
   const dispose = () => eff.dispose();
   if (options?.owned !== false) owner?.registerCleanup(dispose);
   return dispose;
+}
+
+/**
+ * Group a sequence of signal writes so renderEffects fire ONCE at the
+ * end of `fn` instead of once per write. Identical to Solid's `batch`.
+ *
+ * ```ts
+ * batch(() => {
+ *   firstName.value = 'Jane';
+ *   lastName.value = 'Doe';
+ *   // both writes happened; renderEffects haven't re-run yet
+ * });
+ * // now they have — single DOM update reflects both changes
+ * ```
+ *
+ * Nestable: only the OUTERMOST batch triggers the flush. Inner batches
+ * are no-ops at the queue level.
+ */
+export function batch<T>(fn: () => T): T {
+  batchDepth++;
+  try {
+    return fn();
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0) flushRenderEffects();
+  }
+}
+
+/**
+ * Drain BOTH effect queues synchronously after `fn` runs. Useful in tests
+ * that want assertions on DOM state without awaiting a microtask; less
+ * useful in production code (effects already flush within the same
+ * frame).
+ *
+ * - RenderEffect queue: drained at end of `fn` via batch unwind.
+ * - Effect (async) queue: drained explicitly after that — same
+ *   topo-sorted cascade loop as `flushEffects`.
+ */
+export function flushSync<T>(fn: () => T): T {
+  const out = batch(fn);
+  // Drain the async queue right now instead of waiting for the
+  // queueMicrotask that's already scheduled — same logic, just
+  // immediate. Re-using `flushEffects` here means it'll set
+  // `scheduled = false` and `liveCounters` cleanup runs once.
+  flushEffects();
+  return out;
 }
 
 /**
@@ -319,4 +484,36 @@ export function untrack<T>(fn: () => T): T {
   const prev = activeTracker;
   activeTracker = null;
   try { return fn(); } finally { activeTracker = prev; }
+}
+
+/**
+ * Run `fn` with `handler` installed as the error handler. If `fn` itself
+ * throws synchronously, `handler` is called and the error is swallowed
+ * (returns `undefined`). If `fn` schedules effects that later throw, those
+ * effects route their errors to this same handler — they captured it at
+ * construction time.
+ *
+ * Used by `<ErrorBoundary>` to convert thrown errors into a reactive
+ * "show fallback" signal. Lower-level than ErrorBoundary itself —
+ * available to user code that wants custom error-handling scopes.
+ *
+ * ```ts
+ * const err = signal<unknown>(null);
+ * catchError(
+ *   () => mountRiskySubtree(),
+ *   (e) => { err.value = e; },
+ * );
+ * ```
+ */
+export function catchError<T>(fn: () => T, handler: (err: unknown) => void): T | undefined {
+  const prev = activeErrorHandler;
+  activeErrorHandler = handler;
+  try {
+    return fn();
+  } catch (err) {
+    handler(err);
+    return undefined;
+  } finally {
+    activeErrorHandler = prev;
+  }
 }

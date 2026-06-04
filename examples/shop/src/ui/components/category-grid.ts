@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, inject } from '@flint/core';
+import { html, inject } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { CategoryService } from '../../application/category.service.js';
 import { CategoryTile } from './category-tile.js';
 @Component({ selector: 'category-grid', shadow: 'none', imports: [CategoryTile] })

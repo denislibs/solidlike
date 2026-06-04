@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, derived, inject } from '@flint/core';
+import { html, derived, inject } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { FavoritesService } from '../../application/favorites.service.js';
 import { AuthService } from '../../application/auth.service.js';
 import { ProductCard } from '../components/product-card.js';

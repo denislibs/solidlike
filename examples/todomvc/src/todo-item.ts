@@ -1,4 +1,5 @@
-import { Component, FlintElement, input, output, html, css } from '@flint/core';
+import { html, css } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
 
 @Component({
   selector: 'todo-item',

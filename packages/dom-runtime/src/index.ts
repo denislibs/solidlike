@@ -21,9 +21,10 @@ export {
   _$styleProp,
   _$classList,
 } from './setters.js';
-export { _$on } from './events.js';
+export { _$on, _$delegateEvents } from './events.js';
 export { _$ref } from './refs.js';
 export { _$use } from './use.js';
 export { _$spread } from './spread.js';
 export { _$mapArray } from './map-array.js';
 export { _$createComponent } from './component.js';
+export { _$mergeProps } from './merge-props.js';

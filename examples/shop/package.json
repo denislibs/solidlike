@@ -16,6 +16,7 @@
     "@flint/utils": "workspace:*",
     "@flint/head": "workspace:*",
     "@flint/portal": "workspace:*",
-    "valibot": "^1.0.0"
+    "valibot": "^1.0.0",
+    "@flint/element": "workspace:*"
   }
 }

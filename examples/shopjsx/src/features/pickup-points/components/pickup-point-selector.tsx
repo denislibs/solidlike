@@ -1,5 +1,6 @@
-import { Component, FlintElement, input, output, derived, inject, signal, effect } from '@flint/core';
-import type { OnMount } from '@flint/core';
+import { derived, inject, signal, effect } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
+import type { OnMount } from '@flint/element';
 import { PickupPointRepository } from '~/features/pickup-points/repository.js';
 import { PickupPointCard } from './pickup-point-card.js';
 @Component({ selector: 'pickup-point-selector', shadow: 'none', imports: [PickupPointCard] })

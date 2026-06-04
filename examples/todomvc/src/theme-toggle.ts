@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, css, inject } from '@flint/core';
+import { html, css, inject } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { ThemeService } from './services/theme.service.js';
 
 @Component({

@@ -1,21 +1,22 @@
-import { Component, FlintElement, inject } from '@flint/core';
+import { inject } from '@flint/core';
 import { ThemeService } from './services/theme.service.js';
 import classes from './theme-toggle.module.css';
 
-@Component({ selector: 'theme-toggle', shadow: 'none' })
-export class ThemeToggle extends FlintElement {
-  #theme = inject(ThemeService);
-
-  render() {
-    return (
-      <button
-        type="button"
-        class={classes.btn!}
-        aria-label="Toggle theme"
-        onClick={() => this.#theme.toggle()}
-      >
-        {() => `${this.#theme.theme.value === 'light' ? '☀' : '☾'} ${this.#theme.theme.value}`}
-      </button>
-    );
-  }
-}
+/**
+ * Function component (no @Component, no CE). DI still works — `inject()`
+ * resolves through the surrounding scope's injector chain set up by
+ * `render(..., { providers })`.
+ */
+export const ThemeToggle = () => {
+  const theme = inject(ThemeService);
+  return (
+    <button
+      type="button"
+      class={classes.btn!}
+      aria-label="Toggle theme"
+      onClick={() => theme.toggle()}
+    >
+      {() => `${theme.theme.value === 'light' ? '☀' : '☾'} ${theme.theme.value}`}
+    </button>
+  );
+};

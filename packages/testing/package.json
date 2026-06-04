@@ -11,7 +11,10 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "src"],
+  "files": [
+    "dist",
+    "src"
+  ],
   "sideEffects": false,
   "scripts": {
     "build": "node ./scripts/build.mjs && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
@@ -22,6 +25,7 @@
     "size": "size-limit"
   },
   "dependencies": {
-    "@flint/core": "workspace:*"
+    "@flint/core": "workspace:*",
+    "@flint/element": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
 // Fixture: class with a Component decorator using JSX and declared imports.
-import { Component } from '@flint/core';
+import { Component } from '@flint/element';
 import { MyButton } from './button.js';
 import { MyIcon } from './icon.js';
 

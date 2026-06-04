@@ -1,4 +1,5 @@
-import { Component, FlintElement, html } from "@flint/core";
+import { html } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { onlineStatus } from "@flint/utils";
 import { INFRASTRUCTURE } from "./infrastructure/providers.js";
 import { APPLICATION_SERVICES } from "./application/providers.js";

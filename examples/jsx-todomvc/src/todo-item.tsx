@@ -1,36 +1,27 @@
-import { Component, FlintElement, derived, signal, input, output, ref } from '@flint/core';
+import { derived, onMount, ref, signal } from '@flint/core';
 import { animate } from '@flint/animations';
 import { cn } from '@flint/utils';
 import classes from './todo-item.module.css';
 
-@Component({ selector: 'todo-item', shadow: 'none' })
-export class TodoItem extends FlintElement {
-  text = input.required<string>();
-  done = input<boolean>(false);
-  toggled = output<void>();
-  removed = output<void>();
-  edited = output<string>();
+export interface TodoItemProps {
+  text: string;
+  done: boolean;
+  onToggled: () => void;
+  onRemoved: () => void;
+  onEdited: (value: string) => void;
+}
 
-  #editing = signal(false);
-  #draft = signal('');
-  #editRef = ref<HTMLInputElement>();
+export const TodoItem = (props: TodoItemProps) => {
+  const editing = signal(false);
+  const draft = signal('');
+  const editRef = ref<HTMLInputElement>();
 
-  #textClass = derived(() => cn(classes.text, { [classes.doneText!]: this.done.value }));
-  #rootClass = derived(() => cn(classes.item, { [classes.editing!]: this.#editing.value }));
+  const textClass = derived(() => cn(classes.text, { [classes.doneText!]: props.done }));
+  const rootClass = derived(() => cn(classes.item, { [classes.editing!]: editing.value }));
 
-  // Tracks whether the enter animation has already played for this JS
-  // instance. DOM-level `insertBefore` (used by the keyed reconciler to
-  // reorder items) fires disconnect→connect, which makes Flint re-run
-  // `onMount` — we don't want the rise-from-below to replay every time
-  // a filter switch shuffles items. Instance fields survive the
-  // disconnect/connect cycle, so this gate is reliable.
-  #hasEntered = false;
-
-  onMount(): void {
-    if (this.#hasEntered) return;
-    this.#hasEntered = true;
+  onMount(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const li = this.querySelector(`.${classes.item}`);
+    const li = document.querySelector(`.${classes.item}`);
     if (!li) return;
     animate(
       li,
@@ -40,71 +31,69 @@ export class TodoItem extends FlintElement {
       ],
       { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
     );
-  }
+  });
 
-  #startEdit = () => {
-    this.#draft.value = this.text.peek();
-    this.#editing.value = true;
+  const startEdit = () => {
+    draft.value = props.text;
+    editing.value = true;
     queueMicrotask(() => {
-      const el = this.#editRef.current;
+      const el = editRef.current;
       el?.focus();
       el?.select();
     });
   };
 
-  #commit = () => {
-    if (!this.#editing.peek()) return;
-    const value = this.#draft.peek().trim();
-    this.#editing.value = false;
-    if (value && value !== this.text.peek()) this.edited.emit(value);
-    else if (!value) this.edited.emit('');
+  const commit = () => {
+    if (!editing.peek()) return;
+    const value = draft.peek().trim();
+    editing.value = false;
+    if (value && value !== props.text) props.onEdited(value);
+    else if (!value) props.onEdited('');
   };
 
-  #cancel = () => {
-    this.#editing.value = false;
+  const cancel = () => {
+    editing.value = false;
   };
 
-  #onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Enter') this.#commit();
-    else if (e.key === 'Escape') this.#cancel();
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') commit();
+    else if (e.key === 'Escape') cancel();
   };
 
-  render() {
-    return (
-      <li class={this.#rootClass}>
+  return (
+    <li class={rootClass}>
+      <input
+        type="checkbox"
+        class={classes.checkbox!}
+        checked={() => props.done}
+        onChange={() => props.onToggled()}
+      />
+
+      {() => editing.value ? (
         <input
-          type="checkbox"
-          class={classes.checkbox!}
-          checked={this.done}
-          onChange={() => this.toggled.emit()}
+          ref={editRef}
+          class={classes.editInput!}
+          value={draft.peek()}
+          onInput={(e: InputEvent) => {
+            draft.value = (e.target as HTMLInputElement).value;
+          }}
+          onKeyDown={onKey}
+          onBlur={commit}
         />
+      ) : (
+        <span class={textClass} onDblClick={startEdit}>
+          {() => props.text}
+        </span>
+      )}
 
-        {() => this.#editing.value ? (
-          <input
-            ref={this.#editRef}
-            class={classes.editInput!}
-            value={this.#draft.peek()}
-            onInput={(e: InputEvent) => {
-              this.#draft.value = (e.target as HTMLInputElement).value;
-            }}
-            onKeyDown={this.#onKey}
-            onBlur={this.#commit}
-          />
-        ) : (
-          <span class={this.#textClass} onDblClick={this.#startEdit}>
-            {this.text}
-          </span>
-        )}
-
-        <button
-          type="button"
-          class={classes.remove!}
-          aria-label="Remove todo"
-          onClick={() => this.removed.emit()}
-        >
-          ×
-        </button>
-      </li>
-    );
-  }
-}
+      <button
+        type="button"
+        class={classes.remove!}
+        aria-label="Remove todo"
+        onClick={() => props.onRemoved()}
+      >
+        ×
+      </button>
+    </li>
+  );
+};

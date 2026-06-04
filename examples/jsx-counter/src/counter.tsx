@@ -1,4 +1,5 @@
-import { Component, FlintElement, signal, derived, input, output, effect } from '@flint/core';
+import { signal, derived, effect } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
 import { MyButton } from './button.js';
 
 /**

@@ -1,5 +1,5 @@
 import { getComponentSelector } from '@flint/core';
-import type { FlintElement } from '@flint/core';
+import type { FlintElement } from '@flint/element';
 
 type FlintComponentClass = typeof FlintElement;
 

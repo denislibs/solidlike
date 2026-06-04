@@ -1,4 +1,4 @@
-import { Component, FlintElement, input, output } from '@flint/core';
+import { Component, FlintElement, input, output } from '@flint/element';
 
 @Component({ selector: 'qty-input', shadow: 'none' })
 export class QtyInput extends FlintElement {

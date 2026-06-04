@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, FlintElement, html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
+import { html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { createRouter } from '../src/create-router.js';
 import { RouterOutlet } from '../src/router-outlet.js';
 import type { RouteRecord } from '../src/types.js';

@@ -1,4 +1,5 @@
-import { Component, FlintElement, html, css, inject, derived } from '@flint/core';
+import { html, css, inject, derived } from '@flint/core';
+import { Component, FlintElement } from '@flint/element';
 import { RouterService } from '@flint/router';
 
 const POSTS: Record<string, { title: string; body: string }> = {

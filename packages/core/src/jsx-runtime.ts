@@ -201,12 +201,56 @@ import type { SVGElementAttributeMap } from './jsx-svg.js';
 import type { CustomElements, FlintProps } from './jsx-flint.js';
 export type { JSXNode } from './jsx-types.js';
 
+/**
+ * Props of any intrinsic JSX element. Use this to write reusable component
+ * wrappers over native tags while preserving all attribute/event typing.
+ *
+ * ```ts
+ * import type { ComponentProps } from '@flint/core';
+ *
+ * interface ButtonProps extends ComponentProps<'button'> {
+ *   variant?: 'primary' | 'secondary';
+ *   size?: 'sm' | 'md' | 'lg';
+ * }
+ *
+ * const Button = (props: ButtonProps) => {
+ *   const [local, rest] = splitProps(props, ['variant', 'size']);
+ *   return <button class={() => `btn btn-${local.variant} btn-${local.size}`} {...rest} />;
+ * };
+ *
+ * // All native button attrs typecheck:
+ * <Button type="submit" disabled variant="primary" onClick={...}>Save</Button>
+ * ```
+ *
+ * For Flint Custom Element classes registered in `CustomElements`, this
+ * type resolves to the same `FlintProps<C>` shape that `<my-card>` JSX
+ * usage would get.
+ */
+export type ComponentProps<K extends keyof JSX.IntrinsicElements> = JSX.IntrinsicElements[K];
+
+/** Re-export so users can annotate `children?: Children` directly. */
+export type Children = JSXChild;
+
 // eslint-disable-next-line @typescript-eslint/no-namespace
 export namespace JSX {
   export type Element = JSXNode;
 
   export interface ElementChildrenAttribute {
     children: object;
+  }
+
+  /**
+   * Attributes TypeScript merges into EVERY JSX element's prop type — both
+   * intrinsic tags (`<div>`) and components (`<MyCard>`). We use it solely
+   * for `key`: a list-reconciliation hint that's universally accepted on
+   * any JSX element regardless of whether the consuming component declares
+   * it. The compiler strips it out (not forwarded as a real prop) — it
+   * exists purely as a marker for `<For>`/`<Index>` keying contexts.
+   *
+   * Mirrors React's `IntrinsicAttributes.key` typing trick.
+   */
+  export interface IntrinsicAttributes {
+    key?: unknown;
   }
 
   /**

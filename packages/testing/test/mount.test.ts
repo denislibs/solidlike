@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Component, FlintElement, html, input, signal } from '@flint/core';
+import { html, signal } from '@flint/core';
+import { Component, FlintElement, input } from '@flint/element';
 import { mount } from '../src/mount.js';
 
 let counter = 0;
