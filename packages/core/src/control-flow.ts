@@ -23,7 +23,7 @@
  */
 
 import { isSignal } from './utils.js';
-import { derived, effect, untrack } from './signal.js';
+import { derived, effect, signal, untrack } from './signal.js';
 import type { Signal } from './types.js';
 import type { JSXNode } from './jsx-types.js';
 
@@ -155,6 +155,138 @@ export const For = mark(function For<T>(props: ForProps<T>): unknown {
     return arr;
   };
 });
+
+// ─── <Index> — index-keyed reactive list ───────────────────────────────────
+
+export interface IndexProps<T> {
+  each: Signal<readonly T[]> | readonly T[];
+  /**
+   * Render function for each row. Receives a Signal<T> for the item value
+   * — read `item.value` to subscribe; the DOM node at this index stays
+   * stable across re-renders, only the signal pumps fresh values into it.
+   *
+   * Use this when item identity is unstable (primitives, objects spread
+   * on every render) — `<For>` would tear-and-rebuild; `<Index>` mutates
+   * in place.
+   */
+  children: (item: Signal<T>, index: number) => unknown;
+  empty?: () => unknown;
+}
+
+/**
+ * Index-keyed reactive map. Same shape as `<For>` but the row at index N
+ * gets a Signal<T>: when the list updates and `newItems[N] !== oldItems[N]`,
+ * we PUSH the new value through that signal instead of re-running the row's
+ * render function. The DOM node mounted at index N stays put.
+ *
+ * When the list shrinks, surplus rows dispose. When it grows, fresh rows
+ * are created (the children function runs once per new index).
+ */
+export const Index = mark(function Index<T>(props: IndexProps<T>): unknown {
+  const list = derived(() => read<readonly T[]>(props.each) ?? []);
+  const mapped = indexArrayKeyed(
+    () => list.value as readonly T[],
+    (sig, i) => callChildrenIndex(props.children, sig, i),
+  );
+  return () => {
+    const arr = mapped();
+    if (arr.length === 0 && props.empty) return props.empty();
+    return arr;
+  };
+});
+
+function callChildrenIndex<T, U>(
+  c: unknown,
+  sig: Signal<T>,
+  i: number,
+): U {
+  if (typeof c !== 'function') return c as U;
+  const fn = c as (...args: unknown[]) => unknown;
+  if (fn.length === 0) {
+    // Compiler wrapped the arrow in an extra thunk (children: () => arrow).
+    const inner = fn();
+    if (typeof inner === 'function') {
+      return (inner as (item: Signal<T>, i: number) => U)(sig, i);
+    }
+    return inner as U;
+  }
+  return fn(sig, i) as U;
+}
+
+// ─── indexArrayKeyed — Solid's indexArray, adapted ──────────────────────────
+//
+// Adapted from solid/packages/solid/src/reactive/array.ts:186.
+//   Copyright (c) 2018 Adam Haile (MIT) — algorithm retains attribution.
+//
+// Differences from upstream:
+//   - per-row disposer is a plain `effect()` dispose (no `createRoot` —
+//     ownership flows through the parent injector chain as elsewhere in
+//     Flint).
+//   - falls back to `signal(initial)` from @flint/core for the per-row
+//     value signal.
+
+export function indexArrayKeyed<T, U>(
+  list: () => readonly T[] | null | undefined,
+  mapFn: (item: Signal<T>, index: number) => U,
+): () => U[] {
+  let items: readonly T[] = [];
+  let mapped: U[] = [];
+  let disposers: Array<() => void> = [];
+  let setters: Array<{ value: T }> = [];
+  let len = 0;
+
+  return () => {
+    const newItems = list() || [];
+    const newLen = newItems.length;
+
+    return untrack(() => {
+      if (newLen === 0) {
+        if (len !== 0) {
+          for (const d of disposers) d();
+          disposers = [];
+          items = [];
+          mapped = [];
+          setters = [];
+          len = 0;
+        }
+        return mapped;
+      }
+
+      // Walk in index order. For each i:
+      //   - i < oldLen: items[i] may have changed → update signal
+      //   - i >= oldLen: create new row (signal + mapped output)
+      for (let i = 0; i < newLen; i++) {
+        if (i < items.length) {
+          if (!Object.is(items[i], newItems[i])) {
+            // Mutate the in-place signal — subscribers re-run, DOM node stays.
+            setters[i]!.value = newItems[i]!;
+          }
+        } else {
+          // New row.
+          const sig = signal(newItems[i]!);
+          setters[i] = sig as { value: T };
+          let result: U;
+          const dispose = effect(() => {
+            result = untrack(() => mapFn(sig, i));
+          });
+          disposers[i] = dispose;
+          mapped[i] = result!;
+        }
+      }
+
+      // Drop surplus rows when list shrunk.
+      for (let i = newLen; i < items.length; i++) {
+        disposers[i]!();
+      }
+      disposers = disposers.slice(0, newLen);
+      setters = setters.slice(0, newLen);
+      mapped = mapped.slice(0, newLen);
+      items = newItems.slice(0);
+      len = newLen;
+      return mapped.slice();
+    });
+  };
+}
 
 function callChildren<T, U>(c: unknown, item: T, i: number): U {
   // Compiler may wrap an arrow body in `() => ((t) => <li/>)` (extra thunk).
@@ -397,6 +529,70 @@ export const Switch = mark(function Switch(props: SwitchProps): unknown {
     if (i < 0) return null;
     const item = childrenList.value[i] as { children: unknown };
     return invokeChildren(item.children, undefined as unknown as NonNullable<unknown>);
+  };
+});
+
+// ─── <Dynamic> — runtime-selected component ────────────────────────────────
+
+export interface DynamicProps<P extends object = object> {
+  /**
+   * The component to render. May be a function component, or `null` to
+   * render nothing. Re-evaluated reactively — flipping `component` swaps
+   * the rendered subtree.
+   */
+  component: ((props: P) => unknown) | null | undefined;
+  /** Any remaining props are forwarded verbatim to the chosen component. */
+  [key: string]: unknown;
+}
+
+/**
+ * Render a component whose type is dynamic. Equivalent to Solid's
+ * `<Dynamic component={X} ...rest>`:
+ *
+ * ```tsx
+ * const heading = signal('h1' as 'h1' | 'h2');
+ * // Function-component variant: heading is a () => Element function.
+ * <Dynamic component={HeadingComponent} text="Hi" />
+ * ```
+ *
+ * Caveats:
+ *   - Only **function components** are supported. For dynamic intrinsic
+ *     tags (`<div>` vs `<span>` by signal), use `<Switch>`/`<Match>` —
+ *     that's a different problem from "swap function components" and
+ *     deserves its own primitive.
+ *   - The function receives the props object as-is — all non-`component`
+ *     props are forwarded. Reading them inside the function reactively
+ *     tracks the parent's getter sources.
+ */
+export const Dynamic = mark(function Dynamic<P extends object>(
+  props: DynamicProps<P>,
+): unknown {
+  // Memoise the component reference so we only swap subtrees when the
+  // type actually changes (not on every read of `props.component`).
+  const compRef = derived(() => props.component);
+
+  return () => {
+    const Comp = compRef.value;
+    if (typeof Comp !== 'function') return null;
+    // Strip `component` from the forwarded props by building a thin proxy
+    // that reflects everything else. Avoids materialising a copy on each
+    // render — reads pass through the parent's getters lazily.
+    const forwarded = new Proxy(props as Record<string, unknown>, {
+      get(target, key) {
+        return key === 'component' ? undefined : target[key as string];
+      },
+      has(target, key) {
+        return key !== 'component' && key in target;
+      },
+      ownKeys(target) {
+        return Object.keys(target).filter((k) => k !== 'component');
+      },
+      getOwnPropertyDescriptor(target, key) {
+        if (key === 'component') return undefined;
+        return Object.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    return untrack(() => (Comp as (p: unknown) => unknown)(forwarded));
   };
 });
 

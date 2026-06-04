@@ -38,6 +38,7 @@ const LOCAL = {
   spread: '_$spread',
   mapArray: '_$ma',
   createComponent: '_$cc',
+  delegateEvents: '_$de',
 };
 
 const NATIVE_DOM_EVENTS = new Set([
@@ -55,6 +56,25 @@ const NATIVE_DOM_EVENTS = new Set([
   'transitionstart', 'transitionend',
   'play', 'pause', 'ended',
   'copy', 'cut', 'paste',
+]);
+
+/**
+ * Events delegated to the document via `_$delegateEvents`. ONE listener at
+ * the document root walks up from `e.target` looking for `$$<event>` props
+ * on ancestors — N item-level handlers become 1 actual addEventListener,
+ * which is a meaningful win on hot lists.
+ *
+ * Mirrors Solid's DelegatedEvents set. Events absent here go through the
+ * normal `addEventListener` path:
+ *   - `focus`, `blur` don't bubble (would need capture phase + retarget)
+ *   - `scroll`, `wheel`, animation/transition events don't reliably bubble
+ *   - Anything we'd want to listen for on `window` or `document` directly
+ */
+const DELEGATED_EVENTS = new Set([
+  'beforeinput', 'click', 'dblclick', 'contextmenu', 'focusin', 'focusout',
+  'input', 'change', 'keydown', 'keyup', 'mousedown', 'mousemove', 'mouseout',
+  'mouseover', 'mouseup', 'pointerdown', 'pointermove', 'pointerout',
+  'pointerover', 'pointerup', 'touchend', 'touchmove', 'touchstart',
 ]);
 
 const HTML_VOID = new Set([
@@ -136,6 +156,9 @@ interface CompileCtx {
   /** tmplName → metadata for the emit phase. */
   templateMeta: Map<string, { html: string; isSvg: boolean }>;
   helpersUsed: Set<keyof typeof LOCAL>;
+  /** Event names attached via delegation in this module — accumulated to
+   *  emit one hoisted `_$delegateEvents(['click', ...])` call at module top. */
+  delegatedEvents: Set<string>;
   freshId: number;
   module: string;
   /**
@@ -210,6 +233,7 @@ export function compile(source: string, options: CompileOptions = {}): CompileRe
     templates: new Map(),
     templateMeta: new Map(),
     helpersUsed: new Set(),
+    delegatedEvents: new Set(),
     freshId: 0,
     module: options.module ?? HELPER_IMPORT,
     spanBase: computeSpanBase(source, ast),
@@ -635,12 +659,21 @@ function classifyAttrDynamic(
   if (rawName === 'key') {
     return { reactive: false, emit: () => '' };
   }
-  // onClick → on
+  // onClick → on. Lowercase-name events in DELEGATED_EVENTS go through the
+  // document-level dispatcher (one listener for the whole page); everything
+  // else falls back to direct addEventListener.
   if (rawName.length > 2 && rawName.startsWith('on') && /[A-Z]/.test(rawName[2]!)) {
     const rest = rawName.slice(2);
     const lower = rest.toLowerCase();
     const evName = NATIVE_DOM_EVENTS.has(lower) ? lower : rest[0]!.toLowerCase() + rest.slice(1);
     ctx.helpersUsed.add('on');
+    if (DELEGATED_EVENTS.has(evName)) {
+      ctx.delegatedEvents.add(evName);
+      return {
+        reactive: false,
+        emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr}, true);`,
+      };
+    }
     return { reactive: false, emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr});` };
   }
   // xlink:href, xlink:title etc. — setAttributeNS with xlink namespace
@@ -925,9 +958,13 @@ function applyEdits(ctx: CompileCtx, filename?: string): { code: string; map?: s
     else ms.overwrite(e.start, e.end, e.replacement);
   }
 
-  // Inject import + template hoists at top — `prepend` keeps original
-  // positions stable in the map (these lines appear before line 1 of
-  // the source, so debugger steps over them and lands on user code).
+  // Inject import + template hoists + (optional) one-shot event-delegation
+  // registration at top — `prepend` keeps original positions stable in the
+  // map (these lines appear before line 1 of the source, so debugger steps
+  // over them and lands on user code).
+  if (ctx.delegatedEvents.size > 0) {
+    ctx.helpersUsed.add('delegateEvents');
+  }
   const importStmt = buildImportStatement(ctx);
   const templateDecls: string[] = [];
   for (const [name, meta] of ctx.templateMeta) {
@@ -938,7 +975,14 @@ function applyEdits(ctx: CompileCtx, filename?: string): { code: string; map?: s
       `const ${name} = /* @__PURE__ */ ${LOCAL.template}(${args});`,
     );
   }
-  ms.prepend(`${importStmt}\n${templateDecls.join('\n')}\n`);
+  const eventReg = ctx.delegatedEvents.size > 0
+    ? `${LOCAL.delegateEvents}([${
+        [...ctx.delegatedEvents].map((e) => JSON.stringify(e)).join(', ')
+      }]);`
+    : '';
+  ms.prepend(
+    `${importStmt}\n${templateDecls.join('\n')}${eventReg ? '\n' + eventReg : ''}\n`,
+  );
 
   const code = ms.toString();
   if (!filename) return { code };
@@ -977,6 +1021,7 @@ function humanName(k: keyof typeof LOCAL): string {
     case 'spread':          return '_$spread';
     case 'mapArray':        return '_$mapArray';
     case 'createComponent': return '_$createComponent';
+    case 'delegateEvents':  return '_$delegateEvents';
   }
 }
 
