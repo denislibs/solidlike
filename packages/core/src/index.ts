@@ -13,7 +13,7 @@
  * this package — no decorator, no class, no Custom Element required. Reach
  * for @flint/element only when you want to ship a CE-packaged widget.
  */
-export { signal, derived, effect, untrack, SignalImpl } from './signal.js';
+export { signal, derived, effect, untrack, catchError, SignalImpl } from './signal.js';
 export { isSignal, camelToKebab } from './utils.js';
 export { html, isTemplateResult } from './html.js';
 export { store } from './store.js';
@@ -54,7 +54,16 @@ export { ref } from './ref.js';
 // Function-component model — no Custom Element required.
 export { render, type RenderOptions } from './render.js';
 export { onMount, onCleanup } from './lifecycle.js';
-export { Show, For, Index, Switch, Match, Otherwise, Dynamic } from './control-flow.js';
+export {
+  Show,
+  For,
+  Index,
+  Switch,
+  Match,
+  Otherwise,
+  Dynamic,
+  ErrorBoundary,
+} from './control-flow.js';
 export { isControlFlow, mapArrayKeyed, indexArrayKeyed } from './control-flow.js';
 export type {
   ShowProps,
@@ -63,6 +72,7 @@ export type {
   MatchProps,
   OtherwiseProps,
   DynamicProps,
+  ErrorBoundaryProps,
 } from './control-flow.js';
 // Runtime hook registry — used by @flint/template (registers itself on import)
 // and @flint/element (reads to know how to mount Component renders). Internal:

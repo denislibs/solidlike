@@ -27,3 +27,4 @@ export { _$use } from './use.js';
 export { _$spread } from './spread.js';
 export { _$mapArray } from './map-array.js';
 export { _$createComponent } from './component.js';
+export { _$mergeProps } from './merge-props.js';

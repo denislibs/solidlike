@@ -23,7 +23,7 @@
  */
 
 import { isSignal } from './utils.js';
-import { derived, effect, signal, untrack } from './signal.js';
+import { catchError, derived, effect, signal, untrack } from './signal.js';
 import type { Signal } from './types.js';
 import type { JSXNode } from './jsx-types.js';
 
@@ -593,6 +593,73 @@ export const Dynamic = mark(function Dynamic<P extends object>(
       },
     });
     return untrack(() => (Comp as (p: unknown) => unknown)(forwarded));
+  };
+});
+
+// ─── <ErrorBoundary> — declarative error containment ───────────────────────
+
+export interface ErrorBoundaryProps {
+  /**
+   * Rendered when a descendant throws. May be:
+   *  - a plain value/Node — used as-is
+   *  - `(err, retry) => Renderable` — receives the caught error and a
+   *    `retry()` thunk that re-runs `children`.
+   */
+  fallback?: unknown | ((error: unknown, retry: () => void) => unknown);
+  children: unknown;
+}
+
+/**
+ * Render `children` inside a try/catch + reactive error scope. If a child
+ * component's render throws OR a child effect throws asynchronously, the
+ * caught error flips a local signal; the boundary's outer thunk re-runs
+ * and renders `fallback` instead.
+ *
+ * Pass a function fallback to receive the error and a `retry()` thunk for
+ * "try again" UI. The retry resets the error signal so children re-render.
+ *
+ * ```tsx
+ * <ErrorBoundary
+ *   fallback={(err, retry) => (
+ *     <div class="error">
+ *       Oops: {err.message}
+ *       <button onClick={retry}>Try again</button>
+ *     </div>
+ *   )}
+ * >
+ *   <RiskySubtree />
+ * </ErrorBoundary>
+ * ```
+ *
+ * Replaces the CE-based `<error-boundary>` from @flint/template. Works
+ * uniformly across both render runtimes (template + dom-runtime).
+ */
+export const ErrorBoundary = mark(function ErrorBoundary(props: ErrorBoundaryProps): unknown {
+  const error = signal<unknown>(null);
+  const retry = () => { error.value = null; };
+
+  return () => {
+    const e = error.value;
+    if (e !== null) {
+      // Error state — render fallback. Skip the children's catchError
+      // wrapper this cycle; we'll re-enter children on retry().
+      const f = props.fallback;
+      if (typeof f === 'function') {
+        return untrack(() => (f as (err: unknown, retry: () => void) => unknown)(e, retry));
+      }
+      return f ?? null;
+    }
+    // Healthy state — run children inside catchError so:
+    //   - sync throw during this render → flips signal → next tick we
+    //     render fallback
+    //   - any effect created in `children()` captured this handler at
+    //     construction; their async throws come here too.
+    return catchError(
+      () => (typeof props.children === 'function'
+        ? (props.children as () => unknown)()
+        : props.children),
+      (err) => { error.value = err; },
+    );
   };
 });
 

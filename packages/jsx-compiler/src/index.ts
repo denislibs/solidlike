@@ -39,6 +39,7 @@ const LOCAL = {
   mapArray: '_$ma',
   createComponent: '_$cc',
   delegateEvents: '_$de',
+  mergeProps: '_$mp',
 };
 
 const NATIVE_DOM_EVENTS = new Set([
@@ -401,55 +402,90 @@ function compilePascalCaseElement(node: any, tagName: string, ctx: CompileCtx): 
 }
 
 function buildPropsObject(node: any, ctx: CompileCtx): string | null {
-  const entries: string[] = [];
+  // Segment attrs into spread groups + interleaved explicit blocks, then
+  // emit `_$mergeProps(spreadA, {explicitA}, spreadB, {explicitB}, ...)`
+  // when at least one spread exists. Without spread we just emit the
+  // explicit object — saves the Proxy allocation in the common case.
+  //
+  // Why segmented: reactive getters defined on a spread source (e.g. by an
+  // upstream component passing through props) must SURVIVE the spread —
+  // `{...obj}` materialises every property at the call site and freezes
+  // values. `_$mergeProps` delegates reads through a Proxy so getters keep
+  // firing on every access.
+  type Segment = { kind: 'spread'; src: string } | { kind: 'explicit'; entries: string[] };
+  const segments: Segment[] = [];
+  let currentExplicit: string[] | null = null;
+  const pushExplicit = (entry: string): void => {
+    if (!currentExplicit) {
+      currentExplicit = [];
+      segments.push({ kind: 'explicit', entries: currentExplicit });
+    }
+    currentExplicit.push(entry);
+  };
+  const flushExplicit = (): void => { currentExplicit = null; };
+
   const attrs = node.opening?.attributes ?? [];
   for (const a of attrs) {
     if (a.type === 'JSXSpreadAttribute' || a.type === 'SpreadElement') {
       const arg = a.argument ?? a.arguments;
       if (!arg) return null;
       const exprSrc = compileEmbeddedJsx(arg, ctx);
-      entries.push(`...${exprSrc}`);
+      flushExplicit();
+      segments.push({ kind: 'spread', src: exprSrc });
       continue;
     }
     const name = getJsxAttrName(a.name);
     if (!name) return null;
     const val = getJsxAttrValue(a, ctx);
-    if (val.kind === 'boolean') entries.push(`${jsKey(name)}: true`);
-    else if (val.kind === 'string') entries.push(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
+    if (val.kind === 'boolean') pushExplicit(`${jsKey(name)}: true`);
+    else if (val.kind === 'string') pushExplicit(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
     // Function literal: pass through as-is. Wrapping it in another wrapper
     // would break callback-shaped props like `<For>{(item) => ...}</For>` —
     // the inner caller would invoke a zero-arity wrapper that ignores its
     // args and returns the inner arrow instead of the rendered output.
-    else if (val.isFunction) entries.push(`${jsKey(name)}: ${val.value}`);
+    else if (val.isFunction) pushExplicit(`${jsKey(name)}: ${val.value}`);
     // Dynamic prop: emit a GETTER so `props.foo` reads the latest value on
     // every access (re-running the expression). Inside an effect or
     // `_$insert` thunk this gives Solid-style reactivity: each read
-    // resubscribes to whatever signals the expression touches. The user-
-    // facing API stays `props.foo` (no thunk-call) — getters preserve a
-    // value-typed interface in TypeScript too.
-    else entries.push(`get ${jsKey(name)}() { return ${val.value}; }`);
+    // resubscribes to whatever signals the expression touches.
+    else pushExplicit(`get ${jsKey(name)}() { return ${val.value}; }`);
   }
-  // children
+
+  // children — always last, attached to the trailing explicit segment.
   const children = (node.children ?? []).map((c: any) => compileChildToExpr(c, ctx)).filter(Boolean);
   if (children.length === 1) {
     const c = children[0]!;
     if (c.kind === 'expr' && c.isFunction) {
       // Function-valued children (render fn for <For>, <Show>) — pass as-is.
-      entries.push(`children: ${c.value}`);
+      pushExplicit(`children: ${c.value}`);
     } else if (c.kind === 'string') {
-      entries.push(`children: ${JSON.stringify(c.value)}`);
+      pushExplicit(`children: ${JSON.stringify(c.value)}`);
     } else {
       // Compiled JSX child → getter so the IIFE runs on each access (and
       // re-runs reactively if accessed inside a tracking scope).
-      entries.push(`get children() { return ${c.value}; }`);
+      pushExplicit(`get children() { return ${c.value}; }`);
     }
   } else if (children.length > 1) {
     const parts = children.map((c: any) =>
       c.kind === 'expr' ? c.value : JSON.stringify(c.value),
     );
-    entries.push(`get children() { return [${parts.join(', ')}]; }`);
+    pushExplicit(`get children() { return [${parts.join(', ')}]; }`);
   }
-  return `{ ${entries.join(', ')} }`;
+
+  const hasSpread = segments.some((s) => s.kind === 'spread');
+  if (!hasSpread) {
+    // Fast path: just an object literal.
+    const entries = segments.length > 0 ? (segments[0]! as { entries: string[] }).entries : [];
+    return `{ ${entries.join(', ')} }`;
+  }
+
+  // Mixed path: wrap in mergeProps so spread getters stay live.
+  ctx.helpersUsed.add('mergeProps');
+  const args = segments.map((s) => s.kind === 'spread'
+    ? s.src
+    : `{ ${s.entries.join(', ')} }`,
+  );
+  return `${LOCAL.mergeProps}(${args.join(', ')})`;
 }
 
 /**
@@ -593,8 +629,21 @@ function serializeAttribute(
 
   const val = getJsxAttrValue(a, ctx);
 
-  // Static value → bake into template
+  // Static value → bake into template, EXCEPT for property-only names
+  // (innerHTML, textContent, value, checked, selected). Those don't have
+  // an HTML-attribute equivalent — writing `innerHTML="<b>x</b>"` in the
+  // template parses as a literal attribute that does nothing. Route them
+  // through the property-set op like the dynamic path does.
   if (val.kind === 'string') {
+    if (PROPERTY_ATTRS.has(rawName)) {
+      ctx.helpersUsed.add('setProp');
+      ops.push({
+        path: path.slice(),
+        reactive: false,
+        emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(rawName)}, ${JSON.stringify(val.value)});`,
+      });
+      return true;
+    }
     sk.push(` ${rawName}="${escapeAttr(val.value)}"`);
     return true;
   }
@@ -1022,6 +1071,7 @@ function humanName(k: keyof typeof LOCAL): string {
     case 'mapArray':        return '_$mapArray';
     case 'createComponent': return '_$createComponent';
     case 'delegateEvents':  return '_$delegateEvents';
+    case 'mergeProps':      return '_$mergeProps';
   }
 }
 

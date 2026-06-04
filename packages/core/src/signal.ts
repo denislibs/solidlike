@@ -200,6 +200,12 @@ function flushEffects(): void {
  *  etc.) is silently ignored. */
 export type EffectFn = () => void | (() => void);
 
+/** Stack of error handlers — pushed by `catchError`, looked up by effects on
+ *  throw. We capture the current top at effect-creation time so an effect
+ *  born inside a `catchError(...)` keeps its handler even after the call
+ *  unwinds. */
+let activeErrorHandler: ((err: unknown) => void) | null = null;
+
 export class EffectImpl implements Tracker {
   deps = new Set<SignalImpl<unknown>>();
   disposed = false;
@@ -212,14 +218,22 @@ export class EffectImpl implements Tracker {
    *  for effects that didn't re-schedule themselves. Cross-effect mutual
    *  cycles never let an individual counter reset, so they trip MAX_RERUNS. */
   rerunCount = 0;
+  /** Captured at construction — the `catchError` handler in scope when this
+   *  effect was created. If the body throws (sync or async), we route to
+   *  this handler instead of letting the error escape. */
+  private readonly errorHandler: ((err: unknown) => void) | null;
   constructor(protected fn: EffectFn) {
+    this.errorHandler = activeErrorHandler;
     // Self-clean if the initial run throws — otherwise this effect's
     // partial registrations stay in source signals' tracker Sets forever,
     // and every future change to those signals re-throws.
     try { this.runNow(); }
     catch (e) {
       this.dispose();
-      throw e;
+      // Route to captured error handler if one is in scope. Otherwise
+      // bubble up — caller (e.g. component connectedCallback) decides.
+      if (this.errorHandler) this.errorHandler(e);
+      else throw e;
     }
   }
   rerun(): void {
@@ -250,6 +264,13 @@ export class EffectImpl implements Tracker {
       if (typeof result === 'function') {
         this.currentCleanup = result as () => void;
       }
+    } catch (err) {
+      // Route to ErrorBoundary handler if one was captured at construction.
+      // The handler typically flips a signal that re-renders an alternative
+      // subtree (fallback). If no handler, re-throw so the next runner up
+      // (effect-flush, mount-time) decides.
+      if (this.errorHandler) this.errorHandler(err);
+      else throw err;
     } finally { this.running = false; }
   }
   private runCleanup(): void {
@@ -319,4 +340,36 @@ export function untrack<T>(fn: () => T): T {
   const prev = activeTracker;
   activeTracker = null;
   try { return fn(); } finally { activeTracker = prev; }
+}
+
+/**
+ * Run `fn` with `handler` installed as the error handler. If `fn` itself
+ * throws synchronously, `handler` is called and the error is swallowed
+ * (returns `undefined`). If `fn` schedules effects that later throw, those
+ * effects route their errors to this same handler — they captured it at
+ * construction time.
+ *
+ * Used by `<ErrorBoundary>` to convert thrown errors into a reactive
+ * "show fallback" signal. Lower-level than ErrorBoundary itself —
+ * available to user code that wants custom error-handling scopes.
+ *
+ * ```ts
+ * const err = signal<unknown>(null);
+ * catchError(
+ *   () => mountRiskySubtree(),
+ *   (e) => { err.value = e; },
+ * );
+ * ```
+ */
+export function catchError<T>(fn: () => T, handler: (err: unknown) => void): T | undefined {
+  const prev = activeErrorHandler;
+  activeErrorHandler = handler;
+  try {
+    return fn();
+  } catch (err) {
+    handler(err);
+    return undefined;
+  } finally {
+    activeErrorHandler = prev;
+  }
 }
