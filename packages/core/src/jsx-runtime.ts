@@ -240,6 +240,20 @@ export namespace JSX {
   }
 
   /**
+   * Attributes TypeScript merges into EVERY JSX element's prop type — both
+   * intrinsic tags (`<div>`) and components (`<MyCard>`). We use it solely
+   * for `key`: a list-reconciliation hint that's universally accepted on
+   * any JSX element regardless of whether the consuming component declares
+   * it. The compiler strips it out (not forwarded as a real prop) — it
+   * exists purely as a marker for `<For>`/`<Index>` keying contexts.
+   *
+   * Mirrors React's `IntrinsicAttributes.key` typing trick.
+   */
+  export interface IntrinsicAttributes {
+    key?: unknown;
+  }
+
+  /**
    * The set of tag names valid as JSX intrinsic elements. Known HTML tags
    * from HTMLElementAttributeMap union'd with the user's Custom Element
    * registrations (extended via `declare module '@flint/core/jsx-runtime'`).

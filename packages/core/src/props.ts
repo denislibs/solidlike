@@ -35,17 +35,30 @@ type AnyProps = Record<string | symbol, unknown>;
  * pollute the result type.
  */
 type Defined<T> = T extends null | undefined ? Record<string, never> : T;
+/** Unwrap a `() => Foo` source down to `Foo` so the merged type still sees
+ *  the underlying shape. Plain object sources pass through unchanged. */
+type Unwrap<T> = T extends () => infer R ? Defined<R> : Defined<T>;
 export type MergeProps<T extends readonly unknown[]> =
   T extends readonly [infer Head, ...infer Rest]
-    ? Omit<Defined<Head>, keyof MergeProps<Rest>> & MergeProps<Rest>
+    ? Omit<Unwrap<Head>, keyof MergeProps<Rest>> & MergeProps<Rest>
     : Record<string, never>;
 
 /**
  * Combine multiple props-like objects into a single Proxy that preserves
  * getter semantics. Last-source-wins for any key the sources share
- * (matches JS spread: `{ ...a, ...b }` — `b.x` wins). Sources may be
- * plain objects, getter-objects, or further `mergeProps` results — the
- * Proxy delegates so getters keep firing through multiple merge layers.
+ * (matches JS spread: `{ ...a, ...b }` — `b.x` wins). Sources may be:
+ *
+ *   - **plain objects** — read directly via the Proxy
+ *   - **getter-objects** — getters keep firing through merge layers
+ *   - **functions `() => object`** — invoked on every property access,
+ *     letting the source be re-fetched from a reactive expression
+ *
+ * The function-source form is the equivalent of Solid's "dynamic spread"
+ * fix: when the compiler sees `<MyCard {...obj}/>` it wraps `obj` in
+ * `() => (obj)` so the Proxy re-reads `obj` on every property access. If
+ * `obj` itself is a computed reference (`derived().value`,
+ * `props.someComputed`, etc.) the latest value flows through to the
+ * consumer instead of being frozen at spread time.
  *
  * Per-source generic inference means TypeScript autocompletes EVERY key
  * across all sources, with the correct (last-wins) type for shared keys:
@@ -61,40 +74,56 @@ export type MergeProps<T extends readonly unknown[]> =
  *
  * Fast paths:
  * - Zero sources → empty object
- * - One source → returned as-is (no Proxy wrapper)
+ * - One source → returned as-is (no Proxy wrapper) — unless it's a function,
+ *   then we still wrap so the function is dereferenced on access
  */
-export function mergeProps<T extends readonly (object | null | undefined)[]>(
+type Source = object | (() => object | null | undefined) | null | undefined;
+
+function resolveSource(s: Source): object | null | undefined {
+  if (typeof s === 'function') return (s as () => object | null | undefined)();
+  return s as object | null | undefined;
+}
+
+export function mergeProps<T extends readonly Source[]>(
   ...sources: T
 ): MergeProps<T> {
-  const filtered = sources.filter((s): s is object => s != null);
-  if (filtered.length === 0) return {} as MergeProps<T>;
-  if (filtered.length === 1) return filtered[0]! as MergeProps<T>;
+  // Drop null/undefined sources upfront. Keep function sources untouched —
+  // they get called on each property access in the Proxy traps below.
+  const kept = sources.filter((s) => s != null) as Exclude<Source, null | undefined>[];
+  if (kept.length === 0) return {} as MergeProps<T>;
+  if (kept.length === 1 && typeof kept[0] !== 'function') {
+    return kept[0]! as MergeProps<T>;
+  }
 
   return new Proxy({} as AnyProps, {
     get(_, key) {
       // RTL: later sources override earlier (matches `{...a, ...b}`).
-      for (let i = filtered.length - 1; i >= 0; i--) {
-        const src = filtered[i] as AnyProps;
-        if (key in src) return src[key];
+      for (let i = kept.length - 1; i >= 0; i--) {
+        const src = resolveSource(kept[i] as Source) as AnyProps | null | undefined;
+        if (src != null && key in src) return src[key];
       }
       return undefined;
     },
     has(_, key) {
-      for (const src of filtered) {
-        if (key in (src as AnyProps)) return true;
+      for (const s of kept) {
+        const src = resolveSource(s as Source) as AnyProps | null | undefined;
+        if (src != null && key in src) return true;
       }
       return false;
     },
     ownKeys() {
       const keys = new Set<string | symbol>();
-      for (const src of filtered) {
-        for (const k of Reflect.ownKeys(src as AnyProps)) keys.add(k);
+      for (const s of kept) {
+        const src = resolveSource(s as Source) as AnyProps | null | undefined;
+        if (src != null) for (const k of Reflect.ownKeys(src)) keys.add(k);
       }
       return [...keys];
     },
     getOwnPropertyDescriptor(_, key) {
-      for (let i = filtered.length - 1; i >= 0; i--) {
-        const desc = Object.getOwnPropertyDescriptor(filtered[i] as AnyProps, key);
+      for (let i = kept.length - 1; i >= 0; i--) {
+        const src = resolveSource(kept[i] as Source) as AnyProps | null | undefined;
+        if (src == null) continue;
+        const desc = Object.getOwnPropertyDescriptor(src, key);
         if (desc) return { ...desc, configurable: true, enumerable: true };
       }
       return undefined;

@@ -519,11 +519,22 @@ function buildPropsObject(node: any, ctx: CompileCtx): string | null {
       if (!arg) return null;
       const exprSrc = compileEmbeddedJsx(arg, ctx);
       flushExplicit();
-      segments.push({ kind: 'spread', src: exprSrc });
+      // Wrap the spread source in `() => (expr)` so _$mergeProps' Proxy
+// re-evaluates it on every property access. This keeps reactivity
+// flowing through `<Comp {...obj}/>` when `obj` is itself a computed
+// reference (`derived().value`, `props.foo`, `getProps()`, …) —
+// without this wrap, the spread freezes the snapshot at JSX
+// evaluation time, breaking reactivity silently.
+segments.push({ kind: 'spread', src: `() => (${exprSrc})` });
       continue;
     }
     const name = getJsxAttrName(a.name);
     if (!name) return null;
+    // `key` is universally accepted at the JSX type level
+    // (JSX.IntrinsicAttributes) but is NOT a real prop the component sees.
+    // Used by reconcilers (<For>/<Index>) — drop it here so TodoItemProps
+    // etc. don't need to declare a `key` field they never read.
+    if (name === 'key') continue;
     const val = getJsxAttrValue(a, ctx);
     if (val.kind === 'boolean') pushExplicit(`${jsKey(name)}: true`);
     else if (val.kind === 'string') pushExplicit(`${jsKey(name)}: ${JSON.stringify(val.value)}`);
