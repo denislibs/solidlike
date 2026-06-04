@@ -164,29 +164,48 @@ function schedule(eff: EffectImpl): void {
 
 function flushEffects(): void {
   scheduled = false;
-  const batch = [...pending];
-  pending.clear();
-  for (const eff of batch) {
-    if (eff.disposed) continue;
-    try {
-      eff.runNow();
-    } catch (err) {
-      // Errors thrown in a microtask have no synchronous caller — letting
-      // them propagate becomes an uncaught exception that can crash the
-      // page. Log and keep going; the failing effect's run aborted before
-      // writing anything, so the cascade naturally stops.
-      console.error('[Flint] effect threw during scheduled run:', err);
+  // Topological flush — parent effects run before child effects within the
+  // SAME wave. This eliminates "child runs before parent commits" classes
+  // of glitches: when a signal triggers both a parent component's effect
+  // (re-render) and a child component's effect (e.g. style update),
+  // running parent first lets it cleanly tear down or replace the child;
+  // child's queued run becomes a no-op if disposed by the parent's pass.
+  //
+  // Sort by Injector depth (root=0, deeper subtree=higher). Effects
+  // captured their owning Injector's depth at construction, so the sort
+  // is a cheap `a.depth - b.depth`. Ties (same depth = sibling effects)
+  // preserve FIFO via stable sort behaviour of Array.prototype.sort in
+  // V8 / Safari / Firefox since 2019.
+  //
+  // Cascading writes (an effect writes a signal that triggers other
+  // effects in the same wave) drop into `pending` mid-flush. We process
+  // them in a fresh sorted pass after the current batch, repeating until
+  // the wave settles. MAX_RERUNS in EffectImpl guards against runaway
+  // cycles.
+  while (pending.size > 0) {
+    const batch = [...pending].sort((a, b) => a.depth - b.depth);
+    pending.clear();
+    for (const eff of batch) {
+      if (eff.disposed) continue;
+      try {
+        eff.runNow();
+      } catch (err) {
+        // Errors thrown in a microtask have no synchronous caller —
+        // letting them propagate becomes an uncaught exception that can
+        // crash the page. Log and keep going; the failing effect's run
+        // aborted before writing anything, so the cascade naturally
+        // stops.
+        console.error('[Flint] effect threw during scheduled run:', err);
+      }
     }
   }
-  // If the cascade has fully settled (no further effects scheduled by this
-  // batch), reset every accumulated rerun counter. Otherwise counters keep
-  // climbing so that mutual cycles like A→B→A eventually trip MAX_RERUNS
-  // — neither A nor B ever runs "alone in its wave" so per-effect "did I
-  // re-schedule myself" checks can't catch them.
-  if (pending.size === 0) {
-    for (const eff of liveCounters) eff.rerunCount = 0;
-    liveCounters.clear();
-  }
+  // Cascade fully settled — reset every accumulated rerun counter.
+  // Otherwise counters keep climbing across waves so mutual cycles like
+  // A→B→A eventually trip MAX_RERUNS — neither A nor B ever runs "alone
+  // in its wave" so per-effect "did I re-schedule myself" checks can't
+  // catch them.
+  for (const eff of liveCounters) eff.rerunCount = 0;
+  liveCounters.clear();
 }
 
 /** The effect body can optionally return a cleanup function. It runs:
@@ -222,8 +241,19 @@ export class EffectImpl implements Tracker {
    *  effect was created. If the body throws (sync or async), we route to
    *  this handler instead of letting the error escape. */
   private readonly errorHandler: ((err: unknown) => void) | null;
+  /**
+   * Captured at construction from the current Injector. Topological
+   * scheduler sorts the pending queue by depth so a parent effect (lower
+   * depth) flushes before its descendants (higher depth) within the same
+   * wave. See `flushEffects` for the rationale.
+   */
+  readonly depth: number;
   constructor(protected fn: EffectFn) {
     this.errorHandler = activeErrorHandler;
+    // getCurrentInjector returns root (depth 0) when no scope is active,
+    // so effects created at module top-level naturally land at the front.
+    const owner = getCurrentInjector();
+    this.depth = owner ? owner.depth : 0;
     // Self-clean if the initial run throws — otherwise this effect's
     // partial registrations stay in source signals' tracker Sets forever,
     // and every future change to those signals re-throws.

@@ -103,11 +103,22 @@ function buildCycleMessage(repeated: unknown): string {
 export class Injector {
   private cache = new Map<unknown, unknown>();
   private cleanups: Array<() => void> = [];
+  /**
+   * Distance from the root injector. Effects capture this at construction
+   * (via `getCurrentInjector()`) and the global effect scheduler uses it
+   * to order parent-before-child within a single flush — same component
+   * tree, smaller depth runs first.
+   *
+   * Root = 0. Each child injector = parent.depth + 1.
+   */
+  public readonly depth: number;
 
   constructor(
     public readonly parent: Injector | null,
     private readonly providers: Map<unknown, ProviderEntry>,
-  ) {}
+  ) {
+    this.depth = parent ? parent.depth + 1 : 0;
+  }
 
   /** Register a cleanup to run when this injector is disposed. Used by
    *  `resource()` and standalone `effect()` to tie their lifetimes to the
