@@ -54,6 +54,9 @@ export { ref } from './ref.js';
 // Function-component model — no Custom Element required.
 export { render, type RenderOptions } from './render.js';
 export { onMount, onCleanup } from './lifecycle.js';
+// Props utilities — for composing/decomposing compiler getter-objects
+// without freezing reactivity (destructuring kills reactivity, these don't).
+export { mergeProps, splitProps } from './props.js';
 export {
   Show,
   For,
@@ -90,7 +93,9 @@ export {
 } from './runtime-hooks.js';
 // Symbols/types needed by @flint/template / @flint/dom-runtime / @flint/element
 export { JSX_NODE } from './jsx-types.js';
-export type { JSXNode } from './jsx-types.js';
+export type { JSXNode, JSXChild } from './jsx-types.js';
+// JSX-runtime convenience type re-exports — type-only, no runtime cost.
+export type { ComponentProps, Children } from './jsx-runtime.js';
 export { SIGNAL, INPUT, OUTPUT, TEMPLATE } from './types.js';
 export type {
   Signal,
