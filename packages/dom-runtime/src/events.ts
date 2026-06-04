@@ -17,6 +17,13 @@
  * `addEventListener` — used for events that don't bubble (`focus`, `blur`,
  * `scroll` on non-window targets) or that need capture phase.
  *
+ * **[handler, data] tuple form**: `_$on(el, 'click', [fn, data], true)`
+ * stores `el.$$click = fn` AND `el.$$clickData = data`. The dispatcher
+ * passes data as the first arg: `fn.call(el, data, event)`. Saves an
+ * allocation per row when handlers in lists need to close over per-item
+ * state — instead of `() => onSelect(item.id)` (new arrow per render),
+ * you pass `[onSelect, item.id]` (stable array, no closure).
+ *
  * Adapted from dom-expressions/client.js (MIT — Ryan Carniato).
  */
 
@@ -27,6 +34,7 @@ type DocWithRegistry = Document & { [DELEGATED]?: Set<string> };
 function eventHandler(this: Document, e: Event): void {
   const type = e.type;
   const key = `$$${type}`;
+  const dataKey = `${key}Data`;
   let node: (Node & { [k: string]: unknown }) | null = e.target as Node & {
     [k: string]: unknown;
   };
@@ -41,7 +49,14 @@ function eventHandler(this: Document, e: Event): void {
     const handler = node[key];
     if (handler && !(node as { disabled?: boolean }).disabled) {
       try {
-        (handler as (ev: Event) => void).call(node, e);
+        // [handler, data] tuple form: handler.call(el, data, event).
+        // Plain function form: handler.call(el, event).
+        const data = node[dataKey];
+        if (data !== undefined) {
+          (handler as (data: unknown, ev: Event) => void).call(node, data, e);
+        } else {
+          (handler as (ev: Event) => void).call(node, e);
+        }
       } catch (err) {
         // Don't let one bad handler stop the bubble — log and continue.
         if (typeof console !== 'undefined') console.error(err);
@@ -82,12 +97,28 @@ export function _$delegateEvents(eventNames: string[]): void {
 export function _$on(
   el: Element,
   name: string,
-  handler: EventListenerOrEventListenerObject,
+  handler: EventListenerOrEventListenerObject | [(data: unknown, ev: Event) => void, unknown],
   delegateOrOptions?: boolean | AddEventListenerOptions,
 ): void {
   if (delegateOrOptions === true) {
-    (el as Element & Record<string, unknown>)[`$$${name}`] = handler;
+    const slot = el as Element & Record<string, unknown>;
+    if (Array.isArray(handler)) {
+      slot[`$$${name}`] = handler[0];
+      slot[`$$${name}Data`] = handler[1];
+    } else {
+      slot[`$$${name}`] = handler;
+      // Clear any stale Data slot from a previous tuple binding on the same el.
+      delete slot[`$$${name}Data`];
+    }
     return;
   }
-  el.addEventListener(name, handler, delegateOrOptions);
+  // Non-delegated: addEventListener can't natively pass extra data, so we
+  // synthesise a wrapper for the tuple form. Stable enough — fn identity
+  // mostly matters for delegation (slot replacement); listeners are
+  // tracked by reference for removal which the wrapper interferes with
+  // anyway. Document tuple-form is delegated-only if removal matters.
+  const fn = Array.isArray(handler)
+    ? ((ev: Event) => (handler[0] as (d: unknown, e: Event) => void).call(el, handler[1], ev)) as EventListener
+    : (handler as EventListenerOrEventListenerObject);
+  el.addEventListener(name, fn, delegateOrOptions);
 }

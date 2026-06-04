@@ -67,6 +67,10 @@ export { onMount, onCleanup } from './lifecycle.js';
 // Props utilities — for composing/decomposing compiler getter-objects
 // without freezing reactivity (destructuring kills reactivity, these don't).
 export { mergeProps, splitProps } from './props.js';
+// Resolve a children prop into a stable cached Node[] view — useful when
+// you need to count / iterate / decorate children multiple times without
+// re-running the underlying thunks on each access.
+export { children, type ChildrenHelper } from './children.js';
 export {
   Show,
   For,

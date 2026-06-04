@@ -106,6 +106,94 @@ const PROP_ALIASES = new Map<string, string>([
 ]);
 
 /**
+ * Lowercase HTML attribute → camelCase property name mapping, scoped to
+ * specific tag names (uppercase). For these attributes, writing as an HTML
+ * attribute does NOT reflect to the JS property the user actually wants —
+ * `<input readonly={true}/>` setAttribute would only round-trip via the
+ * "readonly" attribute, while `el.readOnly` (the property) is what page
+ * scripts read. Solid ships an identical table (`PropAliases` in
+ * dom-expressions/constants.js) — we mirror it line for line.
+ *
+ * Format: `lowercaseAttrName → { property: camelCaseName, tags: Set<TAGNAME> }`.
+ * Tags-set restricts the rewrite — `formnovalidate` only triggers on BUTTON
+ * and INPUT (not random elements). Without the scope check, we'd
+ * mis-route e.g. a custom element's `readonly` attribute as a property.
+ */
+interface PropertyAliasEntry {
+  property: string;        // camelCase property name (el[property] = value)
+  tags?: Set<string>;      // uppercase tag names; undefined = ALL tags
+}
+const PROPERTY_ALIASES: Record<string, PropertyAliasEntry> = {
+  // Global — apply on any element.
+  'class': { property: 'className' },                        // <div class={x}/> → el.className = x
+
+  // Form-scoped boolean / camelCase properties.
+  novalidate:        { property: 'noValidate',        tags: new Set(['FORM']) },
+  formnovalidate:    { property: 'formNoValidate',    tags: new Set(['BUTTON', 'INPUT']) },
+  readonly:          { property: 'readOnly',          tags: new Set(['INPUT', 'TEXTAREA']) },
+  defaultchecked:    { property: 'defaultChecked',    tags: new Set(['INPUT']) },
+  defaultselected:   { property: 'defaultSelected',   tags: new Set(['OPTION']) },
+  defaultmuted:      { property: 'defaultMuted',      tags: new Set(['AUDIO', 'VIDEO']) },
+  defaultplaybackrate: { property: 'defaultPlaybackRate', tags: new Set(['AUDIO', 'VIDEO']) },
+  formenctype:       { property: 'formEnctype',       tags: new Set(['BUTTON', 'INPUT']) },
+  formmethod:        { property: 'formMethod',        tags: new Set(['BUTTON', 'INPUT']) },
+  formaction:        { property: 'formAction',        tags: new Set(['BUTTON', 'INPUT']) },
+  formtarget:        { property: 'formTarget',        tags: new Set(['BUTTON', 'INPUT']) },
+  acceptcharset:     { property: 'acceptCharset',     tags: new Set(['FORM']) },
+  accesskey:         { property: 'accessKey' },              // any focusable
+  autocapitalize:    { property: 'autocapitalize' },
+  autocomplete:      { property: 'autocomplete' },
+
+  // Media / embedded content.
+  playsinline:       { property: 'playsInline',       tags: new Set(['VIDEO']) },
+  ismap:             { property: 'isMap',             tags: new Set(['IMG']) },
+  usemap:            { property: 'useMap',            tags: new Set(['IMG', 'OBJECT']) },
+  crossorigin:       { property: 'crossOrigin',       tags: new Set(['IMG', 'AUDIO', 'VIDEO', 'LINK', 'SCRIPT']) },
+  referrerpolicy:    { property: 'referrerPolicy',    tags: new Set(['A', 'AREA', 'IFRAME', 'IMG', 'LINK', 'SCRIPT']) },
+  preservesaspectratio: { property: 'preserveAspectRatio', tags: new Set(['IMG']) },
+  imagesizes:        { property: 'imageSizes',        tags: new Set(['LINK']) },
+  imagesrcset:       { property: 'imageSrcset',       tags: new Set(['LINK']) },
+  hreflang:          { property: 'hreflang',          tags: new Set(['A', 'AREA', 'LINK']) },
+
+  // Iframe / embed.
+  adauctionheaders:  { property: 'adAuctionHeaders',  tags: new Set(['IFRAME']) },
+  allowfullscreen:   { property: 'allowFullscreen',   tags: new Set(['IFRAME']) },
+  allowpaymentrequest: { property: 'allowPaymentRequest', tags: new Set(['IFRAME']) },
+  browsingtopics:    { property: 'browsingTopics',    tags: new Set(['IMG']) },
+
+  // Script / module.
+  nomodule:          { property: 'noModule',          tags: new Set(['SCRIPT']) },
+
+  // Tabular.
+  colspan:           { property: 'colSpan',           tags: new Set(['TD', 'TH']) },
+  rowspan:           { property: 'rowSpan',           tags: new Set(['TD', 'TH']) },
+
+  // Editing / input.
+  contenteditable:   { property: 'contentEditable' },
+  enterkeyhint:      { property: 'enterKeyHint' },
+  inputmode:         { property: 'inputMode' },
+  spellcheck:        { property: 'spellcheck' },
+  tabindex:          { property: 'tabIndex' },
+
+  // Maxlength/minlength variants (already work via attribute, but property form
+  // takes a number and rejects invalid strings — more strict).
+  maxlength:         { property: 'maxLength',         tags: new Set(['INPUT', 'TEXTAREA']) },
+  minlength:         { property: 'minLength',         tags: new Set(['INPUT', 'TEXTAREA']) },
+
+  // Frame / scroll behaviour.
+  srcdoc:            { property: 'srcdoc',            tags: new Set(['IFRAME']) },
+  srclang:           { property: 'srclang',           tags: new Set(['TRACK']) },
+};
+
+/** Check if `attrName` should rewrite to a property on `tagName` (uppercased). */
+function getPropertyAlias(attrName: string, tagName: string): string | undefined {
+  const entry = PROPERTY_ALIASES[attrName];
+  if (!entry) return undefined;
+  if (!entry.tags) return entry.property;      // global alias
+  return entry.tags.has(tagName.toUpperCase()) ? entry.property : undefined;
+}
+
+/**
  * SVG tag names — mixed case included (`linearGradient`, `foreignObject`,
  * `feGaussianBlur`...). Used to opt out of PascalCase = component check
  * when inside an SVG context.
@@ -644,6 +732,20 @@ function serializeAttribute(
       });
       return true;
     }
+    // Static value but the attribute aliases to a camelCase property —
+    // route through setProp at runtime so el.readOnly etc. matches what
+    // page scripts see. The literal still ends up in the value, just
+    // applied as property instead of stuck as a misnamed attribute.
+    const propAliasStatic = getPropertyAlias(rawName, tagName);
+    if (propAliasStatic) {
+      ctx.helpersUsed.add('setProp');
+      ops.push({
+        path: path.slice(),
+        reactive: false,
+        emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(propAliasStatic)}, ${JSON.stringify(val.value)});`,
+      });
+      return true;
+    }
     sk.push(` ${rawName}="${escapeAttr(val.value)}"`);
     return true;
   }
@@ -744,7 +846,19 @@ function classifyAttrDynamic(
       emit: (ref) => `${LOCAL.use}(${directiveName}, ${ref}, () => (${expr}));`,
     };
   }
-  // bind:value, style:--var, attr:foo, prop:foo, classList
+  // Namespaced attrs:
+  //   class:list / classList   — object diff via _$classList
+  //   style:--var={x}          — single CSS property via _$styleProp
+  //   attr:name={x}            — force HTML attribute via _$setAttr
+  //   prop:name={x}            — force JS property via _$setProp
+  //   bool:name={x}            — force boolean attribute (for non-standard
+  //                              booleans not in BOOLEAN_ATTRS)
+  //   on:event={fn}            — direct addEventListener (BYPASS delegation —
+  //                              use for events outside DELEGATED_EVENTS, or
+  //                              when you need a non-bubbling event or
+  //                              { once: true }-style options at the
+  //                              listener level)
+  //   oncapture:event={fn}     — addEventListener with { capture: true }
   if (rawName.includes(':')) {
     if (rawName === 'class:list' || rawName === 'classList') {
       ctx.helpersUsed.add('classList');
@@ -769,6 +883,32 @@ function classifyAttrDynamic(
       ctx.helpersUsed.add('effect');
       return { reactive: true, emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(sub)}, ${expr})` };
     }
+    if (rawName.startsWith('bool:')) {
+      const sub = rawName.slice(5);
+      ctx.helpersUsed.add('setBool');
+      ctx.helpersUsed.add('effect');
+      return { reactive: true, emit: (ref) => `${LOCAL.setBool}(${ref}, ${JSON.stringify(sub)}, ${expr})` };
+    }
+    if (rawName.startsWith('oncapture:')) {
+      const evName = rawName.slice('oncapture:'.length);
+      ctx.helpersUsed.add('on');
+      return {
+        reactive: false,
+        emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr}, { capture: true });`,
+      };
+    }
+    if (rawName.startsWith('on:')) {
+      // Direct addEventListener — never delegated even if event is in
+      // DELEGATED_EVENTS. Useful for accessing capture options, passive
+      // hints, or attaching to events the document-level dispatcher
+      // doesn't cover.
+      const evName = rawName.slice('on:'.length);
+      ctx.helpersUsed.add('on');
+      return {
+        reactive: false,
+        emit: (ref) => `${LOCAL.on}(${ref}, ${JSON.stringify(evName)}, ${expr});`,
+      };
+    }
     return null;
   }
   // class={...}
@@ -782,6 +922,17 @@ function classifyAttrDynamic(
     ctx.helpersUsed.add('style');
     ctx.helpersUsed.add('effect');
     return { reactive: true, emit: (ref) => `${LOCAL.style}(${ref}, ${expr})` };
+  }
+  // PROPERTY_ALIASES first: lowercase HTML attr names that should set the
+  // camelCase JS property instead (formnovalidate→formNoValidate on
+  // BUTTON/INPUT, readonly→readOnly on INPUT/TEXTAREA, etc.). Wins over
+  // BOOLEAN_ATTRS for the standard boolean attrs that have a camelCase
+  // counterpart — property access is always the canonical form.
+  const propAlias = getPropertyAlias(rawName, tagName);
+  if (propAlias) {
+    ctx.helpersUsed.add('setProp');
+    ctx.helpersUsed.add('effect');
+    return { reactive: true, emit: (ref) => `${LOCAL.setProp}(${ref}, ${JSON.stringify(propAlias)}, ${expr})` };
   }
   // boolean attr
   if (BOOLEAN_ATTRS.has(rawName)) {

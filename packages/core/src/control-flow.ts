@@ -536,11 +536,17 @@ export const Switch = mark(function Switch(props: SwitchProps): unknown {
 
 export interface DynamicProps<P extends object = object> {
   /**
-   * The component to render. May be a function component, or `null` to
-   * render nothing. Re-evaluated reactively — flipping `component` swaps
-   * the rendered subtree.
+   * The component to render. May be:
+   *  - **function component** — called with forwarded props
+   *  - **string** (e.g. `"div"`, `"h1"`, `"my-tag"`) — built via
+   *    `document.createElement` with forwarded props applied as
+   *    attributes / properties / event handlers / class / style
+   *  - `null` / `undefined` — renders nothing
+   *
+   * Re-evaluated reactively — flipping `component` swaps the rendered
+   * subtree.
    */
-  component: ((props: P) => unknown) | null | undefined;
+  component: ((props: P) => unknown) | string | null | undefined;
   /** Any remaining props are forwarded verbatim to the chosen component. */
   [key: string]: unknown;
 }
@@ -573,7 +579,7 @@ export const Dynamic = mark(function Dynamic<P extends object>(
 
   return () => {
     const Comp = compRef.value;
-    if (typeof Comp !== 'function') return null;
+    if (Comp == null) return null;
     // Strip `component` from the forwarded props by building a thin proxy
     // that reflects everything else. Avoids materialising a copy on each
     // render — reads pass through the parent's getters lazily.
@@ -592,9 +598,84 @@ export const Dynamic = mark(function Dynamic<P extends object>(
         return Object.getOwnPropertyDescriptor(target, key);
       },
     });
-    return untrack(() => (Comp as (p: unknown) => unknown)(forwarded));
+
+    if (typeof Comp === 'function') {
+      return untrack(() => (Comp as (p: unknown) => unknown)(forwarded));
+    }
+    if (typeof Comp === 'string') {
+      return untrack(() => createDynamicElement(Comp, forwarded));
+    }
+    return null;
   };
 });
+
+/**
+ * Minimal "apply props to a freshly-created element" — covers the common
+ * cases (class, style, event handlers, children, attributes/properties)
+ * without dragging in @flint/dom-runtime as a dep. For sophisticated
+ * needs (reactive style diff, spread reactivity), the consumer should
+ * use a function component instead of a string tag.
+ *
+ * Property vs attribute routing here mirrors what _$spread in dom-runtime
+ * does — kept minimal because Dynamic-with-string is the simple opt-in
+ * path; advanced apps stay on function components.
+ */
+function createDynamicElement(
+  tag: string,
+  props: Record<string, unknown>,
+): Element {
+  const el = document.createElement(tag);
+  for (const key of Object.keys(props)) {
+    const val = props[key];
+    if (key === 'children') {
+      if (val == null || val === true || val === false) continue;
+      if (val instanceof Node) el.appendChild(val);
+      else if (Array.isArray(val)) {
+        for (const c of val) {
+          if (c instanceof Node) el.appendChild(c);
+          else if (c != null && c !== true && c !== false) {
+            el.appendChild(document.createTextNode(String(c)));
+          }
+        }
+      } else {
+        el.appendChild(document.createTextNode(String(val)));
+      }
+      continue;
+    }
+    if (key === 'ref') { /* refs require dom-runtime; skip */ continue; }
+    if (key === 'class' || key === 'className') {
+      if (val != null) (el as HTMLElement).className = String(val);
+      continue;
+    }
+    if (key === 'style') {
+      if (typeof val === 'string') (el as HTMLElement).style.cssText = val;
+      else if (val && typeof val === 'object') {
+        for (const k of Object.keys(val)) {
+          (el as HTMLElement).style.setProperty(k, String((val as Record<string, unknown>)[k] ?? ''));
+        }
+      }
+      continue;
+    }
+    if (key.length > 2 && key.startsWith('on') && /[A-Z]/.test(key[2]!)) {
+      if (typeof val === 'function') {
+        const evName = key.slice(2)[0]!.toLowerCase() + key.slice(3);
+        el.addEventListener(evName, val as EventListener);
+      }
+      continue;
+    }
+    // Default routing: attribute for primitives, property for everything
+    // else. Mirrors the heuristic in _$spread without all the bells.
+    if (val == null) el.removeAttribute(key);
+    else if (typeof val === 'string' || typeof val === 'number') el.setAttribute(key, String(val));
+    else if (typeof val === 'boolean') {
+      if (val) el.setAttribute(key, '');
+      else el.removeAttribute(key);
+    } else {
+      (el as unknown as Record<string, unknown>)[key] = val;
+    }
+  }
+  return el;
+}
 
 // ─── <ErrorBoundary> — declarative error containment ───────────────────────
 
