@@ -145,8 +145,18 @@ export function derived<T>(fn: () => T, options?: SignalOptions<T>): Signal<T> {
 }
 
 const MAX_RERUNS = 100;
+/** Queue of effects waiting for the next async flush (microtask). */
 const pending = new Set<EffectImpl>();
+/** Queue of render effects waiting for sync flush. Filled when a signal
+ *  changes inside a `batch(fn)` (or another renderEffect's body); drained
+ *  the moment the batch unwinds — sync, before control returns to the
+ *  caller. Outside any batch, renderEffects flush IMMEDIATELY per write. */
+const pendingRender = new Set<EffectImpl>();
 let scheduled = false;
+/** When >0 we're inside one or more nested batches; renderEffects defer
+ *  to `pendingRender` instead of flushing per write. Outermost batch end
+ *  drains the queue once. */
+let batchDepth = 0;
 /** Every effect with a non-zero `rerunCount`. We only reset the counters
  *  when the cascade truly settles (`pending` empty after a flush wave),
  *  so cross-effect mutual cycles can never let their counters drop to 0
@@ -155,10 +165,31 @@ const liveCounters = new Set<EffectImpl>();
 
 function schedule(eff: EffectImpl): void {
   if (eff.disposed) return;
+  // RenderEffects target a SEPARATE queue and flush sync (or at the end
+  // of the current batch). Plain effects go through the microtask path.
+  if (eff.sync) {
+    pendingRender.add(eff);
+    if (batchDepth === 0) flushRenderEffects();
+    return;
+  }
   pending.add(eff);
   if (!scheduled) {
     scheduled = true;
     queueMicrotask(flushEffects);
+  }
+}
+
+/** Drain pendingRender synchronously — used at write-time (no batch) or
+ *  at end-of-batch. Same topo-sort + cascade-loop as flushEffects but
+ *  immediate. Errors throw out — caller code decides. */
+function flushRenderEffects(): void {
+  while (pendingRender.size > 0) {
+    const batch = [...pendingRender].sort((a, b) => a.depth - b.depth);
+    pendingRender.clear();
+    for (const eff of batch) {
+      if (eff.disposed) continue;
+      eff.runNow();  // sync — let exceptions propagate to the writer
+    }
   }
 }
 
@@ -248,8 +279,16 @@ export class EffectImpl implements Tracker {
    * wave. See `flushEffects` for the rationale.
    */
   readonly depth: number;
-  constructor(protected fn: EffectFn) {
+  /**
+   * `true` for renderEffect-flavoured nodes — they bypass the microtask
+   * queue and flush synchronously at write time (or at the end of the
+   * surrounding `batch(...)`). Used by compiler-emitted DOM bindings so
+   * the DOM is in-sync with signals before control returns to the caller.
+   */
+  readonly sync: boolean;
+  constructor(protected fn: EffectFn, sync = false) {
     this.errorHandler = activeErrorHandler;
+    this.sync = sync;
     // getCurrentInjector returns root (depth 0) when no scope is active,
     // so effects created at module top-level naturally land at the front.
     const owner = getCurrentInjector();
@@ -339,6 +378,35 @@ export interface EffectOptions {
  *  the effect body resolve through that same injector even when the effect
  *  fires asynchronously (long after the original render frame). */
 export function effect(fn: EffectFn, options?: EffectOptions): () => void {
+  return createEffect(fn, options, false);
+}
+
+/**
+ * Like `effect()` but runs SYNCHRONOUSLY on every signal change. Used by
+ * the compiler for DOM bindings (className/setAttr/setProp/insert) so the
+ * DOM mirrors signals before the writer regains control — tests can
+ * `expect(el.textContent).toBe('new')` directly after `sig.value = ...`
+ * without awaiting a microtask.
+ *
+ * Inside `batch(fn)`, writes accumulate; the queue drains once when the
+ * outermost batch unwinds. Outside `batch`, each signal write triggers
+ * an immediate sync flush of the renderEffect tree.
+ *
+ * Trade-off vs `effect()`:
+ *   - renderEffect: sync, immediate DOM consistency, multiple writes
+ *     without `batch` cause multiple flushes (use `batch` to amortise).
+ *   - effect: async, microtask-batched, side-effect work (subscriptions,
+ *     measurements) that doesn't need to land before next paint.
+ */
+export function renderEffect(fn: EffectFn, options?: EffectOptions): () => void {
+  return createEffect(fn, options, true);
+}
+
+function createEffect(
+  fn: EffectFn,
+  options: EffectOptions | undefined,
+  sync: boolean,
+): () => void {
   const owner = getCurrentInjector();
   const wrapped: EffectFn = owner !== null
     ? () => {
@@ -346,10 +414,56 @@ export function effect(fn: EffectFn, options?: EffectOptions): () => void {
         try { return fn(); } finally { setCurrentInjector(prev); }
       }
     : fn;
-  const eff = new EffectImpl(wrapped);
+  const eff = new EffectImpl(wrapped, sync);
   const dispose = () => eff.dispose();
   if (options?.owned !== false) owner?.registerCleanup(dispose);
   return dispose;
+}
+
+/**
+ * Group a sequence of signal writes so renderEffects fire ONCE at the
+ * end of `fn` instead of once per write. Identical to Solid's `batch`.
+ *
+ * ```ts
+ * batch(() => {
+ *   firstName.value = 'Jane';
+ *   lastName.value = 'Doe';
+ *   // both writes happened; renderEffects haven't re-run yet
+ * });
+ * // now they have — single DOM update reflects both changes
+ * ```
+ *
+ * Nestable: only the OUTERMOST batch triggers the flush. Inner batches
+ * are no-ops at the queue level.
+ */
+export function batch<T>(fn: () => T): T {
+  batchDepth++;
+  try {
+    return fn();
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0) flushRenderEffects();
+  }
+}
+
+/**
+ * Drain BOTH effect queues synchronously after `fn` runs. Useful in tests
+ * that want assertions on DOM state without awaiting a microtask; less
+ * useful in production code (effects already flush within the same
+ * frame).
+ *
+ * - RenderEffect queue: drained at end of `fn` via batch unwind.
+ * - Effect (async) queue: drained explicitly after that — same
+ *   topo-sorted cascade loop as `flushEffects`.
+ */
+export function flushSync<T>(fn: () => T): T {
+  const out = batch(fn);
+  // Drain the async queue right now instead of waiting for the
+  // queueMicrotask that's already scheduled — same logic, just
+  // immediate. Re-using `flushEffects` here means it'll set
+  // `scheduled = false` and `liveCounters` cleanup runs once.
+  flushEffects();
+  return out;
 }
 
 /**

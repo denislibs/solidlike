@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { signal, effect, Injector, getRootInjector, setCurrentInjector } from '../src/index.js';
+import {
+  signal,
+  effect,
+  renderEffect,
+  batch,
+  flushSync,
+  Injector,
+  getRootInjector,
+  setCurrentInjector,
+} from '../src/index.js';
 
 describe('topological effect scheduler', () => {
   it('runs parent-scope effects before child-scope effects in same wave', async () => {
@@ -55,6 +64,65 @@ describe('topological effect scheduler', () => {
     trigger.value = 1;
     await new Promise(r => queueMicrotask(r));
     expect(order).toEqual(['A', 'B', 'C']);
+  });
+
+  it('renderEffect runs synchronously on signal write (no microtask)', () => {
+    const count = signal(0);
+    const seen: number[] = [];
+    let first = true;
+    renderEffect(() => {
+      const v = count.value;
+      if (first) { first = false; return; }
+      seen.push(v);
+    });
+    count.value = 1;       // sync: renderEffect runs immediately
+    expect(seen).toEqual([1]);
+    count.value = 2;
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('batch defers renderEffect flush to end of fn', () => {
+    const a = signal(0);
+    const b = signal(0);
+    let runs = 0;
+    renderEffect(() => { void a.value; void b.value; runs++; });
+    const initial = runs;          // first run from constructor
+    batch(() => {
+      a.value = 1;
+      b.value = 2;
+      expect(runs).toBe(initial);  // still hasn't re-run
+    });
+    expect(runs).toBe(initial + 1);  // one re-run for both writes
+  });
+
+  it('nested batches: only outermost flushes', () => {
+    const v = signal(0);
+    let runs = 0;
+    renderEffect(() => { void v.value; runs++; });
+    const initial = runs;
+    batch(() => {
+      v.value = 1;
+      batch(() => {
+        v.value = 2;
+        expect(runs).toBe(initial);  // inner batch doesn't flush
+      });
+      expect(runs).toBe(initial);    // outer not done yet
+    });
+    expect(runs).toBe(initial + 1);
+  });
+
+  it('flushSync drains BOTH render and async effect queues', () => {
+    const v = signal(0);
+    const seenRender: number[] = [];
+    const seenEffect: number[] = [];
+    let firstR = true, firstE = true;
+    renderEffect(() => { const x = v.value; if (firstR) { firstR = false; return; } seenRender.push(x); });
+    effect(() => { const x = v.value; if (firstE) { firstE = false; return; } seenEffect.push(x); });
+
+    flushSync(() => { v.value = 99; });
+    // Both queues drained synchronously inside flushSync.
+    expect(seenRender).toEqual([99]);
+    expect(seenEffect).toEqual([99]);
   });
 
   it('runs cascading writes in topo order across waves', async () => {

@@ -13,7 +13,17 @@
  * this package — no decorator, no class, no Custom Element required. Reach
  * for @flint/element only when you want to ship a CE-packaged widget.
  */
-export { signal, derived, effect, untrack, catchError, SignalImpl } from './signal.js';
+export {
+  signal,
+  derived,
+  effect,
+  renderEffect,
+  batch,
+  flushSync,
+  untrack,
+  catchError,
+  SignalImpl,
+} from './signal.js';
 export { isSignal, camelToKebab } from './utils.js';
 export { html, isTemplateResult } from './html.js';
 export { store } from './store.js';
