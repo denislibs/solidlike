@@ -20,15 +20,41 @@
 type AnyProps = Record<string | symbol, unknown>;
 
 /**
+ * Build the resolved type of `mergeProps(a, b, c, ...)` — each later source
+ * overrides keys of earlier ones (matches JS spread). Equivalent of Solid's
+ * `MergeProps` helper.
+ *
+ *   MergeProps<[A, B, C]>  ≡  Omit<Omit<A, keyof B>, keyof C> & Omit<B, keyof C> & C
+ *
+ * Concretely: `mergeProps({ a: 1 }, { a: 'x', b: 2 })` yields
+ * `{ a: string; b: number }` — `b`'s `a: string` wins over `a`'s
+ * `a: number`, and the union with `b` adds the new `b: 2` key.
+ *
+ * `null`/`undefined` sources are filtered out at compile time (mapped to
+ * `{}` in the type) so a conditional source like `cond && extras` doesn't
+ * pollute the result type.
+ */
+type Defined<T> = T extends null | undefined ? Record<string, never> : T;
+export type MergeProps<T extends readonly unknown[]> =
+  T extends readonly [infer Head, ...infer Rest]
+    ? Omit<Defined<Head>, keyof MergeProps<Rest>> & MergeProps<Rest>
+    : Record<string, never>;
+
+/**
  * Combine multiple props-like objects into a single Proxy that preserves
  * getter semantics. Last-source-wins for any key the sources share
  * (matches JS spread: `{ ...a, ...b }` — `b.x` wins). Sources may be
  * plain objects, getter-objects, or further `mergeProps` results — the
  * Proxy delegates so getters keep firing through multiple merge layers.
  *
+ * Per-source generic inference means TypeScript autocompletes EVERY key
+ * across all sources, with the correct (last-wins) type for shared keys:
+ *
  * ```tsx
  * const Btn = (rawProps: ButtonProps) => {
  *   const props = mergeProps({ type: 'button' as const }, rawProps);
+ *   //    ^ ComponentProps<'button'> ∪ { type: 'button' }
+ *   //      → autocomplete shows native attrs + ButtonProps + the literal default
  *   return <button {...props} />;
  * };
  * ```
@@ -37,10 +63,12 @@ type AnyProps = Record<string | symbol, unknown>;
  * - Zero sources → empty object
  * - One source → returned as-is (no Proxy wrapper)
  */
-export function mergeProps<T extends object>(...sources: (T | null | undefined)[]): T {
-  const filtered = sources.filter((s): s is T => s != null);
-  if (filtered.length === 0) return {} as T;
-  if (filtered.length === 1) return filtered[0]!;
+export function mergeProps<T extends readonly (object | null | undefined)[]>(
+  ...sources: T
+): MergeProps<T> {
+  const filtered = sources.filter((s): s is object => s != null);
+  if (filtered.length === 0) return {} as MergeProps<T>;
+  if (filtered.length === 1) return filtered[0]! as MergeProps<T>;
 
   return new Proxy({} as AnyProps, {
     get(_, key) {
@@ -71,7 +99,7 @@ export function mergeProps<T extends object>(...sources: (T | null | undefined)[
       }
       return undefined;
     },
-  }) as T;
+  }) as MergeProps<T>;
 }
 
 /**
