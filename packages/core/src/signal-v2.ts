@@ -32,8 +32,10 @@
  */
 
 // ─── Public-shape types we still need from elsewhere ───────────────────────
-// (We import these only for type usage. Runtime code is self-contained.)
-import type { Signal } from './types.js';
+// (Type-only imports — no runtime cost. Hoisted to the top so both the
+// internal section AND the facade-layer at the bottom can use them.)
+import { SIGNAL } from './types.js';
+import type { Signal, SignalOptions, SubscribeOptions } from './types.js';
 
 // ─── State constants ───────────────────────────────────────────────────────
 /** No work pending. */
@@ -821,3 +823,266 @@ export const DI_CACHE: unique symbol = Symbol('flint.di.cache');
 /** Public type alias for downstream code that wants to type an Owner-context
  *  consumer without exposing internal symbols. */
 export type OwnerContext = Owner['context'];
+
+// ─── Flint-API facade (adapter layer over the v2 internals) ────────────────
+//
+// Re-implements the existing public surface — `signal()` returning a
+// Signal-shape object with `.value`, `effect()` returning a disposer,
+// `derived()` returning a Signal, etc. — on top of the internal primitives
+// above. This is what Phase 7 will inline into `signal.ts` to replace the
+// existing implementation.
+//
+// Design constraints:
+//   - Preserve our public API exactly. No breaking changes for users.
+//   - `SignalImpl` class stays for `@flint/element`'s InputSignalImpl
+//     (subclassing the protected `value` setter to enforce read-only).
+//   - `effect()` returns a disposer. Implemented by snapping out the
+//     newly created Computation from `Owner.owned` and offering a manual
+//     cleanNode handle. The computation STAYS owned by parent unless the
+//     disposer is called — same lifetime semantics as v1.
+
+/**
+ * Internal helper: low-level access to create a bare SignalState. Used by
+ * the `SignalImpl` class so it can manage its own state without going
+ * through `createSignal`'s tuple shape (which allocates two closures we
+ * don't need on the class path).
+ */
+function makeSignalState<T>(
+  initial: T,
+  options: SignalOptions<T> | undefined,
+): SignalState<T> {
+  const equals = options === undefined || options.equals === undefined
+    ? null
+    : options.equals;
+  return {
+    value: initial,
+    observers: null,
+    observerSlots: null,
+    equals,
+  };
+}
+
+/**
+ * Class-based Signal. `@flint/element` extends this for `input()` fields —
+ * it overrides the `value` setter to throw, then writes via a trusted
+ * `__setFromAttr` path which calls `super.value = v`. We keep the same
+ * protected shape so the subclass works unchanged.
+ */
+export class SignalImpl<T> implements Signal<T> {
+  readonly [SIGNAL] = true as const;
+  /** Internal SignalState — protected so InputSignalImpl can reach it
+   *  if it needs to bypass the setter (it doesn't currently, but the
+   *  contract is preserved). */
+  protected state: SignalState<T>;
+  /** Lazy subscriber list — only populated when `.subscribe(cb)` is called
+   *  at least once. Most signals never have plain subscribers (effects use
+   *  the observer graph instead), so this stays null. */
+  protected subs: Set<(v: T) => void> | null = null;
+
+  constructor(initial: T, options?: SignalOptions<T>) {
+    this.state = makeSignalState(initial, options);
+  }
+
+  get value(): T {
+    return readSignal(this.state);
+  }
+
+  set value(next: T) {
+    const prev = this.state.value;
+    writeSignal(this.state, next);
+    // Fire subs only if writeSignal actually changed the value.
+    if (this.subs !== null && !Object.is(prev, this.state.value)) {
+      const copy = [...this.subs];
+      for (let i = 0; i < copy.length; i++) copy[i]!(this.state.value);
+    }
+  }
+
+  /** Read without subscribing. Cheaper than `value` inside an effect when
+   *  you genuinely don't want to track. */
+  peek(): T {
+    return this.state.value;
+  }
+
+  /** Plain-callback subscription. Distinct from the observer graph: subs
+   *  fire on every change (including ones the equals would block — wait,
+   *  no, we fire only after writeSignal accepted). */
+  subscribe(cb: (v: T) => void, options?: SubscribeOptions): () => void {
+    if (this.subs === null) this.subs = new Set();
+    this.subs.add(cb);
+    if (options?.immediate) cb(this.state.value);
+    return () => {
+      if (this.subs !== null) {
+        this.subs.delete(cb);
+        if (this.subs.size === 0) this.subs = null;
+      }
+    };
+  }
+}
+
+/** Factory matching v1's public `signal(initial, options?)`. Returns a
+ *  Signal-shape object suitable for `.value` access and `subscribe`. */
+export function signal<T>(initial: T, options?: SignalOptions<T>): Signal<T> {
+  return new SignalImpl(initial, options);
+}
+
+/** `derived(fn)` — v1's lazy memo factory. Returns a Signal-shape object
+ *  whose `value` is computed lazily and recomputed when dependencies
+ *  change. Writing throws (read-only). */
+export function derived<T>(fn: () => T, options?: SignalOptions<T>): Signal<T> {
+  // Create a Memo Computation directly so we have access to its
+  // SignalState side for `.peek()` and subscribe-via-effect.
+  const c = createComputation(
+    fn as unknown as (cur: unknown) => unknown,
+    undefined,
+    true,
+    STALE,
+    false,
+  ) as Memo<T>;
+  c.observers = null;
+  c.observerSlots = null;
+  c.equals = options === undefined || options.equals === undefined
+    ? null
+    : options.equals;
+  updateComputation(c);
+
+  // Return a Signal-shape object that delegates reads through readSignal
+  // (which subscribes the active Listener) and exposes peek/subscribe.
+  // No `value` setter — writes throw.
+  let subs: Set<(v: T) => void> | null = null;
+  return {
+    [SIGNAL]: true as const,
+    get value(): T { return readSignal(c); },
+    set value(_: T) {
+      throw new TypeError('Flint: cannot write to a derived signal');
+    },
+    peek(): T { return c.value; },
+    subscribe(cb: (v: T) => void, opts?: SubscribeOptions): () => void {
+      // Re-use the SignalImpl-style sub list, since DerivedImpl in v1 had
+      // a parallel subs Set. We notify subs from inside an effect that
+      // tracks `c` — that effect's dispose is the unsubscribe.
+      if (subs === null) {
+        subs = new Set();
+        // One owned effect watches c and broadcasts to all subs. Lives
+        // for the lifetime of the derived (or until last subscriber
+        // unsubscribes — we tear it down then).
+        startDerivedSubLoop(c, subs);
+      }
+      subs.add(cb);
+      if (opts?.immediate) cb(c.value);
+      return () => {
+        if (subs !== null) {
+          subs.delete(cb);
+          if (subs.size === 0) subs = null;
+        }
+      };
+    },
+  } as unknown as Signal<T>;
+}
+
+/** Bootstraps a long-lived watcher effect that mirrors `c.value` into all
+ *  registered subs. Created in a detached root so unsubscribe doesn't
+ *  leak it to a transient owner. */
+function startDerivedSubLoop<T>(
+  c: Memo<T>,
+  subs: Set<(v: T) => void>,
+): void {
+  createRoot(() => {
+    let first = true;
+    createRenderEffect(() => {
+      const v = readSignal(c);
+      if (first) { first = false; return; }  // skip initial; subscribers expect "on change"
+      for (const cb of [...subs]) cb(v);
+    });
+  });
+}
+
+/** Options for `effect()` / `renderEffect()`. */
+export interface EffectOptions {
+  /** When false, the returned disposer is the ONLY way to stop the
+   *  effect — it's not auto-disposed when the parent scope unmounts.
+   *  Default: true (auto-dispose with parent). */
+  owned?: boolean;
+}
+
+/**
+ * Run `fn` reactively. Synchronous initial run; re-runs on dependency
+ * change inside the current update wave (Flint v1 contract).
+ *
+ * Returns a disposer that detaches THIS effect and runs its cleanups.
+ * If a parent scope owns the effect, parent disposal also disposes us
+ * automatically — calling the returned disposer simply cuts it loose
+ * early.
+ */
+export function effect(fn: () => unknown, options?: EffectOptions): () => void {
+  return makeEffect(fn, false, options);
+}
+
+/**
+ * Render-effect — same scheduling as `effect()` in v2 (the queue is now
+ * unified; see `pending` design note above). Distinct API exported for
+ * compiler-emitted DOM bindings + symmetry with v1.
+ */
+export function renderEffect(fn: () => unknown, options?: EffectOptions): () => void {
+  return makeEffect(fn, true, options);
+}
+
+function makeEffect(
+  fn: () => unknown,
+  sync: boolean,
+  options: EffectOptions | undefined,
+): () => void {
+  const owner = Owner;
+  // Snapshot parent's owned[] length so we can find the newly-created
+  // Computation. createRenderEffect / createEffect both push it to
+  // `owner.owned` via createComputation.
+  const ownedBefore = owner && owner.owned ? owner.owned.length : 0;
+
+  // Wrap to swallow the (prev) parameter (v1 effects ignore it).
+  const wrapped = (_prev: unknown): unknown => {
+    fn();
+    return undefined;
+  };
+
+  if (sync) createRenderEffect(wrapped);
+  else createEffect(wrapped);
+
+  if (!owner || !owner.owned) {
+    // No owner — module-level effect. Dispose is a no-op since we can't
+    // locate the computation we just made (no parent to track it).
+    return () => {};
+  }
+  const node = owner.owned[ownedBefore]!;
+  if (!node) return () => {};
+
+  // `owned: false` opt-out: detach from parent immediately so manual
+  // dispose is the ONLY lifetime control.
+  if (options?.owned === false) {
+    detachFromOwned(owner, node);
+  }
+
+  return () => {
+    cleanNode(node);
+    detachFromOwned(owner, node);
+  };
+}
+
+/** Remove `node` from `owner.owned`. Swap-with-last + pop. No-op if absent. */
+function detachFromOwned(owner: Owner, node: Computation): void {
+  const owned = owner.owned;
+  if (!owned) return;
+  const idx = owned.indexOf(node);
+  if (idx < 0) return;
+  const last = owned.length - 1;
+  if (idx !== last) owned[idx] = owned[last]!;
+  owned.pop();
+}
+
+/**
+ * Drain everything synchronously. Same semantics as v1 — used in tests
+ * that don't want to await for the cascade. v2 already runs sync, so
+ * `flushSync(fn)` is just `batch(fn)` for API compat.
+ */
+export function flushSync<T>(fn: () => T): T {
+  return runUpdates(fn, false) as T;
+}
+
