@@ -1,29 +1,19 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { html, setCurrentInjector, getRootInjector, ensureRegistered } from '@flint/core';
-import { Component, FlintElement } from '@flint/element';
+import { render, getRootInjector, setCurrentInjector } from '@flint/core';
 import { createRouter } from '../src/create-router.js';
 import { RouterLink } from '../src/router-link.js';
 import type { RouteRecord } from '../src/types.js';
 
-// Microtask drain helper for any code that schedules via queueMicrotask
-// (e.g. derived effects).
+// RouterLink is a function component since the no-custom-elements rewrite.
+// Mounting goes through render() — no shadow DOM, no @Component decorator.
+
 function flushMicrotasks(): Promise<void> {
   return new Promise(r => queueMicrotask(() => r(undefined)));
 }
 
-@Component({ selector: 'stub-page-link', shadow: 'none' })
-class StubPage extends FlintElement {
-  render() { return html`<span></span>`; }
-}
-
-// Explicit registration: no auto-define on import. Tests below construct
-// these classes via document.createElement(selector).
-ensureRegistered(RouterLink);
-ensureRegistered(StubPage);
-
 const routes: RouteRecord[] = [
-  { path: '/', name: 'home', component: StubPage },
-  { path: '/about', name: 'about', component: StubPage },
+  { path: '/', name: 'home', component: () => document.createElement('div') },
+  { path: '/about', name: 'about', component: () => document.createElement('div') },
 ];
 
 beforeEach(() => {
@@ -33,87 +23,71 @@ beforeEach(() => {
   history.replaceState({}, '', '/');
 });
 
-describe('<router-link>', () => {
-  it('renders <a> with proper href', async () => {
+describe('RouterLink (function component)', () => {
+  it('renders an <a> with the resolved href', async () => {
     const router = createRouter(routes);
     await router.push('/');
-
     await flushMicrotasks();
 
-    @Component({ selector: 'app-root-link-1', shadow: 'open' })
-    class App extends FlintElement {
-      render() { return html`<router-link to="/about">About</router-link>`; }
-    }
-    ensureRegistered(App);
-    const el = new App();
-    document.body.appendChild(el);
-    await Promise.resolve();
-
-    const link = el.shadowRoot!.querySelector('router-link');
-    const a = link!.shadowRoot!.querySelector('a');
-    expect(a!.getAttribute('href')).toBe('/about');
-    el.remove();
+    const host = document.createElement('div');
+    render(() => RouterLink({ to: '/about', children: document.createTextNode('About') }), host);
+    const a = host.querySelector('a')!;
+    expect(a).toBeTruthy();
+    expect(a.getAttribute('href')).toBe('/about');
+    expect(a.textContent).toBe('About');
   });
 
-  it('click triggers router.push', async () => {
+  it('intercepts a plain left-click and calls router.push', async () => {
     const router = createRouter(routes);
     await router.push('/');
-
     await flushMicrotasks();
 
-    @Component({ selector: 'app-root-link-2', shadow: 'open' })
-    class App extends FlintElement {
-      render() { return html`<router-link to="/about">About</router-link>`; }
-    }
-    ensureRegistered(App);
-    const el = new App();
-    document.body.appendChild(el);
-    await Promise.resolve();
-
-    const a = el.shadowRoot!.querySelector('router-link')!.shadowRoot!.querySelector('a')!;
+    const host = document.createElement('div');
+    render(() => RouterLink({ to: '/about' }), host);
+    const a = host.querySelector('a')!;
     a.click();
-    await Promise.resolve();
+    await flushMicrotasks();
     expect(router.route.peek().path).toBe('/about');
-    el.remove();
   });
 
-  it('applies active-class when route matches', async () => {
+  it('uses router.replace when `replace` prop is true', async () => {
+    const router = createRouter(routes);
+    await router.push('/');
+    await flushMicrotasks();
+
+    let replaceCalled = false;
+    const originalReplace = router.replace.bind(router);
+    router.replace = (to: unknown) => {
+      replaceCalled = true;
+      return originalReplace(to as Parameters<typeof originalReplace>[0]);
+    };
+
+    const host = document.createElement('div');
+    render(() => RouterLink({ to: '/about', replace: true }), host);
+    host.querySelector('a')!.click();
+    await flushMicrotasks();
+    expect(replaceCalled).toBe(true);
+  });
+
+  it('applies activeClass when the current path matches `to`', async () => {
     const router = createRouter(routes);
     await router.push('/about');
-
     await flushMicrotasks();
 
-    @Component({ selector: 'app-root-link-3', shadow: 'open' })
-    class App extends FlintElement {
-      render() { return html`<router-link to="/about" active-class="active">About</router-link>`; }
-    }
-    ensureRegistered(App);
-    const el = new App();
-    document.body.appendChild(el);
-    await Promise.resolve();
-
-    const a = el.shadowRoot!.querySelector('router-link')!.shadowRoot!.querySelector('a')!;
-    expect(a.getAttribute('class')).toBe('active');
-    el.remove();
+    const host = document.createElement('div');
+    render(() => RouterLink({ to: '/about', activeClass: 'is-active' }), host);
+    await flushMicrotasks();
+    expect(host.querySelector('a')!.className).toBe('is-active');
   });
 
-  it('does not apply active-class when route does not match', async () => {
+  it('omits activeClass when path does not match', async () => {
     const router = createRouter(routes);
     await router.push('/');
-
     await flushMicrotasks();
 
-    @Component({ selector: 'app-root-link-4', shadow: 'open' })
-    class App extends FlintElement {
-      render() { return html`<router-link to="/about" active-class="active">About</router-link>`; }
-    }
-    ensureRegistered(App);
-    const el = new App();
-    document.body.appendChild(el);
-    await Promise.resolve();
-
-    const a = el.shadowRoot!.querySelector('router-link')!.shadowRoot!.querySelector('a')!;
-    expect(a.getAttribute('class') ?? '').toBe('');
-    el.remove();
+    const host = document.createElement('div');
+    render(() => RouterLink({ to: '/about', activeClass: 'is-active' }), host);
+    await flushMicrotasks();
+    expect(host.querySelector('a')!.className).toBe('');
   });
 });

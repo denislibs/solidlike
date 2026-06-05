@@ -16,7 +16,7 @@ describe('@flint/forms public API', () => {
   it('exports valibot adapter', () => {
     expect(typeof Forms.valibotToValidator).toBe('function');
   });
-  it('exports form-field component', () => {
-    expect(typeof Forms.FormField).toBe('function');
+  it('exports Field render-prop component', () => {
+    expect(typeof Forms.Field).toBe('function');
   });
 });

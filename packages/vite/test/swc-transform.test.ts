@@ -16,15 +16,34 @@ describe('transformWithSwc', () => {
     expect(out.code).toContain('Component');
   });
 
-  it('compiles JSX with automatic runtime pointing at @flint/core', async () => {
+  it('folds JSX into a tagged `_$html` template (default pipeline)', async () => {
     const src = `export const x = <div class="a">hi</div>;`;
     const out = await transformWithSwc({ source: src, filename: 'in.tsx', isProd: false });
+    // Default pipeline pre-folds JSX into html`` tagged templates from
+    // @flint/core, so no jsx-runtime import is emitted at all.
+    expect(out.code).toContain('@flint/core');
+    expect(out.code).toContain('_$html');
+  });
+
+  it('passes through the SWC react automatic runtime when precompile is disabled', async () => {
+    const src = `export const x = <div class="a">hi</div>;`;
+    const out = await transformWithSwc({
+      source: src,
+      filename: 'in.tsx',
+      isProd: false,
+      jsxTemplatePrecompile: false,
+    });
     expect(out.code).toContain('@flint/core/jsx-dev-runtime');
   });
 
-  it('uses prod jsx-runtime (no dev wrapper) when isProd is true', async () => {
+  it('uses prod jsx-runtime (no dev wrapper) when isProd is true and precompile disabled', async () => {
     const src = `export const x = <div>hi</div>;`;
-    const out = await transformWithSwc({ source: src, filename: 'in.tsx', isProd: true });
+    const out = await transformWithSwc({
+      source: src,
+      filename: 'in.tsx',
+      isProd: true,
+      jsxTemplatePrecompile: false,
+    });
     expect(out.code).toContain('@flint/core/jsx-runtime');
     expect(out.code).not.toContain('jsx-dev-runtime');
   });
