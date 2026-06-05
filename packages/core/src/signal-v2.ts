@@ -167,6 +167,37 @@ const UNOWNED: Owner = {
 export function getOwner(): Owner | null { return Owner; }
 export function getListener(): Computation | null { return Listener; }
 
+/**
+ * Directly install a new Owner. Used by `injector.ts` to keep its `owner`
+ * field in lockstep with the reactive Owner global so that effects created
+ * inside an Injector scope land in that scope's owner-tree node.
+ *
+ * Returns the previous Owner — caller must restore on unwind, exactly like
+ * `setCurrentInjector` did before the v2 swap. Do NOT call this from
+ * within a `runComputation` body — it would clobber the swap-restore
+ * protocol that protects per-effect re-runs.
+ */
+export function setOwner(next: Owner | null): Owner | null {
+  const prev = Owner;
+  Owner = next;
+  return prev;
+}
+
+/**
+ * Create a bare Owner node and attach it to `parent` (or leave detached
+ * if parent is null). Doesn't run a function — used by Injector to give
+ * itself a permanent home in the owner-tree without going through
+ * `createRoot`'s function-bound semantics.
+ */
+export function createOwner(parent: Owner | null): Owner {
+  return {
+    owned: null,
+    cleanups: null,
+    owner: parent,
+    context: parent ? parent.context : null,
+  };
+}
+
 /** Force a specific Owner during `fn`. Used by Suspense / portal / async
  *  reactivity that must execute in a known scope despite running outside
  *  the original render. Errors are routed to the standard handler chain. */

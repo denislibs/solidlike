@@ -1,5 +1,12 @@
 import { InjectionToken } from './inject.js';
 import type { ServiceToken } from './inject.js';
+import {
+  createOwner,
+  cleanNode,
+  setOwner,
+  onCleanup as v2OnCleanup,
+  type Owner as ReactiveOwner,
+} from './signal-v2.js';
 
 export type Provider<T = unknown> =
   | (new (...args: never[]) => T)
@@ -71,9 +78,20 @@ export function parseProviders(providers: readonly Provider[]): Map<unknown, Pro
 let currentInjector: Injector | null = null;
 
 export function getCurrentInjector(): Injector | null { return currentInjector; }
+
+/**
+ * Swap the current Injector — and synchronously the reactive Owner — so
+ * effects/signals created in the new scope are owned by the new Injector's
+ * owner-tree node. Returns the previous Injector for restoration.
+ *
+ * The Owner sync is the critical hookup that makes the cleanup-leak
+ * disappear: effects now attach to `injector.owner.owned`, and dispose()
+ * → cleanNode(owner) recursively kills them.
+ */
 export function setCurrentInjector(next: Injector | null): Injector | null {
   const prev = currentInjector;
   currentInjector = next;
+  setOwner(next ? next.owner : null);
   return prev;
 }
 
@@ -102,12 +120,21 @@ function buildCycleMessage(repeated: unknown): string {
 
 export class Injector {
   private cache = new Map<unknown, unknown>();
-  private cleanups: Array<() => void> = [];
   /**
-   * Distance from the root injector. Effects capture this at construction
-   * (via `getCurrentInjector()`) and the global effect scheduler uses it
-   * to order parent-before-child within a single flush — same component
-   * tree, smaller depth runs first.
+   * Node in the reactive owner-tree. Replaces the v1 flat `cleanups[]`.
+   * Effects, signals, services etc. created while this Injector is current
+   * are owned by THIS node — `dispose()` calls `cleanNode(owner)` and the
+   * entire subtree (children, grandchildren, all cleanups) tears down.
+   *
+   * Wired in `setCurrentInjector` (sync of the reactive Owner global) so
+   * `createComputation` inside this scope automatically attaches to
+   * `owner.owned`.
+   */
+  readonly owner: ReactiveOwner;
+  /**
+   * Distance from the root injector. Kept for backward compat with the v1
+   * topo-sort that ordered effects by depth before flush; v2 derives
+   * ordering from the owner-tree itself, so this is now mostly cosmetic.
    *
    * Root = 0. Each child injector = parent.depth + 1.
    */
@@ -118,14 +145,23 @@ export class Injector {
     private readonly providers: Map<unknown, ProviderEntry>,
   ) {
     this.depth = parent ? parent.depth + 1 : 0;
+    // Attach to parent's owner-tree node. Root injector's owner is detached
+    // (parent === null below, so createOwner(null) gives a forever-living
+    // root node).
+    this.owner = createOwner(parent ? parent.owner : null);
   }
 
-  /** Register a cleanup to run when this injector is disposed. Used by
-   *  `resource()` and standalone `effect()` to tie their lifetimes to the
-   *  surrounding component. Skipped on the root injector. */
+  /**
+   * Register a cleanup to run when this injector is disposed. Pushes
+   * directly into `owner.cleanups` — `cleanNode` will execute them on
+   * dispose (LIFO order, same as v1).
+   *
+   * The root injector ignores cleanups (they'd never fire).
+   */
   registerCleanup(cb: () => void): void {
     if (this === rootInjector) return;
-    this.cleanups.push(cb);
+    if (this.owner.cleanups === null) this.owner.cleanups = [cb];
+    else this.owner.cleanups.push(cb);
   }
 
   get<T>(token: ServiceToken<T>, options: { optional: true; skipSelf?: boolean }): T | undefined;
@@ -167,28 +203,43 @@ export class Injector {
       return entry.entries.map((child) => this._instantiate(child));
     }
 
-    // useClass / useFactory: run in this injector's context.
+    // useClass / useFactory: run in this injector's context. The
+    // setCurrentInjector swap also installs `this.owner` as the active
+    // reactive Owner, so any signals/effects/onMount the factory creates
+    // belong to this scope's owner-tree node.
     const prev = setCurrentInjector(this);
     try {
-      if (entry.kind === 'factory') return entry.factory();
-      return new entry.cls();
+      const instance = entry.kind === 'factory' ? entry.factory() : new entry.cls();
+      // If the service exposes `onDestroy()`, route it through the
+      // owner-tree cleanup chain. This unifies service teardown with
+      // effect cleanup: `cleanNode(this.owner)` on dispose will fire
+      // both in the correct LIFO order.
+      if (instance && typeof (instance as { onDestroy?: () => void }).onDestroy === 'function') {
+        const inst = instance as { onDestroy: () => void };
+        v2OnCleanup(() => {
+          try { inst.onDestroy(); }
+          catch (e) { console.error('Flint: service onDestroy() threw', e); }
+        });
+      }
+      return instance;
     } finally {
       setCurrentInjector(prev);
     }
   }
 
+  /**
+   * Cascade-dispose. `cleanNode` walks the owner-tree depth-first:
+   *   - detaches every owned Computation from its sources
+   *   - runs each owned Computation's cleanups
+   *   - runs THIS injector's own cleanups (including service onDestroys
+   *     registered via `_instantiate`)
+   *
+   * After this returns, every effect, derived, resource, and service that
+   * was scoped to this injector is gone. Cache is wiped separately —
+   * services themselves are reclaimable via GC once references release.
+   */
   dispose(): void {
-    for (const cb of this.cleanups.splice(0)) {
-      try { cb(); } catch (e) { console.error('Flint: cleanup threw during dispose', e); }
-    }
-    // Call onDestroy() on cached service instances that opt in. This is the
-    // explicit lifecycle hook for services holding their own resources.
-    for (const instance of this.cache.values()) {
-      if (instance && typeof (instance as { onDestroy?: () => void }).onDestroy === 'function') {
-        try { (instance as { onDestroy: () => void }).onDestroy(); }
-        catch (e) { console.error('Flint: service onDestroy() threw', e); }
-      }
-    }
+    cleanNode(this.owner);
     this.cache.clear();
   }
 }
