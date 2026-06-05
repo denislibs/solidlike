@@ -19,7 +19,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const browserDir = resolve(__dirname, '..', 'browser');
 
 const WARMUP = 1;
-const ITERATIONS = 3;
+const ITERATIONS = 5;
 const PER_OP_TIMEOUT_MS = 15_000;
 
 const OPS = [

@@ -191,6 +191,16 @@ function flushRenderEffects(): void {
       eff.runNow();  // sync — let exceptions propagate to the writer
     }
   }
+  // Reset accumulated rerun counters at end of a settled sync wave. Without
+  // this, rerunCount climbs across independent writes (each write adds 1
+  // per touched renderEffect) — after MAX_RERUNS=100 cumulative writes, a
+  // legitimate run trips the cycle detector even though no real cycle
+  // exists. `flushEffects` already does this for the async queue; sync
+  // renderEffects need the same hygiene. Surfaced by krausest 10-iter
+  // selectRow (a long-lived `<For>` renderEffect re-runs ~12 times per op
+  // × 6 ops × N iters and trips before the harness reaches selectRow).
+  for (const eff of liveCounters) eff.rerunCount = 0;
+  liveCounters.clear();
 }
 
 function flushEffects(): void {
