@@ -24,6 +24,10 @@
 
 import { isSignal } from './utils.js';
 import { catchError, derived, effect, signal, untrack } from './signal.js';
+import {
+  createRoot as v2CreateRoot,
+  onCleanup as v2OnCleanup,
+} from './signal-v2.js';
 import type { Signal } from './types.js';
 import type { JSXNode } from './jsx-types.js';
 
@@ -258,6 +262,12 @@ export function indexArrayKeyed<T, U>(
       // Walk in index order. For each i:
       //   - i < oldLen: items[i] may have changed → update signal
       //   - i >= oldLen: create new row (signal + mapped output)
+      //
+      // NOTE: per-row createRoot wrap is deferred until Phase 7 (when
+      // `effect()`/`signal()` in the facade route through v2 Owner). Today
+      // the v1 effect() below returns its own disposer; we use that as
+      // disposers[i]. Once Phase 7 swaps signal.ts to v2, this can become
+      // a v2 createRoot wrap and the effect's lifecycle joins the row root.
       for (let i = 0; i < newLen; i++) {
         if (i < items.length) {
           if (!Object.is(items[i], newItems[i])) {
@@ -325,7 +335,7 @@ function callChildren<T, U>(c: unknown, item: T, i: number): U {
 type Accessor<T> = () => T;
 
 /**
- * Perf notes (Tier-1/Tier-2 reductions vs. the original Solid port):
+ * Perf notes (Tier-1 + Phase 5 reductions vs. the original Solid port):
  *
  * 1. **No `mapped.slice()` on return.** Solid returns the live array; we used
  *    to defensively copy on every read. Removed — `mapped` is treated as
@@ -352,6 +362,16 @@ type Accessor<T> = () => T;
  *    reshuffle into the new positions in a single pass. Catches `reverse`,
  *    `sort`, `shuffle`. Falls through to the general case if the fast probe
  *    fails (e.g. items added/removed).
+ *
+ * 6. **Per-row owner scope (Phase 5)**. Each new row is built inside a
+ *    `createRoot` so any effects/signals/onCleanup the row registers
+ *    live in their own subtree of the owner-tree. When the row is
+ *    removed mid-reconcile, `disposers[i]()` runs cleanNode on JUST
+ *    that subtree — sibling rows are untouched, and dead observers are
+ *    detached from their source signals immediately (no zombie effects
+ *    firing on subsequent writes). Matches Solid `array.ts:90,102,158`.
+ *    The whole-list cleanup goes through an `onCleanup` registered at
+ *    construction so the outer scope's disposal cascades naturally.
  */
 export function mapArrayKeyed<T, U>(
   list: Accessor<readonly T[] | null | undefined>,
@@ -363,11 +383,33 @@ export function mapArrayKeyed<T, U>(
   let disposers: Array<() => void> = [];
   let len = 0;
 
+  // Whole-list dispose hook. Fires when the surrounding owner unmounts
+  // (e.g., the outer For-thunk effect re-runs or the component tears down),
+  // so per-row roots don't outlive their conceptual parent.
+  v2OnCleanup(() => {
+    for (let i = 0; i < disposers.length; i++) disposers[i]!();
+    disposers = [];
+    items = [];
+    mapped = [];
+    len = 0;
+  });
+
   // Resolve key for a single item — branchless when keyFn is identity.
   // Inlined into hot loops below via the `identity` constant in the closure
   // so V8 can predict the branch instead of calling through.
   const identity = keyFn === undefined;
   const k = (item: T): unknown => (identity ? (item as unknown) : keyFn!(item));
+
+  /** Build a row inside its own detached root so the row's effects/cleanups
+   *  form a subtree that can be disposed independently of siblings. */
+  function makeRow(item: T, index: number): { mapped: U; dispose: () => void } {
+    let dispose: () => void = NO_OP;
+    const result = v2CreateRoot((d) => {
+      dispose = d;
+      return mapFn(item, index);
+    });
+    return { mapped: result, dispose };
+  }
 
   return () => {
     const newItems = list() || [];
@@ -394,8 +436,9 @@ export function mapArrayKeyed<T, U>(
         for (let j = 0; j < newLen; j++) {
           const item = newItems[j]!;
           items[j] = item;
-          disposers[j] = NO_OP;
-          mapped[j] = mapFn(item, j);
+          const row = makeRow(item, j);
+          mapped[j] = row.mapped;
+          disposers[j] = row.dispose;
         }
         len = newLen;
         return mapped;
@@ -524,8 +567,9 @@ export function mapArrayKeyed<T, U>(
           mapped[j] = temp[j]!;
           disposers[j] = tempDisposers[j]!;
         } else {
-          mapped[j] = mapFn(newItems[j]!, j);
-          disposers[j] = NO_OP;
+          const row = makeRow(newItems[j]!, j);
+          mapped[j] = row.mapped;
+          disposers[j] = row.dispose;
         }
       }
 
