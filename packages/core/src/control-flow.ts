@@ -24,6 +24,10 @@
 
 import { isSignal } from './utils.js';
 import { catchError, derived, effect, signal, untrack } from './signal.js';
+import {
+  createRoot as v2CreateRoot,
+  onCleanup as v2OnCleanup,
+} from './signal-v2.js';
 import type { Signal } from './types.js';
 import type { JSXNode } from './jsx-types.js';
 
@@ -141,13 +145,16 @@ export interface ForProps<T> {
  * mapArray with explicit key extraction.
  */
 export const For = mark(function For<T>(props: ForProps<T>): unknown {
-  const keyFn = props.by ?? ((item: T) => item);
+  // Identity-key fast path: when `by` is not supplied, items themselves are
+  // the keys. Passing `undefined` to mapArrayKeyed lets it skip the keyFn
+  // function-call dispatch inside its hot loops (~4N calls per re-render).
+  const keyFn = props.by;
   const list = derived(() => read<readonly T[]>(props.each) ?? []);
   const mapped = mapArrayKeyed(
     () => list.value as readonly T[],
     // Children prop arrives compiler-wrapped — unwrap if needed
     (item, i) => callChildren(props.children, item, i),
-    keyFn as (item: T) => unknown,
+    keyFn as ((item: T) => unknown) | undefined,
   );
   return () => {
     const arr = mapped();
@@ -255,6 +262,12 @@ export function indexArrayKeyed<T, U>(
       // Walk in index order. For each i:
       //   - i < oldLen: items[i] may have changed → update signal
       //   - i >= oldLen: create new row (signal + mapped output)
+      //
+      // NOTE: per-row createRoot wrap is deferred until Phase 7 (when
+      // `effect()`/`signal()` in the facade route through v2 Owner). Today
+      // the v1 effect() below returns its own disposer; we use that as
+      // disposers[i]. Once Phase 7 swaps signal.ts to v2, this can become
+      // a v2 createRoot wrap and the effect's lifecycle joins the row root.
       for (let i = 0; i < newLen; i++) {
         if (i < items.length) {
           if (!Object.is(items[i], newItems[i])) {
@@ -321,25 +334,92 @@ function callChildren<T, U>(c: unknown, item: T, i: number): U {
 
 type Accessor<T> = () => T;
 
+/**
+ * Perf notes (Tier-1 + Phase 5 reductions vs. the original Solid port):
+ *
+ * 1. **No `mapped.slice()` on return.** Solid returns the live array; we used
+ *    to defensively copy on every read. Removed — `mapped` is treated as
+ *    read-only by callers (udomdiff in dom-runtime doesn't mutate it).
+ *
+ * 2. **No nested `untrack`.** The whole closure body is already inside
+ *    `untrack(...)` (see the outer wrapper). The per-item helpers used to
+ *    re-enter `untrack` for each `mapFn` call — pointless and allocates an
+ *    arrow per item. mapFn is now called directly.
+ *
+ * 3. **`out`/`outDisposers` fused with `mapped`/`disposers`.** Solid writes
+ *    into `mapped[]` in place; the temp arrays only hold the suffix-copy +
+ *    moved items, then we copy temp→mapped at the end. Saves one N-sized
+ *    array allocation per re-render.
+ *
+ * 4. **Identity-key fast path.** When `keyFn === undefined` (caller passes
+ *    no `by`), items themselves are the keys — equality checks become direct
+ *    reference compares without a function call. For N=1000 with no `by`,
+ *    saves ~4000 function calls per re-render.
+ *
+ * 5. **Pure-reorder fast path.** When `newLen === oldLen` AND the new array
+ *    is a permutation of the old (every old item appears in new) — skip the
+ *    5-phase algorithm entirely. Build one `Map<key, mapped>` from the old,
+ *    reshuffle into the new positions in a single pass. Catches `reverse`,
+ *    `sort`, `shuffle`. Falls through to the general case if the fast probe
+ *    fails (e.g. items added/removed).
+ *
+ * 6. **Per-row owner scope (Phase 5)**. Each new row is built inside a
+ *    `createRoot` so any effects/signals/onCleanup the row registers
+ *    live in their own subtree of the owner-tree. When the row is
+ *    removed mid-reconcile, `disposers[i]()` runs cleanNode on JUST
+ *    that subtree — sibling rows are untouched, and dead observers are
+ *    detached from their source signals immediately (no zombie effects
+ *    firing on subsequent writes). Matches Solid `array.ts:90,102,158`.
+ *    The whole-list cleanup goes through an `onCleanup` registered at
+ *    construction so the outer scope's disposal cascades naturally.
+ */
 export function mapArrayKeyed<T, U>(
   list: Accessor<readonly T[] | null | undefined>,
   mapFn: (item: T, index: number) => U,
-  keyFn: (item: T) => unknown,
+  keyFn?: (item: T) => unknown,
 ): Accessor<U[]> {
   let items: T[] = [];
   let mapped: U[] = [];
   let disposers: Array<() => void> = [];
   let len = 0;
 
+  // Whole-list dispose hook. Fires when the surrounding owner unmounts
+  // (e.g., the outer For-thunk effect re-runs or the component tears down),
+  // so per-row roots don't outlive their conceptual parent.
+  v2OnCleanup(() => {
+    for (let i = 0; i < disposers.length; i++) disposers[i]!();
+    disposers = [];
+    items = [];
+    mapped = [];
+    len = 0;
+  });
+
+  // Resolve key for a single item — branchless when keyFn is identity.
+  // Inlined into hot loops below via the `identity` constant in the closure
+  // so V8 can predict the branch instead of calling through.
+  const identity = keyFn === undefined;
+  const k = (item: T): unknown => (identity ? (item as unknown) : keyFn!(item));
+
+  /** Build a row inside its own detached root so the row's effects/cleanups
+   *  form a subtree that can be disposed independently of siblings. */
+  function makeRow(item: T, index: number): { mapped: U; dispose: () => void } {
+    let dispose: () => void = NO_OP;
+    const result = v2CreateRoot((d) => {
+      dispose = d;
+      return mapFn(item, index);
+    });
+    return { mapped: result, dispose };
+  }
+
   return () => {
     const newItems = list() || [];
     const newLen = newItems.length;
 
     return untrack(() => {
-      // Fast path: emptied list
+      // Fast path 1: emptied list.
       if (newLen === 0) {
         if (len !== 0) {
-          for (const d of disposers) d();
+          for (let i = 0; i < disposers.length; i++) disposers[i]!();
           disposers = [];
           items = [];
           mapped = [];
@@ -348,48 +428,121 @@ export function mapArrayKeyed<T, U>(
         return mapped;
       }
 
-      // Fast path: first create
+      // Fast path 2: first create — no existing items to reconcile.
       if (len === 0) {
         mapped = new Array(newLen);
+        disposers = new Array(newLen);
+        items = new Array(newLen);
         for (let j = 0; j < newLen; j++) {
-          items[j] = newItems[j]!;
-          mapped[j] = createMapped(newItems[j]!, j, mapFn, disposers);
+          const item = newItems[j]!;
+          items[j] = item;
+          const row = makeRow(item, j);
+          mapped[j] = row.mapped;
+          disposers[j] = row.dispose;
         }
         len = newLen;
-        return mapped.slice();
+        return mapped;
       }
 
-      // General case: common prefix/suffix + 5-phase keyed reorder
+      // Fast path 3: pure reorder. When `newLen === len` and the new array
+      // is a permutation of the old (each old key appears exactly once in
+      // new, no new keys introduced) — skip the 5-phase algorithm. One
+      // Map<key, oldIndex> + one walk through `newItems` builds the index
+      // permutation; we apply it in a final pass.
+      //
+      // Catches `reverse`, `sort`, `shuffle`. Bails out (without mutating
+      // state) if any of: duplicate key in old, new key not in old,
+      // duplicate key in new.
+      if (newLen === len) {
+        const oldByKey = new Map<unknown, number>();
+        let dup = false;
+        for (let i = 0; i < len; i++) {
+          const key = k(items[i]!);
+          if (oldByKey.has(key)) { dup = true; break; }
+          oldByKey.set(key, i);
+        }
+        if (!dup) {
+          const remap: number[] = new Array(newLen);
+          const seen = new Set<unknown>();
+          let ok = true;
+          for (let j = 0; j < newLen; j++) {
+            const key = k(newItems[j]!);
+            const oldIdx = oldByKey.get(key);
+            if (oldIdx === undefined || seen.has(key)) { ok = false; break; }
+            seen.add(key);
+            remap[j] = oldIdx;
+          }
+          if (ok) {
+            // Apply the permutation in a fresh pass. Allocate three new
+            // arrays and rewrite refs — cheaper than swap-in-place for
+            // arbitrary cycle structures, and reuse the underlying mapped
+            // values verbatim so downstream udomdiff sees identical Node
+            // references at the same positions.
+            const nextMapped: U[] = new Array(newLen);
+            const nextDisp: Array<() => void> = new Array(newLen);
+            const nextItems: T[] = new Array(newLen);
+            for (let j = 0; j < newLen; j++) {
+              const i = remap[j]!;
+              nextMapped[j] = mapped[i]!;
+              nextDisp[j] = disposers[i]!;
+              nextItems[j] = newItems[j]!;
+            }
+            mapped = nextMapped;
+            disposers = nextDisp;
+            items = nextItems;
+            return mapped;
+          }
+        }
+        // Bail — fall through to general 5-phase keyed reorder below.
+      }
+
+      // General case: common prefix/suffix + 5-phase keyed reorder.
+      // `temp` collects the suffix + moved-into-place items; we then copy
+      // temp into `mapped` in phase 2. (Solid's approach — we kept it.)
       const temp: U[] = new Array(newLen);
       const tempDisposers: Array<() => void> = new Array(newLen);
 
       let start = 0;
       const minLen = Math.min(len, newLen);
-      while (start < minLen && keyFn(items[start]!) === keyFn(newItems[start]!)) start++;
+      // Identity fast path: skip the function call.
+      if (identity) {
+        while (start < minLen && (items[start] as unknown) === (newItems[start] as unknown)) start++;
+      } else {
+        while (start < minLen && keyFn!(items[start]!) === keyFn!(newItems[start]!)) start++;
+      }
 
       let end = len - 1;
       let newEnd = newLen - 1;
-      while (end >= start && newEnd >= start && keyFn(items[end]!) === keyFn(newItems[newEnd]!)) {
-        temp[newEnd] = mapped[end]!;
-        tempDisposers[newEnd] = disposers[end]!;
-        end--;
-        newEnd--;
+      if (identity) {
+        while (end >= start && newEnd >= start && (items[end] as unknown) === (newItems[newEnd] as unknown)) {
+          temp[newEnd] = mapped[end]!;
+          tempDisposers[newEnd] = disposers[end]!;
+          end--;
+          newEnd--;
+        }
+      } else {
+        while (end >= start && newEnd >= start && keyFn!(items[end]!) === keyFn!(newItems[newEnd]!)) {
+          temp[newEnd] = mapped[end]!;
+          tempDisposers[newEnd] = disposers[end]!;
+          end--;
+          newEnd--;
+        }
       }
 
-      // Phase 0: build key → newIndex map (with duplicate chain)
+      // Phase 0: build key → newIndex map (with duplicate chain).
       const newIndices = new Map<unknown, number>();
       const newIndicesNext = new Array(newEnd + 1);
       for (let j = newEnd; j >= start; j--) {
-        const key = keyFn(newItems[j]!);
+        const key = k(newItems[j]!);
         const i = newIndices.get(key);
         newIndicesNext[j] = i === undefined ? -1 : i;
         newIndices.set(key, j);
       }
 
       // Phase 1: walk old items; copy mapped to temp slot if key matches,
-      // otherwise dispose
+      // otherwise dispose.
       for (let i = start; i <= end; i++) {
-        const key = keyFn(items[i]!);
+        const key = k(items[i]!);
         const j = newIndices.get(key);
         if (j !== undefined && j !== -1) {
           temp[j] = mapped[i]!;
@@ -402,59 +555,38 @@ export function mapArrayKeyed<T, U>(
         }
       }
 
-      // Phase 2: write new mapped array; create new items where temp is empty
-      const out: U[] = new Array(newLen);
-      const outDisposers: Array<() => void> = new Array(newLen);
-      // copy unchanged prefix
-      for (let j = 0; j < start; j++) {
-        out[j] = mapped[j]!;
-        outDisposers[j] = disposers[j]!;
+      // Phase 2: resize `mapped` in place (no `out`/`outDisposers` parallel
+      // arrays), fill from `temp` where present, otherwise create.
+      // Trim/grow `mapped` and `disposers` to newLen before writing.
+      if (mapped.length !== newLen) {
+        mapped.length = newLen;
+        disposers.length = newLen;
       }
       for (let j = start; j < newLen; j++) {
         if (j in temp) {
-          out[j] = temp[j]!;
-          outDisposers[j] = tempDisposers[j]!;
+          mapped[j] = temp[j]!;
+          disposers[j] = tempDisposers[j]!;
         } else {
-          out[j] = createMappedAt(newItems[j]!, j, mapFn, outDisposers);
+          const row = makeRow(newItems[j]!, j);
+          mapped[j] = row.mapped;
+          disposers[j] = row.dispose;
         }
       }
 
-      mapped = out;
-      disposers = outDisposers;
+      // Save snapshot of newItems for next reconcile.
       items = newItems.slice(0);
       len = newLen;
-      return mapped.slice();
+      return mapped;
     });
   };
 }
 
-// Per-item disposer is a no-op by default. The mapFn callback is called
-// untracked — items that internally register effects/signals own their own
-// disposal via the surrounding injector's cleanup chain (registered when
-// `effect()` is called inside `mapFn`). Wrapping mapFn in another `effect`
-// just for a "scope" hands every render a per-item Set/Tracker allocation
-// that 99% of cases never needs.
-const NO_OP = () => {};
-
-function createMapped<T, U>(
-  item: T,
-  index: number,
-  mapFn: (item: T, index: number) => U,
-  disposers: Array<() => void>,
-): U {
-  disposers.push(NO_OP);
-  return untrack(() => mapFn(item, index));
-}
-
-function createMappedAt<T, U>(
-  item: T,
-  index: number,
-  mapFn: (item: T, index: number) => U,
-  disposers: Array<() => void>,
-): U {
-  disposers[index] = NO_OP;
-  return untrack(() => mapFn(item, index));
-}
+// Default per-item disposer. mapFn callbacks here are called untracked
+// (whole reconcile is wrapped in `untrack`), so if a row builds a
+// signal/effect, it attaches to the outer injector. Per-row scopes would
+// require a `createRoot` per item — costs Set/Tracker allocation that 99%
+// of rows never use.
+const NO_OP = (): void => {};
 
 // ─── <Switch> / <Match> / <Otherwise> ───────────────────────────────────────
 

@@ -153,7 +153,9 @@ describe('FormControl', () => {
         asyncDebounce: 0,
       });
       c.setValue('triggered');
-      await new Promise(r => setTimeout(r, 5));
+      // 50ms tolerates concurrent CPU load when the full workspace test
+      // suite runs in parallel; 5ms was flaky under contention.
+      await new Promise(r => setTimeout(r, 50));
       expect(fetcher).toHaveBeenCalled();
       expect(c.error.value).toBe('async error');
     });

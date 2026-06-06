@@ -27,5 +27,8 @@
   "dependencies": {
     "@flint/core": "workspace:*",
     "@flint/element": "workspace:*"
+  },
+  "devDependencies": {
+    "@flint/template": "workspace:*"
   }
 }

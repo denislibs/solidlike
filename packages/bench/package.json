@@ -8,7 +8,8 @@
     "bench:signal": "tsx bench/signal.bench.ts",
     "bench:mount": "tsx bench/mount.bench.ts",
     "bench:keyed": "tsx bench/keyed.bench.ts",
-    "bench:browser": "tsx scripts/run-browser-bench.mts"
+    "bench:browser": "tsx scripts/run-browser-bench.mts",
+    "bench:krausest": "tsx scripts/run-krausest.mts"
   },
   "dependencies": {
     "@flint/core": "workspace:*",
@@ -22,10 +23,21 @@
     "vite": "^6.0.0",
     "playwright": "^1.42.0",
     "solid-js": "^1.8.0",
-    "vite-plugin-solid": "^2.10.0"
+    "vite-plugin-solid": "^2.10.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@vitejs/plugin-react-swc": "^3.7.0",
+    "preact": "^10.24.0",
+    "@preact/preset-vite": "^2.9.0",
+    "vue": "^3.5.0",
+    "@vitejs/plugin-vue": "^5.2.0",
+    "svelte": "^5.0.0",
+    "@sveltejs/vite-plugin-svelte": "^5.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
     "typescript": "^5.5.0"
   }
 }
