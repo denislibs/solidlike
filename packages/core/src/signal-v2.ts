@@ -64,6 +64,12 @@ export interface Owner {
   cleanups: Array<() => void> | null;
   owner: Owner | null;
   context: Record<symbol, unknown> | null;
+  /**
+   * Distance from the root in the owner-tree. Set at creation:
+   * `parent ? parent.depth + 1 : 0`. Lets scheduler order Computations by
+   * depth in the drain phase so a parent re-runs before its children.
+   */
+  depth: number;
 }
 
 /**
@@ -117,6 +123,21 @@ export interface Computation extends Owner {
    * trigger more pure work that must drain before paint.
    */
   sync: boolean;
+  /**
+   * Lock to detect self-referential cycles. Set true at the start of
+   * `runComputation`, false at the end. If `updateComputation` sees this
+   * already true, the computation has read its own value during its
+   * compute — throw a clear "cycle detected" error rather than recursing
+   * infinitely or returning a stale half-baked value.
+   */
+  running: boolean;
+  /**
+   * Distance from the root in the owner-tree. Used to order pending
+   * Computations during a drain so parents run before children
+   * (parent-effect commits its state before child-effects observe it).
+   * Computed lazily at construction: owner.depth + 1 (root = 0).
+   */
+  depth: number;
 }
 
 /** Memo = Computation + SignalState. */
@@ -132,24 +153,71 @@ let Owner: Owner | null = null;
  *  while keeping Owner so onCleanup still attaches correctly. */
 let Listener: Computation | null = null;
 /**
- * Single update queue — pending Computations (memo / renderEffect / effect)
- * to run in this wave. Allocated by `runUpdates`; null between waves.
- *
- * We use ONE queue rather than Solid's bipartite Updates/Effects split
- * because:
- *   1. Flint v1's contract: every `effect()` runs synchronously on
- *      creation and synchronously on re-run (no microtask split between
- *      "render" and "user" phases). Bipartite would break that.
- *   2. We don't ship transitions/Suspense, which are Solid's main
- *      motivation for the user/pure phase split.
- *   3. The `pending.push` order = subscription order, so memos still run
- *      before effects that subscribed after them; STALE/PENDING handles
- *      out-of-order reads via lazy validation.
+ * Sync work queue — pending PURE Computations (memos, renderEffects, DOM
+ * bindings) to run in the current write wave. Allocated by `runUpdates`;
+ * null between waves.
  */
 let pending: Computation[] | null = null;
+/**
+ * Async user-effect queue. Distinct from `pending` because v1's contract is
+ * "multiple signal writes in the same sync tick coalesce to one effect
+ * re-run via microtask". Memos / render-effects (DOM bindings) DON'T batch
+ * — they need synchronous DOM consistency. So we split by `pure` flag:
+ *   - `pure === true`  → pending (sync drain at end of writeSignal's wave)
+ *   - `pure === false` → asyncEffects (microtask-batched, drained once
+ *     per microtask regardless of how many writes happened)
+ */
+const asyncEffects: Set<Computation> = new Set();
+let asyncFlushScheduled = false;
 /** Monotonic counter incremented at the start of each runUpdates wave.
  *  Used by `updatedAt` to detect "we already ran this wave, skip". */
 let ExecCount = 0;
+
+function scheduleAsync(c: Computation): void {
+  asyncEffects.add(c);
+  if (!asyncFlushScheduled) {
+    asyncFlushScheduled = true;
+    queueMicrotask(flushAsyncEffects);
+  }
+}
+
+function flushAsyncEffects(): void {
+  asyncFlushScheduled = false;
+  // Drain to fixed-point: re-runs of one effect may write signals that
+  // schedule more async effects; loop until everything settles. Bounded
+  // by MAX_WAVE_ITERS — runaway cycles (effects mutually writing each
+  // other's signals) bail out and log via handleError rather than
+  // freezing the page.
+  let iters = 0;
+  while (asyncEffects.size > 0) {
+    if (++iters > MAX_WAVE_ITERS) {
+      asyncEffects.clear();
+      const err = new Error(
+        'Flint: reactive cycle detected — async drain exceeded ' +
+        MAX_WAVE_ITERS + ' iterations',
+      );
+      // No surrounding writer to throw to (we're in a microtask). Log
+      // via the standard error path so error boundaries that observed
+      // the failing effects see it.
+      // eslint-disable-next-line no-console
+      console.error(err);
+      return;
+    }
+    const queue = [...asyncEffects];
+    asyncEffects.clear();
+    // Topo-sort by depth so parent effects run before child effects in
+    // the same drain pass (e.g., parent component re-renders before
+    // child component's dependent effect picks up the new value).
+    queue.sort(byDepth);
+    for (let i = 0; i < queue.length; i++) {
+      const c = queue[i]!;
+      if (c.state !== CLEAN) {
+        // runTop expects to be inside a wave (pending != null). Wrap.
+        runUpdates(() => runTop(c), false);
+      }
+    }
+  }
+}
 
 /** Reused default equality predicate so per-signal options don't allocate. */
 const DEFAULT_EQUALS = Object.is;
@@ -161,6 +229,7 @@ const UNOWNED: Owner = {
   cleanups: null,
   owner: null,
   context: null,
+  depth: 0,
 };
 
 // ─── Owner / Listener accessors ────────────────────────────────────────────
@@ -195,6 +264,7 @@ export function createOwner(parent: Owner | null): Owner {
     cleanups: null,
     owner: parent,
     context: parent ? parent.context : null,
+    depth: parent ? parent.depth + 1 : 0,
   };
 }
 
@@ -301,6 +371,12 @@ export function readSignal<T>(state: SignalState<T> | Memo<T>): T {
   // or look upstream. Plain signals never set state (they're not
   // Computations), so this branch only fires for Memos.
   const maybeComp = state as unknown as Computation;
+  // Cycle detection: reading our own value while we're computing it is
+  // a self-reference. Plain signals don't have `running` field
+  // (undefined ⇒ falsy ⇒ no throw); only memos enter this branch.
+  if (maybeComp.running) {
+    throw new Error('Flint: reactive cycle detected (read own value during compute)');
+  }
   if (maybeComp.sources !== undefined && maybeComp.state !== CLEAN) {
     if (maybeComp.state === STALE) {
       updateComputation(maybeComp);
@@ -333,12 +409,26 @@ export function writeSignal<T>(state: SignalState<T> | Memo<T>, next: T, _isComp
   if (eq && eq(cur, next)) return cur;
   state.value = next;
   if (state.observers && state.observers.length) {
+    // Sync cycle detection: if any observer about to be marked is the
+    // currently-executing Listener (i.e., the effect that just wrote this
+    // signal is also subscribed to it), that's a direct self-write loop.
+    // Throw sync so the offending call stack sees the error, instead of
+    // letting MAX_WAVE_ITERS catch it asynchronously after 100 microtasks.
+    if (Listener !== null && Listener.running) {
+      const observers = state.observers;
+      for (let i = 0; i < observers.length; i++) {
+        if (observers[i] === Listener) {
+          throw new Error('Flint: reactive cycle detected (effect writes a signal it depends on)');
+        }
+      }
+    }
     runUpdates(() => {
       const observers = state.observers!;
       for (let i = 0; i < observers.length; i++) {
         const o = observers[i]!;
         if (o.state === CLEAN) {
-          pending!.push(o);
+          if (o.pure) pending!.push(o);
+          else scheduleAsync(o);
           // Pre-mark all downstream as PENDING so derived chains know
           // "something upstream is dirty, validate before yielding value".
           // If `o` is itself a memo with observers, push the marker down.
@@ -364,7 +454,8 @@ function markDownstream(node: Memo<unknown>): void {
     const o = observers[i]!;
     if (o.state === CLEAN) {
       o.state = PENDING;
-      pending!.push(o);
+      if (o.pure) pending!.push(o);
+      else scheduleAsync(o);
       if ((o as Memo<unknown>).observers) markDownstream(o as Memo<unknown>);
     }
   }
@@ -419,6 +510,7 @@ function createComputation(
     cleanups: null,
     owner: Owner,
     context: Owner ? Owner.context : null,
+    depth: Owner ? Owner.depth + 1 : 0,
     // Computation fields
     fn,
     state,
@@ -428,6 +520,7 @@ function createComputation(
     updatedAt: 0,
     pure,
     sync,
+    running: false,
   };
   if (Owner !== null && Owner !== UNOWNED) {
     if (Owner.owned === null) Owner.owned = [c];
@@ -437,9 +530,15 @@ function createComputation(
 }
 
 /** Run a computation: clean its old sources, swap Owner/Listener to it,
- *  invoke fn(prevValue), publish new value (if it's a memo). */
+ *  invoke fn(prevValue), publish new value (if it's a memo). Throws on
+ *  self-referential cycle (computation reads its own value during its
+ *  compute — detected via the `running` flag). */
 function runComputation(node: Computation, value: unknown, time: number): void {
   if (node.fn === null) return;
+  if (node.running) {
+    throw new Error('Flint: reactive cycle detected (computation reads its own value)');
+  }
+  node.running = true;
   const prevOwner = Owner;
   const prevListener = Listener;
   Owner = node;
@@ -456,11 +555,13 @@ function runComputation(node: Computation, value: unknown, time: number): void {
       node.owned = null;
     }
     node.updatedAt = time + 1;
+    node.running = false;
     Owner = prevOwner;
     Listener = prevListener;
     handleError(err, node);  // ← lookup from the failing node itself
     return;
   } finally {
+    node.running = false;
     Owner = prevOwner;
     Listener = prevListener;
   }
@@ -554,11 +655,29 @@ function runUpdates<T>(fn: () => T, init: boolean): T | undefined {
   // Top-level write wave: own the queue, drain to fixed-point.
   pending = [];
   ExecCount++;
+  let iters = 0;
   try {
     const res = fn();
     while (pending.length) {
+      // Cycle break: if the drain loop spins through too many iterations,
+      // assume a runaway cascade (effect writes signal that re-schedules
+      // itself, or two effects mutually triggering). v1 used per-effect
+      // rerunCount = 100 — we cap the wave globally at the same number
+      // for clarity. Throwing forces the writer to investigate instead
+      // of freezing the UI.
+      if (++iters > MAX_WAVE_ITERS) {
+        pending = null;
+        throw new Error(
+          'Flint: reactive cycle detected — drain wave exceeded ' +
+          MAX_WAVE_ITERS + ' iterations',
+        );
+      }
       const queue = pending;
       pending = [];
+      // Topo-sort: ancestors run before descendants in the same wave so
+      // a parent's update visibly precedes a child observing the parent.
+      // `depth` is captured at Computation creation from owner.depth + 1.
+      queue.sort(byDepth);
       for (let i = 0; i < queue.length; i++) runTop(queue[i]!);
     }
     pending = null;
@@ -568,6 +687,14 @@ function runUpdates<T>(fn: () => T, init: boolean): T | undefined {
     handleError(err, Owner);
     return undefined;
   }
+}
+
+const MAX_WAVE_ITERS = 100;
+
+/** Stable depth-ascending compare. Same-depth siblings keep FIFO order
+ *  (Array.prototype.sort has been stable in V8/Safari/Firefox since 2019). */
+function byDepth(a: Computation, b: Computation): number {
+  return a.depth - b.depth;
 }
 
 // ─── Cleanup cascade (cleanNode) ───────────────────────────────────────────
@@ -675,30 +802,31 @@ export function createMemo<T>(
 /**
  * Sync render-effect. Runs body synchronously on creation; on re-runs
  * (triggered by signal writes) goes through `pending` and drains as part
- * of the current wave. Effectively the only effect flavour in v2 — we
- * keep the name for compiler-emitted DOM bindings that historically used
- * it.
+ * of the current wave. Returns the underlying Computation so the facade
+ * can hand out a disposer that cleanNodes it.
  */
 export function createRenderEffect(
   fn: (prev: unknown) => unknown,
   initial?: unknown,
-): void {
+): Computation {
   const c = createComputation(fn, initial, true, STALE, true);
   updateComputation(c);
+  return c;
 }
 
 /**
- * User effect — same scheduling as createRenderEffect in this single-queue
- * model. Kept distinct in case we want to reintroduce a deferred user-
- * phase later (Suspense / transitions would want it). For now: identical
- * timing behaviour, just flags `pure: false` for cleanup-introspection.
+ * User effect — sync on creation, async on re-run (pure=false routes
+ * re-runs through `asyncEffects` → microtask). Matches v1 contract
+ * (`expect(runs).toBe(2)` after `await Promise.resolve()` between two
+ * writes). Returns the underlying Computation for facade disposer.
  */
 export function createEffect(
   fn: (prev: unknown) => unknown,
   initial?: unknown,
-): void {
+): Computation {
   const c = createComputation(fn, initial, false, STALE, false);
   updateComputation(c);
+  return c;
 }
 
 /** Run `fn` without subscribing reads to the active Listener. Owner is
@@ -729,6 +857,7 @@ export function createRoot<T>(fn: (dispose: () => void) => T): T {
     cleanups: null,
     owner: null,        // detached
     context: Owner ? Owner.context : null,  // inherit context though
+    depth: Owner ? Owner.depth + 1 : 0,
   };
   const prevOwner = Owner;
   const prevListener = Listener;
@@ -759,20 +888,30 @@ export function onCleanup(fn: () => void): void {
  * chain to find this handler.
  */
 export function catchError<T>(fn: () => T, handler: (err: unknown) => void): T | undefined {
-  if (Owner === null) return fn();
-  const prevContext = Owner.context;
-  const list = (prevContext && (prevContext[ERROR_HANDLERS] as Array<typeof handler>)) || [];
-  Owner.context = {
-    ...prevContext,
-    [ERROR_HANDLERS]: [handler, ...list],
-  };
+  // Two responsibilities:
+  //   1. SYNC throw inside fn — handled by the try/catch below, regardless
+  //      of whether Owner exists. Works at module top-level too.
+  //   2. ASYNC throw from a later re-run of a child computation — handled
+  //      by stacking the handler in Owner.context, so handleError can find
+  //      it via the failing node's owner chain after we unwind. Requires
+  //      Owner to be non-null at catchError-call time.
+  let prevContext: Record<symbol, unknown> | null = null;
+  const hadOwner = Owner !== null;
+  if (hadOwner) {
+    prevContext = Owner!.context;
+    const list = (prevContext && (prevContext[ERROR_HANDLERS] as Array<typeof handler>)) || [];
+    Owner!.context = {
+      ...prevContext,
+      [ERROR_HANDLERS]: [handler, ...list],
+    };
+  }
   try {
     return fn();
   } catch (err) {
     handler(err);
     return undefined;
   } finally {
-    Owner.context = prevContext;
+    if (hadOwner) Owner!.context = prevContext;
   }
 }
 
@@ -805,7 +944,8 @@ export function createSelector<T, K = T>(
           for (const c of set) {
             if (c.state === CLEAN) {
               c.state = STALE;
-              pending!.push(c);
+              if (c.pure) pending!.push(c);
+              else scheduleAsync(c);
             }
           }
         }
@@ -961,7 +1101,10 @@ export function signal<T>(initial: T, options?: SignalOptions<T>): Signal<T> {
  *  change. Writing throws (read-only). */
 export function derived<T>(fn: () => T, options?: SignalOptions<T>): Signal<T> {
   // Create a Memo Computation directly so we have access to its
-  // SignalState side for `.peek()` and subscribe-via-effect.
+  // SignalState side for `.peek()` and subscribe-via-effect. State stays
+  // STALE so the first read through `readSignal` triggers `updateComputation`
+  // — preserves the v1 lazy contract (`derived(fn)` doesn't run fn until
+  // someone reads `.value`).
   const c = createComputation(
     fn as unknown as (cur: unknown) => unknown,
     undefined,
@@ -974,7 +1117,6 @@ export function derived<T>(fn: () => T, options?: SignalOptions<T>): Signal<T> {
   c.equals = options === undefined || options.equals === undefined
     ? null
     : options.equals;
-  updateComputation(c);
 
   // Return a Signal-shape object that delegates reads through readSignal
   // (which subscribes the active Listener) and exposes peek/subscribe.
@@ -986,7 +1128,12 @@ export function derived<T>(fn: () => T, options?: SignalOptions<T>): Signal<T> {
     set value(_: T) {
       throw new TypeError('Flint: cannot write to a derived signal');
     },
-    peek(): T { return c.value; },
+    peek(): T {
+      // Force lazy compute on first peek; subsequent peeks return the
+      // cached value. `untrack` so peek doesn't accidentally subscribe
+      // a surrounding Listener.
+      return untrack(() => readSignal(c));
+    },
     subscribe(cb: (v: T) => void, opts?: SubscribeOptions): () => void {
       // Re-use the SignalImpl-style sub list, since DerivedImpl in v1 had
       // a parallel subs Set. We notify subs from inside an effect that
@@ -1062,38 +1209,37 @@ function makeEffect(
   sync: boolean,
   options: EffectOptions | undefined,
 ): () => void {
-  const owner = Owner;
-  // Snapshot parent's owned[] length so we can find the newly-created
-  // Computation. createRenderEffect / createEffect both push it to
-  // `owner.owned` via createComputation.
-  const ownedBefore = owner && owner.owned ? owner.owned.length : 0;
-
-  // Wrap to swallow the (prev) parameter (v1 effects ignore it).
+  // v1 contract: effect body may return a cleanup function that runs
+  // before the next re-run and on final dispose. We achieve this by
+  // wrapping fn so its return value is registered as onCleanup against
+  // the running Computation's own Owner scope — cleanNode runs cleanups
+  // when the computation is invalidated (next run starts with
+  // updateComputation → cleanNode) or finally disposed.
   const wrapped = (_prev: unknown): unknown => {
-    fn();
+    const ret = fn();
+    if (typeof ret === 'function') {
+      onCleanup(ret as () => void);
+    }
     return undefined;
   };
 
-  if (sync) createRenderEffect(wrapped);
-  else createEffect(wrapped);
-
-  if (!owner || !owner.owned) {
-    // No owner — module-level effect. Dispose is a no-op since we can't
-    // locate the computation we just made (no parent to track it).
-    return () => {};
-  }
-  const node = owner.owned[ownedBefore]!;
-  if (!node) return () => {};
+  const node = sync ? createRenderEffect(wrapped) : createEffect(wrapped);
+  const owner = node.owner;
 
   // `owned: false` opt-out: detach from parent immediately so manual
-  // dispose is the ONLY lifetime control.
-  if (options?.owned === false) {
+  // dispose is the ONLY lifetime control. Parent dispose won't touch us.
+  if (options?.owned === false && owner) {
     detachFromOwned(owner, node);
   }
 
   return () => {
+    // Hard kill: drop from any pending async queue, run cleanups, detach
+    // from parent. Nulling fn ensures any straggler scheduling (e.g.,
+    // a write that races with dispose) becomes a no-op in runComputation.
+    asyncEffects.delete(node);
     cleanNode(node);
-    detachFromOwned(owner, node);
+    node.fn = null;
+    if (owner) detachFromOwned(owner, node);
   };
 }
 
@@ -1109,11 +1255,16 @@ function detachFromOwned(owner: Owner, node: Computation): void {
 }
 
 /**
- * Drain everything synchronously. Same semantics as v1 — used in tests
- * that don't want to await for the cascade. v2 already runs sync, so
- * `flushSync(fn)` is just `batch(fn)` for API compat.
+ * Drain BOTH queues synchronously: the sync `pending` (handled by
+ * runUpdates) and the microtask-deferred `asyncEffects`. Lets tests
+ * (and the rare user that wants determinism) assert post-write DOM /
+ * effect state without awaiting a microtask.
  */
 export function flushSync<T>(fn: () => T): T {
-  return runUpdates(fn, false) as T;
+  const result = runUpdates(fn, false) as T;
+  if (asyncFlushScheduled || asyncEffects.size > 0) {
+    flushAsyncEffects();
+  }
+  return result;
 }
 

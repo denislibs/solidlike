@@ -23,6 +23,10 @@ export {
   untrack,
   catchError,
   SignalImpl,
+  createRoot,
+  createSelector,
+  getOwner,
+  runWithOwner,
 } from './signal.js';
 export { isSignal, camelToKebab } from './utils.js';
 export { html, isTemplateResult } from './html.js';

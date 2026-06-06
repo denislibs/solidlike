@@ -191,30 +191,67 @@ describe('effect() returns disposer', () => {
     });
   });
 
-  it('re-runs on signal change', () => {
+  it('re-runs on signal change (microtask-batched)', async () => {
     createRoot(() => {
       const a = signal(0);
       let last = -1;
       effect(() => { last = a.value; });
       a.value = 5;
+      // user `effect` is async-batched (matches v1 contract)
+      expect(last).toBe(0);
+      // After microtask drains:
+      return new Promise<void>((r) => queueMicrotask(() => {
+        expect(last).toBe(5);
+        r();
+      }));
+    });
+  });
+
+  it('multiple writes coalesce into ONE re-run', async () => {
+    createRoot(() => {
+      const a = signal(0);
+      const b = signal(0);
+      let runs = 0;
+      effect(() => { void a.value; void b.value; runs++; });
+      expect(runs).toBe(1);
+      a.value = 1;
+      b.value = 2;
+      // both writes pending — effect not re-run yet
+      expect(runs).toBe(1);
+      return new Promise<void>((r) => queueMicrotask(() => {
+        expect(runs).toBe(2);  // batched to single re-run
+        r();
+      }));
+    });
+  });
+
+  it('flushSync drains the async queue immediately', () => {
+    createRoot(() => {
+      const a = signal(0);
+      let last = -1;
+      effect(() => { last = a.value; });
+      flushSync(() => { a.value = 5; });
       expect(last).toBe(5);
     });
   });
 
-  it('disposer stops re-runs', () => {
+  it('disposer stops re-runs', async () => {
     createRoot(() => {
       const a = signal(0);
       let last = -1;
       const off = effect(() => { last = a.value; });
-      a.value = 5;
+      flushSync(() => { a.value = 5; });
       expect(last).toBe(5);
       off();
       a.value = 10;
-      expect(last).toBe(5);  // didn't re-run
+      return new Promise<void>((r) => queueMicrotask(() => {
+        expect(last).toBe(5);  // didn't re-run
+        r();
+      }));
     });
   });
 
-  it('parent dispose auto-disposes the effect', () => {
+  it('parent dispose auto-disposes the effect', async () => {
     const a = signal(0);
     const fn = vi.fn();
     const dispose = createRoot((d) => {
@@ -222,10 +259,11 @@ describe('effect() returns disposer', () => {
       return d;
     });
     expect(fn).toHaveBeenCalledTimes(1);
-    a.value = 1;
+    flushSync(() => { a.value = 1; });
     expect(fn).toHaveBeenCalledTimes(2);
     dispose();
     a.value = 2;
+    await Promise.resolve();
     expect(fn).toHaveBeenCalledTimes(2);  // didn't re-run after parent dispose
   });
 
@@ -237,11 +275,10 @@ describe('effect() returns disposer', () => {
       off = effect(() => { void a.value; fn(); }, { owned: false });
       return d;
     });
-    a.value = 1;
+    flushSync(() => { a.value = 1; });
     expect(fn).toHaveBeenCalledTimes(2);
     dispose();
-    // Effect still alive — parent dispose didn't kill it.
-    a.value = 2;
+    flushSync(() => { a.value = 2; });
     expect(fn).toHaveBeenCalledTimes(3);
     off!();
     a.value = 3;
@@ -262,7 +299,7 @@ describe('renderEffect()', () => {
   });
 });
 
-describe('batch()', () => {
+describe('batch() with renderEffect (sync observer)', () => {
   it('multiple writes coalesce — observer runs once per batch', () => {
     createRoot(() => {
       const a = signal(0);
@@ -301,10 +338,10 @@ describe('untrack()', () => {
       });
       expect(runs).toBe(1);
       expect(last).toEqual([1, 100]);
-      a.value = 2;
+      flushSync(() => { a.value = 2; });
       expect(runs).toBe(2);
       expect(last).toEqual([2, 100]);
-      b.value = 999;
+      flushSync(() => { b.value = 999; });
       expect(runs).toBe(2);  // didn't re-run
     });
   });
@@ -332,7 +369,7 @@ describe('catchError() facade', () => {
           if (a.value === 1) throw new Error('bad');
         });
       }, handler);
-      a.value = 1;
+      flushSync(() => { a.value = 1; });
       expect(handler).toHaveBeenCalledOnce();
     });
   });
