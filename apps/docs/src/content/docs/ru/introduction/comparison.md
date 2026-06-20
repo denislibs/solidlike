@@ -11,7 +11,7 @@ description: Как Flint соотносится с React, Vue, Solid, Svelte, L
 |---|---|---|---|---|---|---|
 | **Реактивность** | сигналы + `store` | hooks + VDOM | сигналы + VDOM | сигналы (компилятор) | реактивные переменные (компилятор) | сигналы (lit-html) |
 | **Шаблоны** | **JSX и** tagged literals | JSX | SFC | JSX (компилятор) | SFC (компилятор) | tagged literals |
-| **Компоненты** | Web Components | функции | SFC | функции | SFC | Web Components |
+| **Компоненты** | функции (+ Web Components, opt-in) | функции | SFC | функции | SFC | Web Components |
 | **VDOM** | нет | да | да (по умолчанию) | нет | нет | нет |
 | **Компилятор обязателен** | нет (нужен только для JSX/декораторов) | нет (рекомендуется) | да (рекомендуется) | да | да | нет |
 | **Bundle (ядро)** | ~6 KB | ~45 KB | ~33 KB | ~7 KB | переменно | ~6 KB |
@@ -49,16 +49,16 @@ description: Как Flint соотносится с React, Vue, Solid, Svelte, L
 
 ## vs Solid
 
-Философски ближайший родственник — оба на сигналах, без VDOM, точечные, оба с `<Show>` / `<For>` / `<Switch>` в JSX.
+Философски ближайший родственник — оба на сигналах, без VDOM, точечные, оба с **функциональными компонентами** и `<Show>` / `<For>` / `<Switch>` в JSX.
 
 **Flint отличается:**
 - Flint **JSX и tagged templates как равноправные** — Solid только JSX
-- Flint выдаёт **Web Components** — Solid выдаёт обычный DOM
-- Flint компоненты — **классы с DI** — Solid функции с context
-- Flint **не нужен babel-плагин** для JSX → точечной реактивности — стандартный `react-jsx` транформ, тот же что у React. Reactive привязка происходит в runtime через signal getters.
+- У Flint **иерархический DI из коробки** (`inject` / `Injector`) — Solid использует context
+- Flint даёт **opt-in слой Custom Elements** (`@flint/element`) для переиспользуемых `<my-tag>`-виджетов — Solid выдаёт только обычный DOM
+- Flint **не требует babel-плагина** для JSX — стандартный `react-jsx` транформ плюс runtime signal getters, либо опциональный SWC-компилятор (`@flint/jsx-compiler`) для Solid-grade DOM-таргета
 
-**Solid выигрывает** если любите функциональный стиль и тонкую compile-time оптимизацию.
-**Flint выигрывает** в стандартах (Web Components везде), DI, и в выборе синтаксиса.
+**Solid выигрывает** зрелым компилятором и экосистемой.
+**Flint выигрывает** в двойном синтаксисе (JSX + templates), встроенном DI и опциональном выводе в Web Components.
 
 ## vs Svelte
 
@@ -91,5 +91,4 @@ description: Как Flint соотносится с React, Vue, Solid, Svelte, L
 - **Пока нет SSR.** SEO-критичные сайты подождите или используйте Astro для статической оболочки + Flint islands.
 - **Меньшее сообщество** чем у React / Vue. Ответов на StackOverflow будет мало.
 - **Нет declarative `<Suspense>`** — async UI пишется через `resource()` + thunk pattern, что менее sugary.
-- **Классовые компоненты** немодны. Если у команды сильные предпочтения «только функции» — это будет трение (хотя `<Show>` / `<For>` функции).
 - **`moveBefore`-оптимизация работает в Chromium 133+ и Safari TP** — на старых браузерах keyed reorder Custom Elements'ов делает teardown+remount. Безопасно (FLIP-анимация защищена `#hasEntered` guard'ом), но дороже.

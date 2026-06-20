@@ -11,7 +11,7 @@ A short, honest comparison. Use this to decide whether Flint is the right fit fo
 |---|---|---|---|---|---|---|
 | **Reactivity** | signals + `store` | hooks + VDOM | signals + VDOM | signals (compiled) | reactive vars (compiled) | signals (lit-html) |
 | **Templates** | **JSX and** tagged literals | JSX | SFC | JSX (compiled) | SFC (compiled) | tagged literals |
-| **Components** | Web Components | functions | SFC | functions | SFC | Web Components |
+| **Components** | functions (+ Web Components, opt-in) | functions | SFC | functions | SFC | Web Components |
 | **VDOM** | no | yes | yes (default) | no | no | no |
 | **Compiler required** | no (needed only for JSX / decorators) | no (recommended) | yes (recommended) | yes | yes | no |
 | **Bundle (core)** | ~6 KB | ~45 KB | ~33 KB | ~7 KB | varies | ~6 KB |
@@ -49,16 +49,16 @@ A short, honest comparison. Use this to decide whether Flint is the right fit fo
 
 ## vs Solid
 
-Closest philosophical cousin — both signal-based, no VDOM, fine-grained, both with `<Show>` / `<For>` / `<Switch>` in JSX.
+Closest philosophical cousin — both signal-based, no VDOM, fine-grained, both with **function components** and `<Show>` / `<For>` / `<Switch>` in JSX.
 
 **Flint differs:**
 - Flint accepts **JSX and tagged templates as equal first-class** — Solid is JSX-only
-- Flint produces **Web Components** — Solid produces plain DOM
-- Flint components are **classes with DI** — Solid uses functions with context
-- Flint **doesn't need a babel plugin** for JSX → fine-grained reactivity — it uses the standard `react-jsx` transform (same one React uses). Reactive binding happens at runtime via signal getters.
+- Flint has **hierarchical DI built in** (`inject` / `Injector`) — Solid uses context
+- Flint ships an **opt-in Custom Elements layer** (`@flint/element`) for reusable `<my-tag>` widgets — Solid produces plain DOM only
+- Flint **doesn't require a babel plugin** for JSX — the standard `react-jsx` transform plus runtime signal getters, or an optional SWC compiler (`@flint/jsx-compiler`) for a Solid-grade DOM target
 
-**Solid wins** if you love functional style and fine compile-time optimization.
-**Flint wins** on standards (Web Components everywhere), DI, and the dual syntax.
+**Solid wins** on its mature compiler and ecosystem.
+**Flint wins** on dual syntax (JSX + templates), built-in DI, and the optional Web Components output.
 
 ## vs Svelte
 
@@ -91,5 +91,4 @@ If you're already happy with Lit and don't need the stack, stay. If you want sig
 - **No SSR yet.** SEO-critical sites should wait or use Astro for the static shell + Flint islands.
 - **Smaller community** than React / Vue. Stack Overflow answers will be sparse.
 - **No declarative `<Suspense>`** — async UI is built on `resource()` + thunk pattern, which is less sugary.
-- **Class-based components** are unfashionable. If your team has strong "function components only" preferences, that's friction (though `<Show>` / `<For>` are functions).
 - **`moveBefore` optimisation requires Chromium 133+ or Safari TP** — on older browsers keyed reorder of Custom Elements does teardown+remount. Safe (FLIP animations are protected via a `#hasEntered` guard), but more expensive.
